@@ -11,6 +11,7 @@ typedef struct RecompJpegProfile {
     size_t data_size;
     const RecompRspProgram *program;
 } RecompJpegProfile;
+
 extern const RecompJpegProfile game_jpeg_profile;
 bool recomp_jpeg_submit(Runtime *, const RecompTask *);
 #ifdef __cplusplus

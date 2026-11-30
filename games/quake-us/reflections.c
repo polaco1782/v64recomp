@@ -14,31 +14,39 @@
 typedef struct {
     float x, y, z;
 } Vec;
+
 static Vec add(Vec a, Vec b) {
     return (Vec){a.x + b.x, a.y + b.y, a.z + b.z};
 }
+
 static Vec scale(Vec a, float k) {
     return (Vec){a.x * k, a.y * k, a.z * k};
 }
+
 static float dot(Vec a, Vec b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
+
 static Vec cross(Vec a, Vec b) {
     return (Vec){a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
+
 static bool span(Runtime *rt, uint32_t p, size_t bytes, unsigned align) {
     return p >= 0x80000000u && (p - 0x80000000u) <= rt->rdram_size && !(p & (align - 1)) &&
            bytes <= rt->rdram_size - (p - 0x80000000u);
 }
+
 static float real(Runtime *rt, uint32_t p) {
     uint32_t bits = recomp_load32(rt, p);
     float v;
     memcpy(&v, &bits, 4);
     return v;
 }
+
 static Vec vector(Runtime *rt, uint32_t p) {
     return (Vec){real(rt, p), real(rt, p + 4), real(rt, p + 8)};
 }
+
 typedef struct {
     Vec normal;
     float distance;
@@ -46,6 +54,7 @@ typedef struct {
     unsigned first, count;
     bool loaded;
 } Node;
+
 typedef struct {
     uint32_t winding, texture, light;
     unsigned points, axis, width, height, shift, stride, light_w, light_h;
@@ -54,9 +63,11 @@ typedef struct {
     Vec tex_axis[2];
     bool back;
 } Face;
+
 typedef struct {
     uint32_t model, nodes, faces, node_count, face_count, first, count, name[4];
 } MapKey;
+
 static struct {
     MapKey key;
     Node *nodes;
@@ -81,10 +92,12 @@ static void axes(unsigned axis, unsigned *x, unsigned *y) {
     *x = (axis + 1) % 3;
     *y = (axis + 2) % 3;
 }
+
 static int16_t coord(Runtime *rt, uint32_t point, unsigned axis) {
     // read_face checked the entire packed winding when the level was loaded.
     return (int16_t)recomp_ram_load16(rt, (point & 0x1fffffff) + axis * 2);
 }
+
 static bool read_face(Runtime *rt, uint32_t p, Face *f) {
     uint32_t poly = recomp_load32(rt, p + 0x24), plane = recomp_load32(rt, p + 4), info = recomp_load32(rt, p + 0x28);
     if (!span(rt, poly, 2, 2) || !span(rt, plane, 16, 4) || !span(rt, info, 40, 4))
@@ -137,6 +150,7 @@ static bool read_face(Runtime *rt, uint32_t p, Face *f) {
         f->light = light;
     return true;
 }
+
 // Only submodel zero belongs to the static scene. Other roots in the same
 // arrays describe doors, lifts and other brush entities with separate transforms.
 static bool load_node(Runtime *rt, const MapKey *key, unsigned index, unsigned depth) {
@@ -176,6 +190,7 @@ static bool load_node(Runtime *rt, const MapKey *key, unsigned index, unsigned d
     }
     return true;
 }
+
 static bool load_world(Runtime *rt, MapKey k) {
     if (!k.count || k.first > k.face_count || k.count > k.face_count - k.first || k.face_count > 65535 ||
         !k.node_count || k.node_count > 65535 || !span(rt, k.nodes, k.node_count * 52, 4) ||
@@ -190,6 +205,7 @@ static bool load_world(Runtime *rt, MapKey k) {
             return false;
     return load_node(rt, &k, 0, 0);
 }
+
 static bool contains(Runtime *rt, const Face *f, Vec p) {
     float coord3[] = {p.x, p.y, p.z};
     unsigned ax, ay;
@@ -212,11 +228,13 @@ static bool contains(Runtime *rt, const Face *f, Vec p) {
     }
     return true;
 }
+
 typedef struct {
     const Face *face;
     Vec point, normal;
     float t;
 } Hit;
+
 static bool trace(Runtime *rt, int index, Vec origin, Vec dir, float lo, float hi, Hit *hit) {
     // Split the segment at this plane. A hit in the near subtree precedes every
     // coplanar face and every hit in the far subtree. Negative indices are leaves.
@@ -240,10 +258,12 @@ static bool trace(Runtime *rt, int index, Vec origin, Vec dir, float lo, float h
     }
     return trace(rt, n->child[!side], origin, dir, t, hi, hit);
 }
+
 static unsigned repeat_texel(float coord, unsigned size) {
     int index = (int)floorf(fmodf(coord, (float)size));
     return (unsigned)(index < 0 ? index + (int)size : index);
 }
+
 static void radiance(Runtime *rt, const Hit *hit, float rgb[3]) {
     const Face *f = hit->face;
     float u = dot(f->tex_axis[0], hit->point) + f->offset[0], v = dot(f->tex_axis[1], hit->point) + f->offset[1];
@@ -260,6 +280,7 @@ static void radiance(Runtime *rt, const Hit *hit, float rgb[3]) {
         rgb[c] = ((tex >> shift) & 31) * ((light >> shift) & 31) / (31.0f * 31.0f);
     }
 }
+
 const RecompLevelReflection *quake_level_reflections(Runtime *rt) {
     if (!quake_single_player_view(rt)) {
         world.key.model = 0;

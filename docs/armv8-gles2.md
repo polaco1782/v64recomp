@@ -255,6 +255,10 @@ Unmatched triangles can inherit motion from those corners.
 When a visible decal and its supporting surface move differently, the renderer
 checks their overlapping triangles at the intermediate pose. If the wall would
 hide the decal, it displays the native frame for that tick.
+For perspective-textured geometry drawn in BSP order without depth, the renderer
+also falls back when a substantial triangle loses its match or neighboring
+corners disagree about their motion. This avoids tearing at floor lighting
+boundaries in Doom 64.
 Isolated unmatched geometry and HUD rectangles use their current positions. A frame needs matches for at least three quarters
 of the triangles in both frames. Lost correspondence, multiple color targets
 and wireframe select the native image. Clipping and visibility changes can

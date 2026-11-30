@@ -13,6 +13,7 @@ bool recomp_debug_trace_calls;
 static bool full;
 static uint32_t watched_queue;
 static struct timespec origin;
+
 static void settings(void) {
     const char *value = getenv("RECOMP_DEBUG_FULL");
     full = value && !strcmp(value, "1");
@@ -21,18 +22,21 @@ static void settings(void) {
         watched_queue = (uint32_t)strtoul(value, NULL, 0);
     (void)clock_gettime(CLOCK_MONOTONIC, &origin);
 }
+
 bool recomp_debug_watch_queue(uint32_t object) {
     int saved_errno = errno;
     pthread_once(&settings_once, settings);
     errno = saved_errno;
     return watched_queue && ((watched_queue ^ object) & 0x1fffffff) == 0;
 }
+
 bool recomp_debug_sample(uint64_t count) {
     int saved_errno = errno;
     pthread_once(&settings_once, settings);
     errno = saved_errno;
     return full || count <= 8 || !(count & (count - 1));
 }
+
 void recomp_debug_log(const char *category, const char *format, ...) {
     int saved_errno = errno;
     pthread_once(&settings_once, settings);
@@ -49,9 +53,11 @@ void recomp_debug_log(const char *category, const char *format, ...) {
     funlockfile(stderr);
     errno = saved_errno;
 }
+
 void recomp_debug_trace_call(uint32_t address) {
     recomp_debug_log("call", "0x%08x", address);
 }
+
 void recomp_debug_os(Runtime *rt, const MipsContext *ctx, const char *name, uint64_t count) {
     int32_t id = 0;
     uint32_t object = 0;
@@ -75,7 +81,9 @@ typedef struct TraceEdge {
 Runtime *recomp_edge_owner;
 static FILE *edge_file;
 static TraceEdge **edge_buckets;
+
 enum { EDGE_BUCKETS = 4096 };
+
 static const RecompCodeRegion *edge_sections;
 
 void recomp_debug_open_edges(Runtime *rt, const char *path, const uint8_t sha1[20], const char *layout,

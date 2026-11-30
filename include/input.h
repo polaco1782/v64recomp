@@ -6,10 +6,12 @@
 extern "C" {
 #endif
 typedef struct RecompInput RecompInput;
+
 typedef struct RecompCameraStick {
     float x, y; /* Normalized after the radial deadzone; right/down are positive. */
     bool active;
 } RecompCameraStick;
+
 /* SDL gamepad input, owned and polled by the SDL window's host thread. Keyboard
  * input remains available. poll() merges into a freshly initialized pad, keeping
  * the stronger of its existing stick vector and the controller's analog vector.

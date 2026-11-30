@@ -16,10 +16,12 @@ static RecompAudio *audio;
 static uint64_t wall_origin;
 static bool boot_retired;
 static bool running;
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     /* Retire IPL storage on mainproc's first SDK call,
      * before any game allocation can reuse the synthetic OSThread storage. */
@@ -30,6 +32,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         boot_retired = true;
     }
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -38,6 +41,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "Quake II RSP task rejected", task->words[4]);
     return true;
 }
+
 static bool poll_input(Runtime *rt, RecompPad *pad) {
     recomp_renderer_mouse_mode(renderer, quake2_input_enabled(), quake2_input_playable(rt));
     if (!recomp_renderer_input(renderer, pad)) {
@@ -48,6 +52,7 @@ static bool poll_input(Runtime *rt, RecompPad *pad) {
     quake2_input_submit(recomp_renderer_mouse_frame(renderer));
     return true;
 }
+
 static void poll_command_input(Runtime *rt, void *opaque) {
     (void)opaque;
     if (!running)
@@ -56,12 +61,14 @@ static void poll_command_input(Runtime *rt, void *opaque) {
     if (poll_input(rt, &pad))
         recomp_game_require(recomp_game_input(rt, 0, &pad), "controller update failed", 0);
 }
+
 static void drain(Runtime *rt) {
     for (unsigned batch = 0; running && batch < 32; batch++) {
         if (recomp_scheduler_run(rt, 32) != RECOMP_RUN_BUDGET)
             break;
     }
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

@@ -15,6 +15,7 @@ static RecompRenderer *renderer;
 static bool window_closed;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
+
 static void poll_controls(Runtime *rt, void *opaque) {
     (void)opaque;
     RecompPad pad = {.connected = true};
@@ -23,10 +24,12 @@ static void poll_controls(Runtime *rt, void *opaque) {
     else
         recomp_game_require(recomp_game_input(rt, 0, &pad), "Quake controller update failed", 0);
 }
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : now_ns;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -35,6 +38,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "game task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

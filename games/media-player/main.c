@@ -11,6 +11,7 @@
 
 /* A file can be chosen while the application worker is initializing SDL. */
 static atomic_bool web_media_selected;
+
 EMSCRIPTEN_KEEPALIVE void recomp_web_open_media(void) {
     atomic_store(&web_media_selected, true);
 }
@@ -25,10 +26,12 @@ EMSCRIPTEN_KEEPALIVE void recomp_web_open_media(void) {
 static FILE *wav;
 static uint32_t wav_bytes, wav_rate;
 static bool capture_stopped;
+
 static void le32(uint8_t *p, uint32_t v) {
     for (unsigned i = 0; i < 4; i++)
         p[i] = (uint8_t)(v >> (8 * i));
 }
+
 static void capture(const int16_t *pcm, int samples, int rate) {
     if (!wav || capture_stopped)
         return;
@@ -67,6 +70,7 @@ static void text(SDL_Renderer *renderer, int x, int y, int scale, const char *me
         float x, y, z;
         uint8_t color[4];
     } vertices[8192];
+
     char ascii[256];
     size_t i;
     for (i = 0; message[i] && i < sizeof(ascii) - 1; i++)

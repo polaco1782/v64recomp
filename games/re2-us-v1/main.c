@@ -40,6 +40,7 @@ void recomp_re2_disable_watch(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(((uint32_t)ctx->gpr[4] & 7) == 0, "RE2 enabled CPU watchpoints require native support",
                         ctx->pc);
 }
+
 void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
     bool handoff = recomp_thread_id(rt, 0) == -1;
     if (handoff)
@@ -49,6 +50,7 @@ void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
     if (handoff)
         recomp_thread_stop(rt, BOOT_BOOT_OBJECT);
 }
+
 void recomp_re2_cache_allocate(Runtime *rt, MipsContext *ctx) {
     uint32_t start = (uint32_t)ctx->gpr[4], end = (uint32_t)ctx->gpr[5];
     /* Its unsigned comparison happens after the first increment/CACHE. The
@@ -63,10 +65,12 @@ void recomp_re2_cache_allocate(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 2, mips_s32(start + (uint32_t)bytes));
     mips_set(ctx, 1, 0);
 }
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
 }
+
 static bool image_matches(Runtime *rt, uint32_t address, uint32_t size, const uint8_t expected[32]) {
     uint8_t *image = malloc(size), digest[32];
 
@@ -78,6 +82,7 @@ static bool image_matches(Runtime *rt, uint32_t address, uint32_t size, const ui
     free(image);
     return ok;
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     /* Lookup checks loaded sections before prepare_call. The actor dispatcher
      * runs after the original loader's DMA and patch loop, before its first
@@ -152,6 +157,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         boot_retired = true;
     }
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -165,6 +171,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(recomp_renderer_submit(renderer, task), "RE2 graphics task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

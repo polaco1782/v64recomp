@@ -27,6 +27,7 @@ static void retire_boot(Runtime *rt, uint32_t address) {
         rt->prepare_call = NULL;
     }
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     if (task->words[0] == 4) {
         recomp_game_require(recomp_jpeg_submit(rt, task), "Majora's Mask JPEG task rejected", task->words[4]);

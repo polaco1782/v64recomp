@@ -11,11 +11,13 @@ static RecompPad gamepad;
 static double sensitivity, vertical, yaw_remainder, pitch_remainder;
 static RecompMouseBuffer mouse;
 static void (*poll_live_input)(Runtime *, void *);
+
 static void clear(void) {
     recomp_mouse_clear(&mouse);
     process_ready = process_mouse = injecting_movement = wheel_gap = false;
     yaw_remainder = pitch_remainder = 0;
 }
+
 bool duke_input_playable(Runtime *rt) {
     return recomp_load8(rt, DUKE_INPUT_GAME_STATE) == 2 && !recomp_load8(rt, DUKE_INPUT_INACTIVE) &&
            recomp_load16(rt, DUKE_INPUT_PLAYERS) == 1 && !recomp_load16(rt, DUKE_INPUT_USER + DUKE_INPUT_PAUSED) &&
@@ -24,6 +26,7 @@ bool duke_input_playable(Runtime *rt) {
            !recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_FIST) &&
            (int16_t)recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_NEW_OWNER) < 0;
 }
+
 void duke_input_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     const char *setting = getenv("RECOMP_DUKE_MOUSE");
@@ -50,11 +53,13 @@ void duke_input_init(void (*poll)(Runtime *, void *)) {
     vertical = setting && !strcmp(setting, "1") ? -1 : 1;
     clear();
 }
+
 void duke_input_submit(RecompMouseFrame frame) {
     if (!frame.active)
         clear();
     recomp_mouse_submit(&mouse, frame);
 }
+
 bool duke_input_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     gamepad_active = false;
     bool playable = duke_input_playable(rt);
@@ -75,6 +80,7 @@ bool duke_input_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     }
     return true;
 }
+
 static void restore_controls(Runtime *rt, const uint16_t *controls, const uint16_t *work, uint8_t aim) {
     recomp_store16(rt, DUKE_INPUT_CONTROL_BUTTONS, controls[0]);
     recomp_store16(rt, DUKE_INPUT_CONTROL_X, controls[1]);
@@ -83,6 +89,7 @@ static void restore_controls(Runtime *rt, const uint16_t *controls, const uint16
         recomp_store16(rt, DUKE_INPUT_WORK_CONTROLS + i * 2, work[i]);
     recomp_store8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE, aim);
 }
+
 void duke_input_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (injecting_movement && (uint32_t)ctx->gpr[31] == DUKE_INPUT_MOVEMENT_RETURN) {
         // getinput has clamped digital movement and is about to rotate it using
@@ -99,6 +106,7 @@ void duke_input_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
     }
     original(rt, ctx);
 }
+
 void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     process_ready = false;
     if ((uint32_t)ctx->gpr[4] != 0 || (uint32_t)ctx->gpr[31] != DUKE_INPUT_COMMAND_RETURN || !duke_input_playable(rt)) {
@@ -204,6 +212,7 @@ void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
     process_ready = true;
     process_mouse = true;
 }
+
 void duke_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (!process_ready || (uint32_t)ctx->gpr[4] != 0 || (uint32_t)ctx->gpr[31] != DUKE_INPUT_PROCESS_RETURN ||
         !duke_input_playable(rt)) {

@@ -4,23 +4,28 @@
 static bool condition(unsigned type) {
     return (type >= 0xd0 && type <= 0xd3) || (type >= 0xd8 && type <= 0xdb);
 }
+
 static bool write_code(unsigned type) {
     return type == 0x80 || type == 0x81 || type == 0xa0 || type == 0xa1 || type == 0x88 || type == 0x89 ||
            type == 0xa8 || type == 0xa9;
 }
+
 static bool button_code(unsigned type) {
     return type == 0x88 || type == 0x89 || type == 0xa8 || type == 0xa9 || type >= 0xd8;
 }
+
 static unsigned width(unsigned type) {
     if (condition(type))
         return type == 0xd1 || type == 0xd3 || type == 0xd9 || type == 0xda ? 2 : 1;
     return type & 1 ? 2 : 1;
 }
+
 static bool reject(char *reason, size_t size, const char *message, uint32_t address) {
     if (size)
         snprintf(reason, size, "%s (%08X)", message, address);
     return false;
 }
+
 static bool valid_address(const Runtime *rt, uint32_t address, unsigned bytes, bool write, char *reason, size_t size) {
     uint32_t physical = address & 0xffffff;
     if (physical % bytes || physical >= rt->rdram_size || bytes > rt->rdram_size - physical)
@@ -40,6 +45,7 @@ static bool valid_address(const Runtime *rt, uint32_t address, unsigned bytes, b
     }
     return true;
 }
+
 bool recomp_cheats_validate(const Runtime *rt, const RecompCheatCode *codes, size_t count, char *reason, size_t size) {
     if (size)
         reason[0] = 0;
@@ -82,12 +88,14 @@ bool recomp_cheats_validate(const Runtime *rt, const RecompCheatCode *codes, siz
         return reject(reason, size, "Condition has no following write", codes[count - 1].address);
     return true;
 }
+
 static unsigned read_ram(const Runtime *rt, uint32_t p, unsigned bytes) {
     unsigned value = rt->rdram[p ^ 3];
     if (bytes == 2)
         value = (value << 8) | rt->rdram[(p + 1) ^ 3];
     return value;
 }
+
 void recomp_cheats_apply(Runtime *rt, const RecompCheatCode *codes, size_t count, bool gs_button) {
     bool passed = true;
     for (size_t i = 0; i < count; i++) {

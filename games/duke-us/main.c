@@ -5,6 +5,9 @@
 #include "audio.h"
 #include "fov.h"
 #include "duke_input.h"
+#ifndef __EMSCRIPTEN__
+#include "music.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +16,7 @@
 
 static bool window_closed;
 static RecompRenderer *renderer;
+
 static void poll_command_input(Runtime *rt, void *opaque) {
     (void)opaque;
     RecompPad pad = {.connected = true};
@@ -21,8 +25,10 @@ static void poll_command_input(Runtime *rt, void *opaque) {
     else
         recomp_game_require(recomp_game_input(rt, 0, &pad), "Duke controller update failed", 0);
 }
+
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (!wall_origin && address == BOOT_FRAME_CALIBRATION_END) {
         recomp_game_require(recomp_load(rt, BOOT_FRAME_VI_PERIOD, 8) == 781250,
@@ -30,6 +36,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         wall_origin = recomp_game_monotonic();
     }
 }
+
 static void drain(Runtime *rt) {
     for (unsigned batch = 0; batch < 128; batch++) {
         RecompRunResult run = recomp_scheduler_run(rt, 8);
@@ -72,6 +79,7 @@ static void drain(Runtime *rt) {
             break;
     }
 }
+
 static void pace(Runtime *rt, uint64_t deadline) {
     for (;;) {
         uint64_t now = recomp_game_monotonic();
@@ -104,10 +112,12 @@ static void pace(Runtime *rt, uint64_t deadline) {
         drain(rt);
     }
 }
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? now_ns + recomp_game_monotonic() - wall_origin : now_ns;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -116,6 +126,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "game task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);
@@ -160,6 +171,13 @@ int main(int argc, char **argv) {
                             .playback = !options.mute,
                             .prebuffer_ms = 160,
                             .task_profile = &duke_audio_task_profile};
+#ifndef __EMSCRIPTEN__
+    DukeMusic *music = options.mute ? NULL : duke_music_create(options.data);
+    if (music) {
+        ac.mix = duke_music_mix;
+        ac.mix_opaque = music;
+    }
+#endif
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
     recomp_thread_create(&rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
@@ -176,6 +194,9 @@ int main(int argc, char **argv) {
         pace(&rt, next_present);
     }
     recomp_audio_destroy(audio);
+#ifndef __EMSCRIPTEN__
+    duke_music_destroy(music);
+#endif
     recomp_renderer_destroy(renderer);
     recomp_runtime_destroy(&rt);
     free(rom);

@@ -33,6 +33,10 @@
     <None Include="$(RecompRoot)games\duke-us\generate.py" />
     <ClCompile Include="$(RecompRoot)games\duke-us\input.c" />
     <ClCompile Include="$(RecompRoot)games\duke-us\main.c" />
+    <ClInclude Include="$(RecompRoot)games\duke-us\minimp3.h" />
+    <ClInclude Include="$(RecompRoot)games\duke-us\minimp3_ex.h" />
+    <ClCompile Include="$(RecompRoot)games\duke-us\music.c" />
+    <ClInclude Include="$(RecompRoot)games\duke-us\music.h" />
     <None Include="$(RecompRoot)games\duke-us\profile.toml" />
     <None Include="$(RecompRoot)games\duke-us\startup-entries.json" />
     <ClCompile Include="$(RecompBuildDir)\generated\duke-us\cpu-*.c" />

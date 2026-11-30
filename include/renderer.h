@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 typedef struct RecompRenderer RecompRenderer;
+
 /* ROM-bound task identity and its statically compiled RSP program. */
 typedef struct RecompGraphicsMicrocode {
     const char *name;
@@ -15,10 +16,13 @@ typedef struct RecompGraphicsMicrocode {
     const char *code_sha256, *data_sha256;
     const RecompRspProgram *rsp; /* Required checked native RSP catalog. */
 } RecompGraphicsMicrocode;
+
 void recomp_renderer_set_graphics_microcodes(RecompRenderer *, const RecompGraphicsMicrocode *, size_t count);
+
 typedef struct RecompFramebufferSize {
     unsigned width, height;
 } RecompFramebufferSize;
+
 /* Additional native color-image extents, verified by the game's profile.
  * The default GLES2 adapter accepts 320x240. Bind before submitting tasks. */
 void recomp_renderer_set_framebuffer_sizes(RecompRenderer *, const RecompFramebufferSize *, size_t count);
@@ -27,13 +31,16 @@ void recomp_renderer_set_ram_scanout(RecompRenderer *);
 void recomp_gles2_configure_game(RecompRenderer *renderer);
 RecompRenderer *recomp_renderer_create_named(Runtime *, const char *data_path, const char *window_title);
 void recomp_renderer_enable_texture_editor(bool enabled);
+
 // RGB is reflected radiance. Alpha is the receiver depth in 1/(1-window Z) units,
 // zero for uncovered pixels. The returned image stays valid until the next submission.
 enum { RECOMP_REFLECTION_WIDTH = 128, RECOMP_REFLECTION_HEIGHT = 96 };
+
 typedef struct RecompLevelReflection {
     uint64_t serial;
     float rgba[RECOMP_REFLECTION_HEIGHT][RECOMP_REFLECTION_WIDTH][4];
 } RecompLevelReflection;
+
 typedef const RecompLevelReflection *(*RecompReflectionSource)(Runtime *);
 void recomp_renderer_set_level_reflections(RecompRenderer *, RecompReflectionSource);
 void recomp_renderer_destroy(RecompRenderer *);

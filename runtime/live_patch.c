@@ -279,6 +279,7 @@ static bool wait_for_repair(Runtime *rt, uint32_t address, uint32_t site, uint32
 typedef struct LiveModule {
     const RecompLiveManifest *manifest;
 } LiveModule;
+
 static const RecompFunctionEntry *find_entry(Runtime *rt, uint32_t a, uint32_t s, uint32_t n, bool checked) {
     (void)rt;
     (void)a;
@@ -287,6 +288,7 @@ static const RecompFunctionEntry *find_entry(Runtime *rt, uint32_t a, uint32_t s
     (void)checked;
     return NULL;
 }
+
 static LiveModule *find_jump(Runtime *rt, uint32_t a, uint32_t s, uint32_t n) {
     (void)rt;
     (void)a;
@@ -294,6 +296,7 @@ static LiveModule *find_jump(Runtime *rt, uint32_t a, uint32_t s, uint32_t n) {
     (void)n;
     return NULL;
 }
+
 static bool wait_for_repair(Runtime *rt, uint32_t a, uint32_t s, uint32_t n, bool checked, bool jump) {
     (void)rt;
     (void)a;

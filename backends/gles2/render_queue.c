@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 enum { PAGE_BYTES = 4096 };
+
 typedef struct ColorWrite {
     uint32_t address;
     size_t bytes;
@@ -88,7 +89,7 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
             }
         } else {
             TextureTransfer dma = recomp_gles2_texture_transfer(width, siz, tiles[tile], w0, w1);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
             /* GLideN64 hashes TLUT data starting at SETTIMG, independently
              * of the S/T offset used by the actual palette DMA below. */
             if (s->rice_active && op == 0xf0) {

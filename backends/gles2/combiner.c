@@ -4,6 +4,7 @@
 GLuint recomp_gles2_shader(RecompRDPGles2 *s, GLenum type, const char *text) {
     return recomp_gles2_shader_parts(s, type, &text, 1);
 }
+
 GLuint recomp_gles2_shader_parts(RecompRDPGles2 *s, GLenum type, const char *const *parts, GLsizei count) {
     GLuint id = s->gl.CreateShader(type);
     s->gl.ShaderSource(id, count, parts, NULL);
@@ -20,6 +21,7 @@ GLuint recomp_gles2_shader_parts(RecompRDPGles2 *s, GLenum type, const char *con
     }
     return id;
 }
+
 static const char *rgb_source(unsigned item, unsigned slot) {
     static const char *common[] = {"combined.rgb", "t0.rgb",  "t1.rgb",    "prim.rgb",
                                    "shade.rgb",    "env.rgb", "vec3(1.0)", "vec3(noise)"};
@@ -36,10 +38,12 @@ static const char *rgb_source(unsigned item, unsigned slot) {
         return "vec3(0.0)";
     return item < 8 ? common[item] : "vec3(0.0)";
 }
+
 static const char *alpha_source(unsigned item, bool mul) {
     static const char *a[] = {"combined.a", "t0.a", "t1.a", "prim.a", "shade.a", "env.a", "1.0", "0.0"};
     return mul ? (item == 0 || item == 6 ? "lod" : a[item]) : a[item];
 }
+
 static void texture_use(Program *p, unsigned item, bool rgb_multiplier, bool second_cycle) {
     if (second_cycle) {
         if (item == 1 || item == 2)
@@ -52,6 +56,7 @@ static void texture_use(Program *p, unsigned item, bool rgb_multiplier, bool sec
     if (rgb_multiplier && (item == 8 || item == 9))
         p->texture[item - 8] = true;
 }
+
 Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     uint32_t cycle = (s->other_high >> 20) & 3;
     for (unsigned i = 0; i < s->program_count; i++)
@@ -64,7 +69,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     p->mux1 = s->mux1;
     p->cycle = cycle;
     const char *pick_vertex = "", *pick_position = "", *pick_fragment = "", *pick_output = "";
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->editor) {
         pick_vertex = "in highp float pickOffset;uniform highp int pickBase;flat out highp int triangle;";
         pick_position = "triangle=pickBase+int(pickOffset);";
@@ -152,7 +157,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     const char *attrs[] = {"position", "color", "uv", "fogv", "reciprocal"};
     for (unsigned i = 0; i < 5; i++)
         s->gl.BindAttribLocation(p->id, i, attrs[i]);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->editor)
         s->gl.BindAttribLocation(p->id, 5, "pickOffset");
 #endif
@@ -171,7 +176,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         p->record_depth = s->gl.GetUniformLocation(p->id, "recordDepth");
         p->blended = s->gl.GetUniformLocation(p->id, "blended");
     }
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->editor)
         p->pick_base = s->gl.GetUniformLocation(p->id, "pickBase");
 #endif

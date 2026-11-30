@@ -26,6 +26,7 @@ wchar_t *recomp_wide_path(const char *path) {
     }
     return wide;
 }
+
 int clock_gettime(int clock, struct timespec *value) {
     if (!value) {
         errno = EINVAL;

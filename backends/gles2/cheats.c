@@ -23,6 +23,7 @@ struct Gles2Cheats {
 
 #ifdef __EMSCRIPTEN__
 static atomic_uint toggle_requests;
+
 EMSCRIPTEN_KEEPALIVE void recomp_web_toggle_cheats(void) {
     atomic_fetch_add(&toggle_requests, 1);
 }
@@ -34,6 +35,7 @@ static int SDLCALL load(void *opaque) {
     atomic_store(&s->ready, true);
     return 0;
 }
+
 static void start_download(Gles2Cheats *s, bool refresh) {
     if (s->worker)
         return;
@@ -44,6 +46,7 @@ static void start_download(Gles2Cheats *s, bool refresh) {
     if (!s->worker)
         SDL_strlcpy(s->catalog.status, SDL_GetError(), sizeof(s->catalog.status));
 }
+
 static void toggle(Gles2Cheats *s) {
     s->visible = !s->visible;
     s->release_inputs = true;
@@ -57,6 +60,7 @@ static void toggle(Gles2Cheats *s) {
         ImGuiIO_ClearInputKeys(igGetIO());
     }
 }
+
 Gles2Cheats *gles2_cheats_create(Runtime *rt, SDL_Window *window, const char *data_path) {
     Gles2Cheats *s = calloc(1, sizeof(*s));
     if (!s)
@@ -90,6 +94,7 @@ Gles2Cheats *gles2_cheats_create(Runtime *rt, SDL_Window *window, const char *da
         recomp_fail("cannot initialize GLES cheat menu", 0);
     return s;
 }
+
 void gles2_cheats_destroy(Gles2Cheats *s) {
     if (!s)
         return;
@@ -107,6 +112,7 @@ void gles2_cheats_destroy(Gles2Cheats *s) {
     SDL_free(s->directory);
     free(s);
 }
+
 bool gles2_cheats_event(Gles2Cheats *s, const SDL_Event *event) {
     if (event->type == SDL_KEYDOWN && !event->key.repeat && event->key.keysym.scancode == SDL_SCANCODE_F12)
         toggle(s);
@@ -118,6 +124,7 @@ bool gles2_cheats_event(Gles2Cheats *s, const SDL_Event *event) {
     }
     return s->visible || s->release_inputs;
 }
+
 static void draw_cheat(Gles2Cheats *s, Cheat *c) {
     igBeginDisabled(*c->problem || s->worker);
     if (igCheckbox("##enabled", &c->enabled) && c->enabled)
@@ -157,6 +164,7 @@ static void draw_cheat(Gles2Cheats *s, Cheat *c) {
     }
     igTreePop();
 }
+
 static void menu(Gles2Cheats *s) {
     ImVec2 size = igGetIO()->DisplaySize;
     igSetNextWindowPos((ImVec2){size.x / 2, size.y / 2}, ImGuiCond_FirstUseEver, (ImVec2){0.5f, 0.5f});
@@ -207,6 +215,7 @@ static void menu(Gles2Cheats *s) {
     if (!show)
         toggle(s);
 }
+
 bool gles2_cheats_update(Gles2Cheats *s) {
 #ifdef __EMSCRIPTEN__
     if (atomic_exchange(&toggle_requests, 0) & 1u)
@@ -255,6 +264,7 @@ bool gles2_cheats_update(Gles2Cheats *s) {
     }
     return s->visible || s->release_inputs;
 }
+
 void gles2_cheats_draw(Gles2Cheats *s) {
     if (s->visible && igGetDrawData())
         ImGui_ImplOpenGL3_RenderDrawData(igGetDrawData());

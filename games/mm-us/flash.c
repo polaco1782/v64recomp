@@ -5,6 +5,7 @@
 #include <string.h>
 
 enum { PAGE_BYTES = 128, SECTOR_PAGES = 128, FLASH_PAGES = 1024 };
+
 static uint8_t image[FLASH_PAGES * PAGE_BYTES];
 static uint8_t pending[sizeof(image)];
 static const char *save_path;

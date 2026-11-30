@@ -67,6 +67,7 @@ void rice_record_load(RiceState *state, uint64_t serial, const Tile *tile, uint3
 static unsigned extent(unsigned low, unsigned high) {
     return high / 4 >= low / 4 ? 1 + high / 4 - low / 4 : 1;
 }
+
 static unsigned reverse_dxt(unsigned dxt, unsigned width, unsigned size) {
     if (dxt <= 1 || dxt == 2048)
         return 1;
@@ -76,6 +77,7 @@ static unsigned reverse_dxt(unsigned dxt, unsigned width, unsigned size) {
     unsigned words = SDL_max(1u, (width << size) / 16);
     return words >= low && words <= high ? words : (low + high) / 2;
 }
+
 static uint32_t checksum(const uint8_t *bytes, unsigned row, unsigned height, unsigned stride) {
     uint32_t crc = 0;
     for (unsigned y = 0; y < height; ++y) {
@@ -89,9 +91,11 @@ static uint32_t checksum(const uint8_t *bytes, unsigned row, unsigned height, un
     }
     return crc;
 }
+
 static bool owns(const Gles2RiceWord *word, uint64_t serial, uint16_t mask) {
     return word->load == serial && (word->nibbles & mask) == mask;
 }
+
 static bool palette_key(char key[22], const RicePalette *p, const Gles2RiceWord *words, const Tile *tile,
                         unsigned count, uint32_t crc) {
     unsigned first = tile->siz == 0 ? tile->palette * 16 : 0;
@@ -102,6 +106,7 @@ static bool palette_key(char key[22], const RicePalette *p, const Gles2RiceWord 
              checksum(p->bytes + first * 2, count * 2, 1, 0));
     return true;
 }
+
 bool rice_keys(const RiceState *state, const Tile *tile, unsigned tlut, const Gles2RiceWord *words,
                unsigned sampled_width, unsigned sampled_height, char glide[22], char dma[22]) {
     glide[0] = dma[0] = 0;

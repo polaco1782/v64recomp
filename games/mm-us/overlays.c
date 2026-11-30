@@ -10,6 +10,7 @@ typedef struct {
     uint8_t sha256[32];
     uint32_t loaded;
 } MmOverlay;
+
 #include "mm_overlays.h"
 
 static const size_t overlay_count = sizeof(overlays) / sizeof(overlays[0]);

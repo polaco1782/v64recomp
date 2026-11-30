@@ -20,7 +20,7 @@ struct RecompRenderer {
     bool registered;
     bool raw_vi;
 };
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 static bool texture_editor_enabled;
 
 void recomp_renderer_enable_texture_editor(bool enabled) {
@@ -28,18 +28,21 @@ void recomp_renderer_enable_texture_editor(bool enabled) {
 }
 #endif
 uint64_t recomp_renderer_paused_ns(void) {
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     return recomp_rdp_gles2_editor_paused_ns();
 #else
     return 0;
 #endif
 }
+
 void recomp_renderer_set_level_reflections(RecompRenderer *s, RecompReflectionSource source) {
     recomp_rdp_gles2_set_level_reflections(s->gpu, source);
 }
+
 void recomp_renderer_set_torch_source(RecompRenderer *s, RecompTorchSource source) {
     recomp_rdp_gles2_set_torch_source(s->gpu, source);
 }
+
 static bool authenticate(Runtime *rt, uint32_t address, uint32_t bytes, const char *expected) {
     if (!bytes || bytes > 8192 || strlen(expected) != 64)
         return false;
@@ -59,8 +62,9 @@ static bool authenticate(Runtime *rt, uint32_t address, uint32_t bytes, const ch
         snprintf(hex + i * 2, 3, "%02x", digest[i]);
     return !strcmp(hex, expected);
 }
+
 RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path, const char *title) {
-#if !defined(RECOMP_GLES2_TEXTURE_PACKS) && !defined(RECOMP_GLES2_CHEATS)
+#if defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES2_CHEATS)
     (void)data_path;
 #endif
     RecompRenderer *s = calloc(1, sizeof(*s));
@@ -75,7 +79,7 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
 #ifdef RECOMP_GLES2_CHEATS
     recomp_rdp_gles2_enable_cheats(s->gpu, data_path);
 #endif
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     recomp_rdp_gles2_set_texture_path(s->gpu, data_path);
     const char *texture_editor = getenv("RECOMP_GLES2_TEXTURE_EDITOR");
     if (texture_editor_enabled || !texture_editor || strcmp(texture_editor, "0"))
@@ -86,6 +90,7 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
 #endif
     return s;
 }
+
 void recomp_renderer_set_graphics_microcodes(RecompRenderer *s, const RecompGraphicsMicrocode *microcodes,
                                              size_t count) {
     if (s->graphics_tasks || !microcodes || !count || count > 32)
@@ -100,6 +105,7 @@ void recomp_renderer_set_graphics_microcodes(RecompRenderer *s, const RecompGrap
     s->microcodes = microcodes;
     s->microcode_count = count;
 }
+
 static const RecompGraphicsMicrocode *identify(RecompRenderer *s, uint32_t code, uint32_t data, uint32_t code_size,
                                                uint32_t data_size) {
     for (size_t i = 0; i < s->microcode_count; i++) {
@@ -111,6 +117,7 @@ static const RecompGraphicsMicrocode *identify(RecompRenderer *s, uint32_t code,
     }
     recomp_fail("GLES2 graphics microcode is not in the game's verified profile", code);
 }
+
 static void finish_draw(Runtime *rt, void *opaque) {
     RecompRenderer *s = opaque;
     uint64_t elapsed, cpu;
@@ -127,15 +134,18 @@ static void finish_draw(Runtime *rt, void *opaque) {
     }
     s->pending.token = 0;
 }
+
 static void render_service(Runtime *rt, void *opaque, bool wait) {
     RecompRenderer *s = opaque;
     if (s->pending.token && recomp_rdp_gles2_ready(s->gpu, wait))
         recomp_on_host(rt, finish_draw, s);
 }
+
 static void wait_draw(RecompRenderer *s) {
     if (s->pending.token)
         render_service(s->rt, s, true);
 }
+
 bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     if (task->resumed || task->words[0] != 1)
         recomp_fail("unsupported GLES2 graphics task", task->guest_address);
@@ -191,14 +201,17 @@ bool recomp_renderer_present(RecompRenderer *s) {
     recomp_timing_add(s->rt, RECOMP_TIMING_DISPLAY, 0, 1);
     return true;
 }
+
 bool recomp_renderer_input(RecompRenderer *s, RecompPad *pad) {
     wait_draw(s);
     return recomp_rdp_gles2_input(s->gpu, pad);
 }
+
 bool recomp_renderer_capture(RecompRenderer *s, const char *path) {
     wait_draw(s);
     return recomp_rdp_gles2_capture(s->gpu, path);
 }
+
 void recomp_renderer_destroy(RecompRenderer *s) {
     if (s) {
         wait_draw(s);
@@ -209,14 +222,17 @@ void recomp_renderer_destroy(RecompRenderer *s) {
         free(s);
     }
 }
+
 void recomp_renderer_set_ram_scanout(RecompRenderer *s) {
     wait_draw(s);
     recomp_rdp_gles2_set_ram_scanout(s->gpu);
 }
+
 void recomp_renderer_set_framebuffer_sizes(RecompRenderer *s, const RecompFramebufferSize *sizes, size_t count) {
     wait_draw(s);
     recomp_rdp_gles2_set_framebuffer_sizes(s->gpu, sizes, count);
 }
+
 bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end, const RecompViRegisters *vi,
                                 uint32_t framebuffer) {
     if (!vi || (start | end) & 7 || end < start || (vi->status & 3) < 2 || !vi->width)
@@ -244,50 +260,60 @@ bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end,
     s->graphics_tasks++;
     return recomp_rdp_gles2_full_sync(s->gpu);
 }
+
 void recomp_renderer_mouse_mode(RecompRenderer *s, bool enabled, bool gameplay) {
     wait_draw(s);
     s->input_config.mouse_enabled = enabled;
     s->input_config.mouse_gameplay = gameplay;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 RecompMouseFrame recomp_renderer_mouse_frame(RecompRenderer *s) {
     wait_draw(s);
     return recomp_rdp_gles2_mouse_frame(s->gpu);
 }
+
 void recomp_renderer_separate_mouse_actions(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.separate_mouse_actions = enabled;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 void recomp_renderer_menu_confirm(RecompRenderer *s, uint16_t buttons) {
     wait_draw(s);
     s->input_config.menu_confirm = buttons;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 void recomp_renderer_keyboard_c_buttons(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.keyboard_c_buttons = enabled;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 void recomp_renderer_wasd_stick(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.wasd_stick = enabled;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 void recomp_renderer_gamepad_camera_mode(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.gamepad_camera = enabled;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 RecompCameraStick recomp_renderer_camera_stick(RecompRenderer *s) {
     wait_draw(s);
     return recomp_rdp_gles2_camera_stick(s->gpu);
 }
+
 void recomp_renderer_set_fov_hook(RecompRenderer *s, void (*adjust)(int)) {
     wait_draw(s);
     s->input_config.fov_adjust = adjust;
     recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
 }
+
 void recomp_renderer_set_aspect_hook(RecompRenderer *s, bool (*update)(void *, float), void *userdata) {
     wait_draw(s);
     s->input_config.aspect_update = update;

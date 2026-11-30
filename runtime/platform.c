@@ -30,12 +30,15 @@ static RecompPlatform *platform(Runtime *rt) {
         recomp_fail("native platform not initialized", 0);
     return rt->platform;
 }
+
 static uint32_t arg(MipsContext *ctx, unsigned index) {
     return (uint32_t)ctx->gpr[4 + index];
 }
+
 static void result(MipsContext *ctx, int32_t value) {
     mips_set(ctx, 2, mips_s32((uint32_t)value));
 }
+
 static void output_ai(Runtime *rt, void *opaque) {
     AiBuffer *buffer = opaque;
     RecompPlatform *p = platform(rt);
@@ -340,14 +343,17 @@ void recomp_platform_destroy(Runtime *rt) {
     rt->poll_platform = NULL;
     rt->platform_initialized = false;
 }
+
 RecompViState recomp_vi_state(Runtime *rt) {
     return platform(rt)->vi;
 }
+
 RecompAiState recomp_ai_state(Runtime *rt) {
     if (platform(rt)->initialized)
         poll_ai(rt);
     return platform(rt)->ai;
 }
+
 uint64_t recomp_platform_next_deadline(Runtime *rt) {
     const RecompPlatform *p = platform(rt);
     uint64_t next = p->vi.manager_created ? p->next_vi : UINT64_MAX;
@@ -360,6 +366,7 @@ uint64_t recomp_platform_next_deadline(Runtime *rt) {
     }
     return next;
 }
+
 bool recomp_ai_set_output(Runtime *rt, const RecompAiOutput *output) {
     if (!rt->platform)
         return false;
@@ -381,12 +388,14 @@ void recomp_os_ai_get_length(Runtime *rt, MipsContext *ctx) {
     RecompAiState state = recomp_ai_state(rt);
     mips_set(ctx, 2, state.length);
 }
+
 void recomp_os_ai_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompAiState state = recomp_ai_state(rt);
     mips_set(ctx, 2,
              mips_s32((state.queued ? UINT32_C(0x40000000) : 0) | (state.queued == 2 ? UINT32_C(0x80000000) : 0)));
 }
+
 void recomp_os_ai_set_next_buffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -494,15 +503,18 @@ void recomp_os_initialize(Runtime *rt, MipsContext *ctx) {
     /* Exceptions/TLB/cache operations are replaced at the OS boundary. No
      * emulated exception vector or privileged CPU state is installed. */
 }
+
 void recomp_os_get_mem_size(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, (int32_t)rt->rdram_size);
 }
+
 void recomp_leo_drive_exist(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)rt;
     result(ctx, 0); /* No 64DD device is attached to the native platform. */
 }
+
 static void rom_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, bool drive) {
     if (!handle)
         recomp_fail("SDK ROM handle storage not configured", ctx->pc);
@@ -517,14 +529,17 @@ static void rom_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, bool driv
     }
     result(ctx, (int32_t)handle);
 }
+
 void recomp_os_cart_rom_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     rom_handle(rt, ctx, platform(rt)->config.cart_handle, false);
 }
+
 void recomp_os_drive_rom_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     rom_handle(rt, ctx, platform(rt)->config.drive_handle, true);
 }
+
 void recomp_os_epi_read_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t handle = arg(ctx, 0), offset = arg(ctx, 1);
@@ -538,6 +553,7 @@ void recomp_os_epi_read_io(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, arg(ctx, 2), value, 4);
     result(ctx, 0);
 }
+
 void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -553,6 +569,7 @@ void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, mb + 20, handle, 4);
     result(ctx, submit_pi(rt, mb));
 }
+
 void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)ctx;
@@ -566,6 +583,7 @@ void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
     p->vi.black = true;
     p->next_vi = now + p->config.vi_period_ticks;
 }
+
 void recomp_os_vi_set_mode(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -578,6 +596,7 @@ void recomp_os_vi_set_mode(Runtime *rt, MipsContext *ctx) {
     p->mode_ctrl = (uint32_t)recomp_load(rt, p->vi.mode + 4, 4);
     p->vi.special_features = p->mode_ctrl;
 }
+
 static float vi_scale(MipsContext *ctx) {
     float value;
     memcpy(&value, &ctx->fpr[12], sizeof(value));
@@ -585,18 +604,22 @@ static float vi_scale(MipsContext *ctx) {
         recomp_fail("invalid VI scale factor", ctx->pc);
     return value;
 }
+
 void recomp_os_vi_set_x_scale(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     platform(rt)->vi.x_factor = vi_scale(ctx);
 }
+
 void recomp_os_vi_set_y_scale(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     platform(rt)->vi.y_factor = vi_scale(ctx);
 }
+
 void recomp_os_vi_black(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     platform(rt)->vi.black = (uint8_t)arg(ctx, 0) != 0;
 }
+
 void recomp_os_vi_set_special_features(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -612,6 +635,7 @@ void recomp_os_vi_set_special_features(Runtime *rt, MipsContext *ctx) {
     if (flags & 0x80)
         p->vi.special_features |= p->mode_ctrl & UINT32_C(0x300);
 }
+
 void recomp_os_vi_set_event(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -620,19 +644,23 @@ void recomp_os_vi_set_event(Runtime *rt, MipsContext *ctx) {
     p->vi.retrace_count = (uint16_t)arg(ctx, 2);
     p->retrace_phase = 0;
 }
+
 void recomp_os_vi_swap_buffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* The SDK records the pending pointer even while VI output is black. */
     platform(rt)->vi.framebuffer = arg(ctx, 0);
 }
+
 void recomp_os_vi_get_current_framebuffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, (int32_t)platform(rt)->vi.current_framebuffer);
 }
+
 void recomp_os_vi_get_next_framebuffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, (int32_t)platform(rt)->vi.framebuffer);
 }
+
 void recomp_os_vi_get_current_mode(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t mode = platform(rt)->vi.mode;
@@ -640,6 +668,7 @@ void recomp_os_vi_get_current_mode(Runtime *rt, MipsContext *ctx) {
         recomp_fail("VI mode query before mode selection", ctx->pc);
     result(ctx, (int32_t)recomp_load(rt, mode, 1));
 }
+
 void recomp_os_create_pi_manager(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -649,11 +678,13 @@ void recomp_os_create_pi_manager(Runtime *rt, MipsContext *ctx) {
     p->pi_queue = arg(ctx, 1);
     p->pi_created = true;
 }
+
 void recomp_os_pi_get_cmd_queue(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
     mips_set(ctx, 2, mips_s32(p->pi_created ? p->pi_queue : 0));
 }
+
 void recomp_os_pi_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
@@ -678,6 +709,7 @@ void recomp_os_pi_start_dma(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, mb + 16, size, 4);
     result(ctx, submit_pi(rt, mb));
 }
+
 void recomp_os_pi_raw_read_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t offset = arg(ctx, 0);

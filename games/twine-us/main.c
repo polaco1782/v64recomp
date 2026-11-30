@@ -12,10 +12,12 @@ static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
 static bool boot_retired;
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     /* mainproc's first call follows osStartThread's preemption of IPL. */
     if (!boot_retired && address == 0x800a2d90 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
@@ -25,6 +27,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         boot_retired = true;
     }
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -34,6 +37,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(okay, "TWINE RSP task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

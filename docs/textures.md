@@ -71,18 +71,42 @@ Set `RECOMP_GLES2_TEXTURE_EDITOR=0` to skip observing thumbnails. Passing
 Click a thumbnail to select it by itself. **Shift-click** another thumbnail to
 add it, or Shift-click a selected one to deselect it. Use the mouse wheel, **Page Up**, or **Page Down** to
 browse pages while keeping the selection. Click **Improve with AI** to send
-each selected native tile to your signed-in Codex CLI. The prompt asks Codex
+each selected native tile to signed-in Codex. The prompt asks Codex
 to preserve its pattern, motif placement, repeat spacing, palette, lettering,
 tiling edges and transparency.
 It asks for clean contours and gradients with pixelation artifacts removed.
-The editor accepts a PNG exactly **8× the native width and height**. A 32×16 tile
-becomes 256×128, including when you improve it again. Codex must be on `PATH`
-with image generation available. On Windows the editor launches `codex.exe`.
+The editor installs a PNG exactly **8× the native width and height**. A 32×16 tile
+becomes 256×128, including when you improve it again.
 
-The editor processes the tiles selected when you clicked the button, one at a
-time. You can browse and change the selection while Codex works. Each result
-is saved under its own tile. If a tile fails, the batch stops. Closing the editor
-with **Esc** or **F8** cancels the remaining work. Completed edits stay in the ZIP and appear when play resumes.
+Run `chatgpt_proxy` with `codex` on its `PATH` and signed in to ChatGPT as
+the account running the server. A proxy listening on loopback publishes its
+endpoint and existing bearer key for games running under the same user.
+The editor discovers and checks that proxy automatically, including on a
+custom port.
+
+For a remote proxy, set `RECOMP_TEXTURE_PROXY_URL` to the full HTTPS endpoint
+and use either `RECOMP_TEXTURE_PROXY_KEY` or a private one-line
+`RECOMP_TEXTURE_PROXY_KEY_FILE`. The game must trust the proxy's TLS
+certificate; use `RECOMP_TEXTURE_PROXY_CA_FILE` for a private CA rather than
+disabling TLS verification. Alternatively, set the per-user
+`$XDG_CONFIG_HOME/v64recomp/texture-proxy` (default
+`~/.config/v64recomp/texture-proxy`) with the HTTPS endpoint, private bearer key,
+and certificate path on three separate lines, ending with a newline. On Unix
+the file must be owned by your user and private (0600). Never commit it.
+Without explicit settings the editor can discover a local proxy; the game does
+not start Codex directly.
+
+The editor restores the original tile's alpha mask at 8×, even if the
+generated PNG contains background pixels. Check the preview for exact motif and
+UV alignment before adopting an AI replacement. A proxy quota, rate, or busy
+response pauses the pending queue without overwriting the current replacement;
+resume manually after the issue clears.
+
+Click **Improve with AI** again to add more tiles while Codex works. The queue
+processes one tile at a time, skips tiles already queued, and continues after
+an individual failure. Close the editor to resume playing while the queue
+runs. Reopen it to see progress or add more tiles. Each successful edit is
+saved to the ZIP and the game reloads it automatically.
 With `--texture-pack`, the edit goes into that ZIP. Without a supplied pack,
 the editor creates `<data>/texture-overrides/textures.zip`. Each tile has its
 own `v64recomp/ai/<hash>.gles.png` entry. **Remove AI version** deletes that
@@ -95,6 +119,5 @@ All replacements must match the original aspect ratio,
 fit the GPU limit (up to 2048 px per side), and be at most 16 MiB on disk.
 **F5** refreshes the matches and switches between original and replacement textures.
 
-Texture support is enabled by default on desktop. Set
-`-DRECOMP_GLES2_TEXTURE_PACKS=OFF` to omit the loader and editor.
+The loader and editor are built into every desktop GLES build.
 WebAssembly builds omit both.

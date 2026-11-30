@@ -4815,6 +4815,13 @@
       "section": ".core1",
       "sha256": "2bd5241743573eb5518626f65a88a245d1205e5407e5d32dd2132a97989f459f",
       "vram": 2149841484
+    },
+    {
+      "evidence": "TTC function 0x803875d4 materializes this callback at 0x80387638/3c and passes it in stack slot +0x14 to 0x80311480. The registration path stores it in callback field +0x144 at 0x803109c8. The live request independently identifies this entry in section 6. Its closed 0x60-byte body ends with jr ra and its delay slot at 0x803875cc/d0.",
+      "origin": "checked-root",
+      "section": ".TTC",
+      "sha256": "14e33d58628beef58490d02cd5819ee55a391df0ffa128ab59e41902ab515dd5",
+      "vram": 2151183732
     }
   ],
   "format_version": 1,

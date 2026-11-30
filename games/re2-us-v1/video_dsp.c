@@ -25,16 +25,21 @@
  * Local integration supplies checked guest spans and full microcode hashes. */
 #include "video_dsp.h"
 #include <string.h>
+
 static int32_t sat16(int32_t v) {
     return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
 }
+
 static uint32_t dw(const uint8_t *d, unsigned o) {
     return (uint32_t)d[o] << 24 | (uint32_t)d[o + 1] << 16 | (uint32_t)d[o + 2] << 8 | d[o + 3];
 }
+
 static uint32_t dh(const uint8_t *d, unsigned o) {
     return (uint32_t)d[o] << 8 | d[o + 1];
 }
+
 #define PHYS 0x1fffffff
+
 /* Las constantes del segmento de datos con las que el núcleo está medido
  * (las cargan los vectores v29, v30 y v31 de la tarea): máscaras de 15 bits,
  * 3 bytes por píxel, pesos ×4, alfa 1, máscara de 5 bits 0xF8, el redondeo

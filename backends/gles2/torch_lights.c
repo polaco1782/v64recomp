@@ -30,14 +30,17 @@ bool recomp_torch_camera(Runtime *rt, uint32_t projection, uint32_t viewing, uin
         camera->view[i] = matrix_element(rt, viewing, i);
     return true;
 }
+
 static float distance_squared(const float p[3]) {
     return p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
 }
+
 static void view_point(const RecompTorchCamera *camera, float x, float y, float z, float p[4]) {
     for (unsigned i = 0; i < 3; ++i)
         p[i] = x * camera->view[i] + y * camera->view[i + 4] + z * camera->view[i + 8] + camera->view[i + 12];
     p[2] = -p[2];
 }
+
 void recomp_torch_player_capsule(RecompTorchLights *lights, const RecompTorchCamera *camera, const float start[3],
                                  const float end[3], float radius) {
     unsigned slot = lights->capsule_count;
@@ -64,6 +67,7 @@ void recomp_torch_player_capsule(RecompTorchLights *lights, const RecompTorchCam
             lights->colors[i][3] = 1.0f;
     }
 }
+
 void recomp_torch_add(RecompTorchLights *lights, const RecompTorchCamera *camera, float x, float y, float z,
                       float radius, uint8_t red, uint8_t green, uint8_t blue) {
     float p[4];

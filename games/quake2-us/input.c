@@ -16,20 +16,24 @@ static bool valid_span(Runtime *rt, uint32_t address, uint32_t size) {
     return address >= 0x80000000 && address < 0x80800000 && !(address & 3) &&
            (address & 0x1fffffff) + size <= rt->rdram_size;
 }
+
 static float read_float(Runtime *rt, uint32_t address) {
     uint32_t bits = recomp_load32(rt, address);
     float value;
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static void write_float(Runtime *rt, uint32_t address, float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     recomp_store32(rt, address, bits);
 }
+
 bool quake2_input_enabled(void) {
     return enabled;
 }
+
 bool quake2_world_playable(Runtime *rt) {
     if (recomp_load32(rt, Q2_INPUT_PHASE) != 1 || recomp_load32(rt, Q2_INPUT_MODE) == 2 ||
         recomp_load32(rt, Q2_INPUT_PLAYER_COUNT) != 1 || recomp_load32(rt, Q2_INPUT_INTERMISSION))
@@ -43,9 +47,11 @@ bool quake2_world_playable(Runtime *rt) {
     return recomp_load32(rt, entity + Q2_INPUT_ENTITY_CLIENT) == client && (flags & 1) && !(flags & 0x40) &&
            !(recomp_load32(rt, entity + Q2_INPUT_ENTITY_MOVE_FLAGS) & 0x2000);
 }
+
 bool quake2_input_playable(Runtime *rt) {
     return enabled && quake2_world_playable(rt);
 }
+
 void quake2_input_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     const char *setting = getenv("RECOMP_QUAKE2_MOUSE");
@@ -67,6 +73,7 @@ void quake2_input_init(void (*poll)(Runtime *, void *)) {
     current_client = 0;
     recomp_mouse_clear(&mouse);
 }
+
 void quake2_input_submit(RecompMouseFrame frame) {
     recomp_mouse_submit(&mouse, frame);
 }
@@ -85,6 +92,7 @@ void quake2_input_dispatch_hook(Runtime *rt, MipsContext *ctx, RecompFunction or
         recomp_mouse_clear(&mouse);
     current_client = previous;
 }
+
 void quake2_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t command = (uint32_t)ctx->gpr[4];
     if (!current_client || command != current_client + Q2_INPUT_COMMAND ||

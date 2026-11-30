@@ -15,14 +15,17 @@ static bool valid_actor(Runtime *rt, uint32_t address) {
     return address >= 0x80000000 && address < 0x80400000 && !(address & 3) &&
            (address & 0x1fffffff) + 0xa0 <= rt->rdram_size;
 }
+
 static void clear(void) {
     recomp_mouse_clear(&mouse);
     previous_actions = current_actor = 0;
     yaw_remainder = pitch_remainder = 0;
 }
+
 bool hexen_input_enabled(void) {
     return enabled;
 }
+
 bool hexen_input_playable(Runtime *rt) {
     if (!enabled || recomp_load16(rt, HEXEN_INPUT_GAMESTATE) || recomp_load16(rt, HEXEN_INPUT_GAMEACTION) ||
         recomp_load16(rt, HEXEN_INPUT_DEMO) || recomp_load16(rt, HEXEN_INPUT_PAUSED) ||
@@ -32,6 +35,7 @@ bool hexen_input_playable(Runtime *rt) {
         return false;
     return valid_actor(rt, recomp_load32(rt, HEXEN_INPUT_PLAYERS));
 }
+
 void hexen_input_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     const char *setting = getenv("RECOMP_HEXEN_MOUSE");
@@ -52,6 +56,7 @@ void hexen_input_init(void (*poll)(Runtime *, void *)) {
     vertical = setting && !strcmp(setting, "1") ? -1 : 1;
     clear();
 }
+
 void hexen_input_submit(RecompMouseFrame frame, RecompPad *pad) {
     if (!frame.active)
         clear();
@@ -65,6 +70,7 @@ void hexen_input_submit(RecompMouseFrame frame, RecompPad *pad) {
         pad->buttons |= 0x0008;
     pad->stick_x = pad->stick_y = 0;
 }
+
 void hexen_input_player_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t player = (uint32_t)ctx->gpr[4];
     if (player != HEXEN_INPUT_PLAYERS || (uint32_t)ctx->gpr[31] != HEXEN_INPUT_PLAYER_RETURN ||

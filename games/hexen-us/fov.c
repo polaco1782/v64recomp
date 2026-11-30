@@ -18,11 +18,13 @@ static float from_bits(uint32_t bits) {
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static uint32_t to_bits(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     return bits;
 }
+
 /* Hexen caches this fixed matrix between camera/level setup calls. Updating
  * guPerspective's argument alone cannot change the view while playing. Always
  * scale the saved native matrix so repeated hotkeys never compound rounding. */
@@ -45,6 +47,7 @@ static void update_projection(void) {
         recomp_store16(rt, matrix + 32 + offset, (uint16_t)adjusted);
     }
 }
+
 /* The original initializer allocates/frees a tangent buffer. Save its finished
  * tables once; hotkeys update them without rerunning its allocator or patching
  * guest code. Widening past atan(2) requires removing its fixed +/-2 cutoff. */
@@ -75,11 +78,13 @@ static void update_visibility(void) {
     }
     recomp_store32(rt, HEXEN_FOV_CLIP_ANGLE, (first_negative << 19) - UINT32_C(0x40000000));
 }
+
 void hexen_fov_init(void) {
     recomp_fov_init(&fov, from_bits(HEXEN_FOV_VERTICAL_BITS), from_bits(HEXEN_FOV_ASPECT_BITS));
     enabled = false;
     projection_rt = visibility_rt = NULL;
 }
+
 static void hexen_fov_set(double horizontal) {
     recomp_fov_set(&fov, horizontal);
     enabled = recomp_fov_enabled(&fov);
@@ -92,10 +97,12 @@ static void hexen_fov_set(double horizontal) {
     update_projection();
     update_visibility();
 }
+
 void hexen_fov_adjust(int steps) {
     if (recomp_fov_adjust(&fov, steps))
         hexen_fov_set(fov.horizontal);
 }
+
 void hexen_fov_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // The support-code intro has its own 45-degree perspective call. Only the
     // verified world matrix uses this override; orthographic HUD/map calls do not.
@@ -114,6 +121,7 @@ void hexen_fov_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
         update_projection();
     }
 }
+
 void hexen_fov_culling_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     recomp_game_require(recomp_load32(rt, HEXEN_FOV_CULL_ANGLE) == HEXEN_FOV_CULL_BITS,
                         "Hexen FOV visibility constant mismatch", HEXEN_FOV_CULL_ANGLE);

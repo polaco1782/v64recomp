@@ -25,6 +25,7 @@ enum {
     PFS_ERR_ID_FATAL = 10,
     PFS_ERR_DEVICE = 11
 };
+
 typedef struct ControllerPak {
     uint8_t bytes[PAK_SIZE], bank;
     char *path;
@@ -43,14 +44,17 @@ struct RecompIO {
     ControllerPak *paks[4];
     RecompIOStats stats;
 };
+
 static RecompIO *io(Runtime *rt) {
     if (!rt->io)
         recomp_fail("native controller/EEPROM services not initialized", 0);
     return rt->io;
 }
+
 static uint32_t arg(MipsContext *ctx, unsigned n) {
     return (uint32_t)ctx->gpr[4 + n];
 }
+
 static void result(MipsContext *ctx, int32_t value) {
     mips_set(ctx, 2, mips_s32((uint32_t)value));
 }
@@ -58,10 +62,12 @@ static void result(MipsContext *ctx, int32_t value) {
 static unsigned pak_u16(const uint8_t *p) {
     return (unsigned)p[0] * 256 + p[1];
 }
+
 static void pak_set_u16(uint8_t *p, unsigned value) {
     p[0] = (uint8_t)(value >> 8);
     p[1] = (uint8_t)value;
 }
+
 static void pak_id_checksum(const uint8_t *id, uint16_t *sum, uint16_t *inverse) {
     *sum = *inverse = 0;
     for (unsigned i = 0; i < 28; i += 2) {
@@ -70,6 +76,7 @@ static void pak_id_checksum(const uint8_t *id, uint16_t *sum, uint16_t *inverse)
         *inverse += (uint16_t)~word;
     }
 }
+
 static void pak_format(ControllerPak *pak, unsigned port) {
     uint8_t *id = pak->bytes + 32;
     /* A stable identity per port; the checksummed ID is mirrored four times. */
@@ -88,9 +95,11 @@ static void pak_format(ControllerPak *pak, unsigned port) {
     pak->bytes[257] = (123 * 3) & 255;
     memcpy(pak->bytes + 512, pak->bytes + 256, 256);
 }
+
 static bool pak_present(RecompIO *s, unsigned port) {
     return port < 4 && s->live[port].connected && s->paks[port];
 }
+
 static bool pak_filesystem_valid(const uint8_t *bytes) {
     const uint8_t *inode = bytes + 256;
     unsigned sum = 0;
@@ -237,6 +246,7 @@ bool recomp_io_init(Runtime *rt, const RecompIOConfig *config) {
     }
     return true;
 }
+
 void recomp_io_destroy(Runtime *rt) {
     if (!rt->io)
         return;
@@ -252,6 +262,7 @@ void recomp_io_destroy(Runtime *rt) {
     rt->destroy_io = NULL;
     rt->poll_io = NULL;
 }
+
 bool recomp_input_set(Runtime *rt, unsigned port, const RecompPad *pad) {
     if (port >= 4 || !pad)
         return false;
@@ -269,6 +280,7 @@ bool recomp_input_set(Runtime *rt, unsigned port, const RecompPad *pad) {
     io(rt)->live[port] = *pad;
     return true;
 }
+
 RecompIOStats recomp_io_stats(Runtime *rt) {
     return io(rt)->stats;
 }
@@ -324,6 +336,7 @@ void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
                pak->path ? pak->path : "memory");
     result(ctx, 0);
 }
+
 void recomp_os_pfs_is_plug(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -334,11 +347,13 @@ void recomp_os_pfs_is_plug(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, arg(ctx, 1), mask, 1);
     result(ctx, 0);
 }
+
 void recomp_os_pfs_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     unsigned port = arg(ctx, 1);
     result(ctx, port >= 4 ? PFS_ERR_INVALID : pak_present(io(rt), port) ? 0 : PFS_ERR_NOPACK);
 }
+
 static void transfer_pak(Runtime *rt, MipsContext *ctx, bool write_data) {
     RecompIO *s = io(rt);
     unsigned port = arg(ctx, 1), block = (uint16_t)arg(ctx, 2);
@@ -395,20 +410,24 @@ static void transfer_pak(Runtime *rt, MipsContext *ctx, bool write_data) {
     }
     result(ctx, 0);
 }
+
 void recomp_os_cont_ram_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_pak(rt, ctx, false);
 }
+
 void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_pak(rt, ctx, true);
 }
+
 void recomp_os_cont_set_ch(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     unsigned channels = (uint8_t)arg(ctx, 0);
     io(rt)->max_channels = channels > 4 ? 4 : (uint8_t)channels;
     result(ctx, 0);
 }
+
 void recomp_os_motor_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
@@ -424,11 +443,13 @@ void recomp_os_motor_init(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, pfs + 0x65, 0x80, 1);
     result(ctx, pak_present(io(rt), channel) ? PFS_ERR_DEVICE : PFS_ERR_NOPACK);
 }
+
 void recomp_os_motor_start(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
     result(ctx, 5); /* PFS_ERR_INVALID: osMotorInit could not initialize a Pak. */
 }
+
 void recomp_os_motor_stop(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_os_motor_start(rt, ctx);
@@ -461,6 +482,7 @@ void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     /* SDK initialization consumes its own SI notifications; none are left for the caller. */
     result(ctx, 0);
 }
+
 void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -485,6 +507,7 @@ void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     /* osContReset waits for and consumes all of its own SI notifications. */
     result(ctx, 0);
 }
+
 void recomp_os_cont_start_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -507,6 +530,7 @@ void recomp_os_cont_start_read(Runtime *rt, MipsContext *ctx) {
     s->stats.reads_started++;
     result(ctx, 0);
 }
+
 void recomp_os_cont_get_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -525,6 +549,7 @@ void recomp_os_cont_get_read(Runtime *rt, MipsContext *ctx) {
         }
     }
 }
+
 void recomp_os_cont_start_query(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -547,6 +572,7 @@ void recomp_os_cont_start_query(Runtime *rt, MipsContext *ctx) {
     s->stats.queries_started++;
     result(ctx, 0);
 }
+
 void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -562,6 +588,7 @@ void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
         recomp_store(rt, status + n * 4 + 3, pads[n].connected ? 0 : 8, 1);
     }
 }
+
 void recomp_os_eeprom_probe(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -569,6 +596,7 @@ void recomp_os_eeprom_probe(Runtime *rt, MipsContext *ctx) {
     result(ctx, s->eeprom_size == 2048 ? 2 : s->eeprom_size == 512 ? 1 : 0);
     RECOMP_LOG("save", "EEPROM probe bytes=%" PRIu32 " result=%" PRId32, s->eeprom_size, (int32_t)ctx->gpr[2]);
 }
+
 bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size) {
     if (!path)
         return true;
@@ -647,6 +675,7 @@ bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size) {
     free(temp);
     return okay;
 }
+
 static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint32_t count) {
     RecompIO *s = io(rt);
     recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
@@ -690,18 +719,22 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
     result(ctx, 0);
     RECOMP_LOG("save", "EEPROM %s complete result=0", write_data ? "write" : "read");
 }
+
 void recomp_os_eeprom_long_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, false, arg(ctx, 3));
 }
+
 void recomp_os_eeprom_long_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, true, arg(ctx, 3));
 }
+
 void recomp_os_eeprom_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, false, 8);
 }
+
 void recomp_os_eeprom_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, true, 8);

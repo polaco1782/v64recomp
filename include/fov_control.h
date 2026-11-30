@@ -5,6 +5,7 @@
 typedef struct RecompFov {
     double original, horizontal;
 } RecompFov;
+
 void recomp_fov_init(RecompFov *, double vertical, double aspect);
 void recomp_fov_set(RecompFov *, double horizontal);
 bool recomp_fov_adjust(RecompFov *, int steps);

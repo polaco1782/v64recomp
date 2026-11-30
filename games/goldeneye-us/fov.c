@@ -18,6 +18,7 @@ void goldeneye_fov_init(void) {
     enabled = false;
     world_aspect = 4.0f / 3.0f;
 }
+
 static void goldeneye_fov_set(double horizontal) {
     recomp_fov_set(&fov, horizontal);
     enabled = recomp_fov_enabled(&fov);
@@ -27,10 +28,12 @@ static void goldeneye_fov_set(double horizontal) {
     memcpy(&native, &bits, sizeof(native));
     tangent_scale = tan(fov.horizontal * radians / 2) / ((4.0 / 3.0) * tan(native * radians / 2));
 }
+
 void goldeneye_fov_adjust(int steps) {
     if (recomp_fov_adjust(&fov, steps))
         goldeneye_fov_set(fov.horizontal);
 }
+
 static bool eligible(Runtime *rt) {
     uint32_t p = recomp_load32(rt, GE_INPUT_CURRENT_PLAYER);
     if (p < 0x80000000 || p >= 0x80400000 || (p & 3) || (p & 0x1fffffff) + GE_INPUT_WATCH_STATE + 4 > rt->rdram_size ||
@@ -42,10 +45,12 @@ static bool eligible(Runtime *rt) {
     uint32_t camera = recomp_load32(rt, GE_INPUT_CAMERA);
     return camera == 0 || (camera == 4 && recomp_load32(rt, GE_INPUT_TIMER_ACTIVE));
 }
+
 bool goldeneye_aspect_update(void *runtime, float aspect) {
     world_aspect = aspect;
     return aspect > 4.0f / 3.0f && eligible(runtime);
 }
+
 void goldeneye_aspect_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)ctx->gpr[31];
     if (world_aspect > 4.0f / 3.0f && eligible(rt) &&
@@ -66,6 +71,7 @@ void goldeneye_aspect_hook(Runtime *rt, MipsContext *ctx, RecompFunction origina
     // remain in the same framebuffer; only final scanout is anamorphic.
     original(rt, ctx);
 }
+
 void goldeneye_fov_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)ctx->gpr[31];
     if (enabled &&

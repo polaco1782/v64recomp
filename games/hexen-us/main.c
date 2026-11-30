@@ -18,6 +18,7 @@ typedef struct Game {
     uint64_t wall_origin;
     bool program_verified, helper_verified, running;
 } Game;
+
 static Game *game;
 
 static bool game_poll_input(Game *g, RecompPad *pad) {
@@ -31,6 +32,7 @@ static bool game_poll_input(Game *g, RecompPad *pad) {
     hexen_input_submit(recomp_renderer_mouse_frame(g->renderer), pad);
     return true;
 }
+
 static void poll_command_input(Runtime *rt, void *opaque) {
     (void)opaque;
     RecompPad pad = {.connected = true};
@@ -47,6 +49,7 @@ static void check_image(Runtime *rt, uint32_t address, uint32_t size, const uint
     free(raw);
     recomp_game_require(hashed && !memcmp(digest, expected, 32), "Hexen guest decoded image mismatch", address);
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (address == BOOT_MAIN_HANDOFF_CALL) {
         /* The first real thread has taken the token. Join IPL before upper
@@ -77,10 +80,12 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         }
     }
 }
+
 static uint64_t guest_time(void *opaque) {
     Game *g = opaque;
     return recomp_game_monotonic() - g->wall_origin;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     Game *g = opaque;
@@ -97,6 +102,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "Hexen RSP task rejected", task->words[4]);
     return true;
 }
+
 static void game_init(Game *g, const RecompGameOptions *options) {
     memset(g, 0, sizeof(*g));
     game = g;
@@ -141,6 +147,7 @@ static void game_init(Game *g, const RecompGameOptions *options) {
     recomp_thread_create(rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
     recomp_thread_start(rt, 0x803ff000);
 }
+
 static void game_step(Game *g, const RecompPad *pad) {
     Runtime *rt = &g->runtime;
     if (pad)
@@ -158,9 +165,11 @@ static void game_step(Game *g, const RecompPad *pad) {
             break;
     }
 }
+
 static void game_pace(Game *g, uint64_t deadline) {
     recomp_game_pace(&g->runtime, deadline);
 }
+
 static void game_destroy(Game *g) {
     recomp_audio_destroy(g->audio);
     recomp_renderer_destroy(g->renderer);

@@ -16,6 +16,7 @@ static bool skip_second_prologue;
 
 void turok2_cinema_update(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     enum { ADON = 11, PORT_INTRO = 12, GAMEPLAY = 13 };
+
     uint32_t engine = (uint32_t)ctx->gpr[4];
     uint32_t mode = recomp_load32(rt, engine + 0x23fd8);
     uint32_t destination = (uint32_t)ctx->gpr[6];

@@ -19,18 +19,22 @@ static float from_bits(uint32_t bits) {
     memcpy(&f, &bits, sizeof(f));
     return f;
 }
+
 static float read_float(Runtime *rt, uint32_t address) {
     return from_bits(recomp_load32(rt, address));
 }
+
 static void write_float(Runtime *rt, uint32_t address, float f) {
     uint32_t bits;
     memcpy(&bits, &f, sizeof(bits));
     recomp_store32(rt, address, bits);
 }
+
 static bool valid(Runtime *rt, uint32_t address, uint32_t size) {
     return address >= 0x80000000 && address < 0x80400000 && !(address & 3) && size <= rt->rdram_size &&
            (address & 0x1fffffff) <= rt->rdram_size - size;
 }
+
 static uint32_t live_entity(Runtime *rt) {
     if (recomp_load32(rt, Q_CTL_RUNNING) != 1 || recomp_load32(rt, Q_CTL_PHASE) ||
         recomp_load32(rt, Q_CTL_PLAYERS) != 1 || recomp_load32(rt, Q_CTL_INTERMISSION) ||
@@ -42,9 +46,11 @@ static uint32_t live_entity(Runtime *rt) {
     float health = read_float(rt, entity + Q_CTL_HEALTH);
     return isfinite(health) && health > 0 ? entity : 0;
 }
+
 bool quake_single_player_view(Runtime *rt) {
     return live_entity(rt) != 0;
 }
+
 void quake_controls_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     projection_valid = wide_render = false;
@@ -70,9 +76,11 @@ void quake_controls_init(void (*poll)(Runtime *, void *)) {
     double near_plane = from_bits(Q_CTL_NEAR_BITS), top = from_bits(Q_CTL_TOP_BITS);
     recomp_fov_init(&fov, 2 * atan(top / near_plane) / radians, near_plane / top);
 }
+
 void quake_fov_adjust(int steps) {
     recomp_fov_adjust(&fov, steps);
 }
+
 bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     recomp_renderer_mouse_mode(renderer, enabled, enabled && live_entity(rt));
     if (!recomp_renderer_input(renderer, pad)) {
@@ -88,6 +96,7 @@ bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
     }
     return true;
 }
+
 void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t entity = live_entity(rt);
     if (!enabled || !entity || (uint32_t)ctx->gpr[31] != Q_CTL_COMMAND_RETURN ||
@@ -143,6 +152,7 @@ void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) 
     recomp_store32(rt, command + Q_CTL_PREVIOUS, flags);
     recomp_store32(rt, entity + Q_CTL_ENTITY_BUTTONS, flags & 0x1f);
 }
+
 void quake_frustum_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool world = (uint32_t)ctx->gpr[31] == Q_CTL_FRUSTUM_RETURN && (uint32_t)ctx->gpr[4] == Q_CTL_PROJECTION_MATRIX;
     original(rt, ctx);
@@ -153,6 +163,7 @@ void quake_frustum_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) 
         matrix_scale = 1;
     }
 }
+
 static void projection(Runtime *rt, double scale) {
     if (!projection_valid || scale == matrix_scale)
         return;
@@ -172,6 +183,7 @@ static void projection(Runtime *rt, double scale) {
     }
     matrix_scale = scale;
 }
+
 void quake_render_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool previous = wide_render;
     wide_render = projection_valid && recomp_fov_enabled(&fov) && live_entity(rt) &&
@@ -181,6 +193,7 @@ void quake_render_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     wide_render = previous;
     // Keep the selected matrix in RAM: the RSP task reads it after this returns.
 }
+
 void quake_planes_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (!wide_render || (uint32_t)ctx->gpr[31] != Q_CTL_PLANES_RETURN) {
         original(rt, ctx);
@@ -228,6 +241,7 @@ static void quake_player_shadow(Runtime *rt, uint32_t entity, const RecompTorchC
         recomp_torch_player_capsule(lights, camera, thigh, ankle, width * 0.15f);
     }
 }
+
 void quake_torch_lights(Runtime *rt, RecompTorchLights *lights) {
     /* 8004119c copies model, flags, frame and origin into up to 40 static entities.
      * The flame spawn functions at 800109a4..80010aec set flag 0x10. */

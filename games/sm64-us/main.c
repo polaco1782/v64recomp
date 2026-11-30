@@ -10,10 +10,12 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -23,6 +25,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "SM64 task rejected", task->words[4]);
     return true;
 }
+
 static void drain(Runtime *rt) {
     for (unsigned n = 0; n < 512; n++) {
         RecompRunResult run = recomp_scheduler_run(rt, 16);
@@ -31,6 +34,7 @@ static void drain(Runtime *rt) {
             break;
     }
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

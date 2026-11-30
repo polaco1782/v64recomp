@@ -16,6 +16,24 @@ static unsigned blender_cycle(uint32_t mode, unsigned cycle) {
     return (mode >> (cycle == 1 ? 16 : 18)) & 0x3333;
 }
 
+static void cover_edges(Vertex *vertices, unsigned count, float sx, float sy, float coverage);
+
+static void cover_background(RecompRDPGles2 *s, const Program *p, Vertex *vertices) {
+    cover_edges(vertices, s->batch_count, s->width * 0.5f, s->height * 0.5f, 0.5f);
+    s->gl.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(s->batch_count * sizeof(Vertex)), vertices, GL_STREAM_DRAW);
+    /* Only fill samples with clear depth. Later geometry still compares
+     * against the original depth buffer. */
+    s->gl.DepthRangef(1, 1);
+    s->gl.DepthMask(GL_FALSE);
+    if (s->screen_effects)
+        s->gl.Uniform1i(p->record_depth, false);
+    s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
+    if (s->screen_effects)
+        s->gl.Uniform1i(p->record_depth, true);
+    s->gl.DepthMask(GL_TRUE);
+    s->gl.DepthRangef(0, 1);
+}
+
 static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     if (!s->batch_count)
         return;
@@ -39,6 +57,7 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
         s->gl.ActiveTexture(GL_TEXTURE0 + i);
         if (!s->texture_enabled || !p->texture[i]) {
             s->active_texture[i] = s->white;
+            s->active_texture_opaque[i] = false;
             s->tex_width[i] = s->tex_height[i] = 1;
         } else if (s->textures_dirty)
             s->active_texture[i] = recomp_gles2_texture(s, t, i);
@@ -68,7 +87,20 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
         s->gl.Uniform4fv(p->tile[i][2], 1, wrap);
     }
     s->textures_dirty = false;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+
+    unsigned blender = blender_cycle(s->other_low, p->cycle);
+    /* The liquid floor draws two passes with source-alpha blending. The
+     * alpha mux multiplies TEXEL0 by PRIMITIVE, then carries it through the
+     * second cycle. Extend coverage only when the base pass is fully opaque. */
+    if (!s->wireframe && !s->drawing_rectangle && !s->depth_test && s->texture_enabled && p->texture[0] &&
+        s->active_texture_opaque[0] && s->prim[3] == 1 && p->cycle == 1 && blender == 0x0010 &&
+        (s->other_low & 0x7ff8) == 0x4240 && (s->mux0 & 0x7e00) == 0x1600 && (s->mux1 & 0x00fc7e3f) == 0x00fc7e38) {
+        float sx = s->width * 0.5f, sy = s->height * 0.5f;
+        cover_edges(s->batch, s->batch_count, sx, sy, 1);
+        if (mid)
+            cover_edges(recomp_gles2_midpoint_batch(s), s->batch_count, sx, sy, 1);
+    }
+#ifndef __EMSCRIPTEN__
     if (s->surface->pick_texture && !s->wireframe)
         recomp_gles2_pick_batch(s, p);
 #endif
@@ -85,7 +117,6 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     bool force_blend = s->other_low & 0x4000;
     /* G_RM_PASS weights the incoming color by zero and one. Its RGB write
      * is independent of combiner alpha, even when FORCE_BL is set. */
-    unsigned blender = blender_cycle(s->other_low, p->cycle);
     bool alpha_blend = force_blend && !(p->cycle < 2 && blender == 0x0302);
     if (s->screen_effects) {
         bool geometry = s->depth_test && !s->drawing_rectangle && s->color_siz >= 2;
@@ -130,7 +161,7 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     s->gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, uv));
     s->gl.VertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, fog));
     s->gl.VertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, reciprocal));
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->editor) {
         s->gl.EnableVertexAttribArray(5);
         s->gl.VertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, pick_offset));
@@ -141,12 +172,22 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     else
         s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
 
+    /* G_RM_RA_ZB_OPA_SURF can cover a native pixel whose center misses both
+     * sides of a quantized seam. Keep the extra coverage behind every face
+     * that already wrote depth. */
+    bool opaque_edges = !s->wireframe && !s->drawing_rectangle && s->rdp_perspective && s->color_siz >= 2 &&
+                        s->depth_test && p->cycle < 2 && blender == 0x0011 && (s->other_low & 0x7fff) == 0x2038;
+    if (opaque_edges)
+        cover_background(s, p, s->batch);
+
     if (mid) {
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, mid->framebuffer);
         if (!s->drawing_rectangle)
             s->gl.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(s->batch_count * sizeof(Vertex)),
                              recomp_gles2_midpoint_batch(s), GL_STREAM_DRAW);
         s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
+        if (opaque_edges)
+            cover_background(s, p, recomp_gles2_midpoint_batch(s));
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
     }
     s->color_dirty = true;
@@ -197,7 +238,7 @@ static void rectangle(RecompRDPGles2 *s, float x0, float y0, float x1, float y1,
     for (unsigned i = 0; i < 6; i++)
         s->batch[s->batch_count++] = q[order[i]];
 
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     for (unsigned i = 3; i < 6; i++)
         s->batch[i].pick_offset = 1;
 #endif
@@ -232,9 +273,10 @@ static void texture_rectangle(RecompRDPGles2 *s, uint32_t w0, uint32_t w1, uint3
     s->texture_tile = tile;
     s->textures_dirty = true;
 }
+
 static void clear_color(RecompRDPGles2 *s, const Surface *f) {
     s->gl.Clear(GL_COLOR_BUFFER_BIT);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     recomp_gles2_pick_clear(s, f);
 #endif
     if (f->scene_depth) {
@@ -242,6 +284,7 @@ static void clear_color(RecompRDPGles2 *s, const Surface *f) {
         s->gl.ClearBufferfv(GL_COLOR, 1, empty);
     }
 }
+
 static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
     unsigned op = w0 >> 24;
     if (op != 0xc0)
@@ -424,6 +467,7 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
 static float plane_offset(float u, float v, float a, float b, float c) {
     return u * (b - a) + v * (c - a);
 }
+
 /* GLES samples the output pixel center. Approximate RDP subpixel coverage in
  * native pixel units and extrapolate varyings on the original triangle plane. */
 static void cover_edges(Vertex *vertices, unsigned count, float sx, float sy, float coverage) {
@@ -514,30 +558,31 @@ static bool rdp_triangle_mesh(RecompRDPGles2 *s, const uint32_t *words, size_t c
         v->fog = fog_source == 1 ? s->fog_color[3] : source->color[3];
         memcpy(v->uv, source->uv, sizeof(v->uv));
         v->reciprocal = source->reciprocal;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         /* Both scanline bands of an RDP triangle belong to the same pick. */
         v->pick_offset = (float)(first / 3);
 #endif
     }
-    Vertex *midpoint = NULL;
-    if (s->interpolation)
-        midpoint = recomp_gles2_midpoint_triangle(s, words[0] & 0xffff0000u, first, bias);
-
-    float coverage = 0;
-    /* AA_EN, Z_CMP, Z_UPD, opaque Z mode, full coverage and no forced blend. */
-    if (mesh.depth && (mode & 0x5c3b) == 0x38)
-        coverage = 0.375f;
     /* TEX_EDGE can replace the color of a native pixel on partial coverage.
      * In painter-ordered geometry, such as Doom 64's BSP walls, the color
-     * underneath may be sky or clear. Keep the texture alpha mask active. */
+     * underneath may be sky or clear. Keep the texture alpha mask active.
+     * Depth-tested faces retain their projected edges so they cannot overlap
+     * neighboring faces and win the depth test outside their original area. */
     unsigned cycle = (s->other_high >> 20) & 3;
-    if (!mesh.depth && mesh.texture && (mode & 0x7ff8) == 0x7008 && cycle < 2 && blender_cycle(mode, cycle) == 0x0302)
-        coverage = 1;
+    unsigned blender = blender_cycle(mode, cycle);
+    bool texture_edge = !mesh.depth && mesh.texture && (mode & 0x7ff8) == 0x7008 && cycle < 2 && blender == 0x0302;
 
-    if (coverage && !s->wireframe) {
-        cover_edges(s->batch + first, mesh.count, s->width * 0.5f, s->height * 0.5f, coverage);
+    Vertex *midpoint = NULL;
+    if (s->interpolation) {
+        bool alpha_blended = cycle == 1 && (mode & 0x7ff8) == 0x4240 && blender == 0x0010;
+        bool painter_ordered = !mesh.depth && perspective && (texture_edge || alpha_blended);
+        midpoint = recomp_gles2_midpoint_triangle(s, words[0] & 0xffff0000u, first, bias, painter_ordered);
+    }
+
+    if (texture_edge && !s->wireframe) {
+        cover_edges(s->batch + first, mesh.count, s->width * 0.5f, s->height * 0.5f, 1);
         if (midpoint)
-            cover_edges(midpoint, mesh.count, s->width * 0.5f, s->height * 0.5f, coverage);
+            cover_edges(midpoint, mesh.count, s->width * 0.5f, s->height * 0.5f, 1);
     }
     return true;
 }
@@ -547,6 +592,7 @@ static void draw_begin(RecompRDPGles2 *s) {
     s->started = true;
     recomp_gles2_bind_surface(s);
 }
+
 size_t recomp_gles2_command_words(uint32_t w0, size_t available) {
     w0 |= 0xc0000000u;
     unsigned op = w0 >> 24;
@@ -555,6 +601,7 @@ size_t recomp_gles2_command_words(uint32_t w0, size_t available) {
         recomp_fail("truncated RDP command", w0);
     return n;
 }
+
 void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size, const uint32_t *words, size_t count) {
     recomp_gles2_require_owner(s);
     if (!ram || ram_size != s->rt->rdram_size || (!words && count) || count > 4 * 1024 * 1024)
@@ -599,6 +646,7 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
         recomp_gles2_end_interpolation(s);
     s->draw_ram = s->rt->rdram;
 }
+
 bool recomp_rdp_gles2_full_sync(RecompRDPGles2 *s) {
     return s->full_sync;
 }

@@ -149,6 +149,7 @@ void recomp_debug_open_edges(Runtime *, const char *path, const uint8_t sha1[20]
                              const RecompCodeRegion *, size_t);
 void recomp_debug_close_edges(Runtime *);
 extern Runtime *recomp_edge_owner;
+
 enum RecompEdgeKind {
     RECOMP_EDGE_CALL,
     RECOMP_EDGE_JUMP,
@@ -156,6 +157,7 @@ enum RecompEdgeKind {
     RECOMP_EDGE_RETURN,
     RECOMP_EDGE_RELOCATED_CALL
 };
+
 void recomp_debug_edge(Runtime *, uint32_t section, uint32_t pc, uint32_t destination, enum RecompEdgeKind kind);
 #ifdef RECOMP_LIVE_MODULE
 #pragma weak recomp_debug_edge
@@ -189,14 +191,17 @@ static inline void recomp_record_call(Runtime *rt, uint32_t address) {
     (void)address;
 #endif
 }
+
 RecompFunction recomp_lookup(Runtime *, uint32_t);
 RecompFunction recomp_lookup_at(Runtime *, uint32_t address, uint32_t site, uint32_t section);
 #ifdef RECOMP_LIVE_MODULE
 /* A running executable may predate site-aware lookup in its repair module. */
 #pragma weak recomp_lookup_at
+
 static inline RecompFunction recomp_module_lookup_at(Runtime *rt, uint32_t address, uint32_t site, uint32_t section) {
     return recomp_lookup_at ? recomp_lookup_at(rt, address, site, section) : recomp_lookup(rt, address);
 }
+
 #define recomp_lookup_at recomp_module_lookup_at
 #endif
 void recomp_call_at(Runtime *, MipsContext *, uint32_t target, uint32_t site, uint32_t section);
@@ -214,12 +219,15 @@ void recomp_live_indirect_jump(Runtime *, MipsContext *, uint32_t target, uint32
                                uint32_t return_address, uint32_t entry_stack_pointer);
 bool recomp_live_boundary(Runtime *, MipsContext *, uint32_t address);
 void recomp_live_destroy(Runtime *);
+
 static inline uint32_t recomp_relocated_address(Runtime *rt, uint32_t section, uint32_t address) {
     return rt->relocated_address ? rt->relocated_address(rt, section, address) : address;
 }
+
 static inline uint32_t recomp_canonical_function_address(Runtime *rt, uint32_t address) {
     return rt->canonical_function_address ? rt->canonical_function_address(rt, address) : address;
 }
+
 typedef struct RecompFailureInfo {
     const char *message;
     uint32_t address;
@@ -230,6 +238,7 @@ typedef struct RecompFailureInfo {
     const char *native_sources[64]; /* Captured file:line, NULL when unavailable. */
     size_t native_frame_count;
 } RecompFailureInfo;
+
 typedef void (*RecompFailureHandler)(const RecompFailureInfo *, void *);
 /* Owner-thread observer for controlled failures and recoverable warnings. */
 void recomp_set_failure_handler(RecompFailureHandler, void *);
@@ -260,6 +269,7 @@ void recomp_call_generated(Runtime *, MipsContext *, const RecompFunctionEntry *
 /* Floating-point helpers. Each operation restores the host environment
  * before returning, including when guest rounding differs between threads. */
 enum MipsFpFormat { MIPS_FP_S, MIPS_FP_D, MIPS_FP_W, MIPS_FP_L };
+
 enum MipsFpOperation {
     MIPS_FP_ADD,
     MIPS_FP_SUB,
@@ -270,6 +280,7 @@ enum MipsFpOperation {
     MIPS_FP_NEG,
     MIPS_FP_MOV
 };
+
 void mips_fp_binary(MipsContext *, unsigned, unsigned, unsigned, enum MipsFpFormat, enum MipsFpOperation);
 void mips_fp_unary(MipsContext *, unsigned, unsigned, enum MipsFpFormat, enum MipsFpOperation);
 void mips_fp_convert(MipsContext *, unsigned, unsigned, enum MipsFpFormat, enum MipsFpFormat, int);
@@ -308,6 +319,7 @@ static inline bool recomp_direct_ram_span(uint32_t address, uint32_t bytes) {
 static inline uint8_t recomp_ram_load8(Runtime *rt, uint32_t p) {
     return rt->rdram[p ^ 3];
 }
+
 static inline void recomp_ram_store8(Runtime *rt, uint32_t p, uint8_t value) {
     rt->rdram[p ^ 3] = value;
 }
@@ -317,22 +329,27 @@ static inline uint16_t recomp_ram_load16(Runtime *rt, uint32_t p) {
     memcpy(&value, rt->rdram + (p ^ 2), 2);
     return value;
 }
+
 static inline uint32_t recomp_ram_load32(Runtime *rt, uint32_t p) {
     uint32_t value;
     memcpy(&value, rt->rdram + p, 4);
     return value;
 }
+
 static inline uint64_t recomp_ram_load64(Runtime *rt, uint32_t p) {
     uint64_t value;
     memcpy(&value, rt->rdram + p, 8);
     return (value << 32) | (value >> 32);
 }
+
 static inline void recomp_ram_store16(Runtime *rt, uint32_t p, uint16_t value) {
     memcpy(rt->rdram + (p ^ 2), &value, 2);
 }
+
 static inline void recomp_ram_store32(Runtime *rt, uint32_t p, uint32_t value) {
     memcpy(rt->rdram + p, &value, 4);
 }
+
 static inline void recomp_ram_store64(Runtime *rt, uint32_t p, uint64_t value) {
     uint64_t swapped = (value << 32) | (value >> 32);
     memcpy(rt->rdram + p, &swapped, 8);
@@ -447,10 +464,12 @@ void recomp_store_merge(Runtime *, uint32_t, uint64_t, unsigned, bool);
 static inline bool recomp_checkpoint_due(Runtime *rt, bool force_yield) {
     return !rt->interrupts_disabled && rt->checkpoint_due && rt->checkpoint_due(rt, force_yield);
 }
+
 static inline void recomp_checkpoint(Runtime *rt) {
     if (recomp_checkpoint_due(rt, false))
         rt->checkpoint(rt);
 }
+
 static inline void recomp_yield_checkpoint(Runtime *rt) {
     if (recomp_checkpoint_due(rt, true))
         rt->checkpoint(rt);
@@ -459,6 +478,7 @@ static inline void recomp_yield_checkpoint(Runtime *rt) {
 static inline bool mips_signed_less(uint64_t x, uint64_t y) {
     return (x ^ UINT64_C(0x8000000000000000)) < (y ^ UINT64_C(0x8000000000000000));
 }
+
 static inline uint64_t mips_sra32(uint64_t x, unsigned count) {
     uint32_t value = (uint32_t)x;
     count &= 31;
@@ -474,12 +494,14 @@ static inline uint64_t mips_sra32(uint64_t x, unsigned count) {
     return mips_s32(((value ^ sign) >> count) - (sign >> count));
 #endif
 }
+
 static inline uint64_t mips_sra64(uint64_t value, unsigned count) {
     count &= 63;
     if (count)
         value = (value >> count) | ((value & UINT64_C(0x8000000000000000)) ? UINT64_MAX << (64 - count) : 0);
     return value;
 }
+
 static inline uint64_t mips_add32(uint64_t x, uint64_t y) {
 #if USE_INTRISICS && (defined(__GNUC__) || defined(__clang__))
     int32_t result;
@@ -496,6 +518,7 @@ static inline uint64_t mips_add32(uint64_t x, uint64_t y) {
 #endif
     return mips_s32(result);
 }
+
 static inline uint64_t mips_add64(uint64_t x, uint64_t y) {
 #if USE_INTRISICS && (defined(__GNUC__) || defined(__clang__))
     int64_t result;
@@ -512,6 +535,7 @@ static inline uint64_t mips_add64(uint64_t x, uint64_t y) {
 #endif
     return (uint64_t)result;
 }
+
 static inline uint64_t mips_sub32(uint64_t x, uint64_t y) {
 #if USE_INTRISICS && (defined(__GNUC__) || defined(__clang__))
     int32_t result;
@@ -528,9 +552,11 @@ static inline uint64_t mips_sub32(uint64_t x, uint64_t y) {
 #endif
     return mips_s32(result);
 }
+
 static inline int64_t mips_i32(uint64_t x) {
     return (int64_t)(uint32_t)x - ((x & UINT64_C(0x80000000)) ? INT64_C(4294967296) : 0);
 }
+
 static inline void mips_mult(MipsContext *ctx, uint64_t x, uint64_t y, bool is_signed) {
 #if USE_INTRISICS && defined(_MSC_VER) && defined(_M_X64)
     uint64_t result = is_signed ? (uint64_t)__emul((int32_t)x, (int32_t)y) : __emulu((uint32_t)x, (uint32_t)y);
@@ -540,6 +566,7 @@ static inline void mips_mult(MipsContext *ctx, uint64_t x, uint64_t y, bool is_s
     ctx->lo = mips_s32((uint32_t)result);
     ctx->hi = mips_s32((uint32_t)(result >> 32));
 }
+
 static inline void mips_div(MipsContext *ctx, uint64_t x, uint64_t y, bool is_signed) {
     int64_t a = mips_i32(x), b = mips_i32(y);
     if (!(uint32_t)y) {
@@ -586,6 +613,7 @@ static inline void mips_dmult(MipsContext *ctx, uint64_t x, uint64_t y, bool is_
     }
 #endif
 }
+
 static inline void mips_ddiv(MipsContext *ctx, uint64_t x, uint64_t y, bool is_signed) {
     bool negative_x = is_signed && (x >> 63), negative_y = is_signed && (y >> 63);
     if (!y) {

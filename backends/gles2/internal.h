@@ -7,7 +7,7 @@
 #include "input.h"
 #include "rdp_gles2.h"
 #include "tile.h"
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 #include "editor.h"
 #include "texture_pack.h"
 #endif
@@ -64,6 +64,7 @@ typedef void(GL_APIENTRYP BlitFramebufferProc)(GLint, GLint, GLint, GLint, GLint
     X(Disable, PFNGLDISABLEPROC)                                                                                       \
     X(CullFace, PFNGLCULLFACEPROC)                                                                                     \
     X(DepthFunc, PFNGLDEPTHFUNCPROC)                                                                                   \
+    X(DepthRangef, PFNGLDEPTHRANGEFPROC)                                                                               \
     X(DepthMask, PFNGLDEPTHMASKPROC)                                                                                   \
     X(BlendFunc, PFNGLBLENDFUNCPROC)                                                                                   \
     X(GetError, PFNGLGETERRORPROC)                                                                                     \
@@ -99,27 +100,30 @@ enum { RECOMP_GLES2_BATCH_VERTICES = 1536 };
 
 typedef struct Vertex {
     float position[4], color[4], uv[2], fog, reciprocal;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     float pick_offset;
 #endif
 } Vertex;
+
 typedef struct Program {
     uint32_t mux0, mux1, cycle;
     GLuint id;
     GLint prim, env, fog, lod, alpha, coverage_alpha, fogen, perspective, uv_bounds;
     GLint tile[2][3], record_depth, blended;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     GLint pick_base;
 #endif
     bool texture[2];
 } Program;
+
 enum { GLES2_TEXTURE_SLOTS = 1024, GLES2_NATIVE_WAYS = 16, GLES2_REPLACEMENT_WAYS = 4 };
+
 typedef struct Texture {
     uint64_t hash, used;
     GLuint id;
     unsigned hq2x_wrap;
     size_t bytes;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     Gles2EditorPreview *preview;
     unsigned image_width, image_height;
     uint64_t rice_texels, rice_palette;
@@ -127,15 +131,17 @@ typedef struct Texture {
     bool retry_rice;
 #endif
 } Texture;
+
 typedef struct TextureCache {
     Texture slots[GLES2_TEXTURE_SLOTS];
     size_t bytes;
 } TextureCache;
+
 typedef struct Surface {
     uint32_t address;
     unsigned width, height;
     GLuint framebuffer, texture, depth, scene_depth, reflection_texture;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     GLuint pick_texture;
 #endif
     uint64_t reflection_serial;
@@ -144,12 +150,14 @@ typedef struct Surface {
     uint64_t serial;
     bool valid, has_midpoint, clear_before_wireframe;
 } Surface;
+
 typedef struct DepthSurface {
     uint32_t address;
     unsigned width, height;
     GLuint buffer;
     bool clear;
 } DepthSurface;
+
 struct RecompRDPGles2 {
     Runtime *rt;
     uint8_t *draw_ram;
@@ -171,11 +179,13 @@ struct RecompRDPGles2 {
     bool mouse_captured, mouse_released, expanded_aspect;
     bool menu_confirm_down, menu_confirm_blocked;
     float presentation_aspect;
+
     struct {
 #define DECLARE(name, type) type name;
         GL_FUNCTIONS(DECLARE)
 #undef DECLARE
     } gl;
+
     GLuint buffer, white, blit;
     GLint blit_gamma, blit_pixel, blit_aa;
     bool torch_mode, show_torches, show_torch_shadows;
@@ -195,8 +205,9 @@ struct RecompRDPGles2 {
     TextureCache textures;
     uint64_t texture_clock;
     GLuint active_texture[2];
+    bool active_texture_opaque[2];
     unsigned tex_width[2], tex_height[2];
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     Gles2TexturePack *texture_pack;
     TextureCache replacements;
     /* Low nine bits identify the load's starting TMEM word. */
@@ -245,6 +256,7 @@ struct RecompRDPGles2 {
     unsigned scissor[4];
     bool full_sync, started;
 };
+
 GLuint recomp_gles2_shader(RecompRDPGles2 *, GLenum type, const char *source);
 GLuint recomp_gles2_shader_parts(RecompRDPGles2 *, GLenum, const char *const *, GLsizei);
 Program *recomp_gles2_combiner(RecompRDPGles2 *);
@@ -261,8 +273,9 @@ void recomp_gles2_destroy_interpolation(RecompRDPGles2 *);
 void recomp_gles2_begin_interpolation(RecompRDPGles2 *);
 void recomp_gles2_end_interpolation(RecompRDPGles2 *);
 Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *);
-Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *, uint32_t flags, unsigned start, float decal_bias);
-const Vertex *recomp_gles2_midpoint_batch(RecompRDPGles2 *);
+Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *, uint32_t flags, unsigned start, float decal_bias,
+                                       bool painter_ordered);
+Vertex *recomp_gles2_midpoint_batch(RecompRDPGles2 *);
 Surface *recomp_gles2_interpolated_display(RecompRDPGles2 *, Surface *);
 void recomp_gles2_store_reflection(RecompRDPGles2 *, Surface *);
 void recomp_gles2_bind_scene_depth(RecompRDPGles2 *, Surface *);
@@ -275,7 +288,7 @@ void recomp_gles2_destroy_surface(RecompRDPGles2 *, Surface *);
 void recomp_gles2_clear_texture_caches(RecompRDPGles2 *);
 GLuint recomp_gles2_texture(RecompRDPGles2 *, Tile *, unsigned unit);
 void recomp_gles2_load_tile(RecompRDPGles2 *, Tile *, uint32_t w0, uint32_t w1, bool block, bool palette);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 void recomp_gles2_reload_textures(RecompRDPGles2 *);
 void recomp_gles2_pick_attach(RecompRDPGles2 *, Surface *);
 void recomp_gles2_pick_clear(RecompRDPGles2 *, const Surface *);
@@ -296,6 +309,7 @@ void recomp_gles2_queue_destroy(RecompRDPGles2 *);
 static inline uint32_t span(RecompRDPGles2 *s, uint32_t a, size_t n) {
     return recomp_ram_address(s->rt, 0x80000000u | (a & 0x03ffffff), n);
 }
+
 static inline uint32_t load(RecompRDPGles2 *s, uint32_t a, unsigned n) {
     /* Callers have already resolved and checked the complete physical span.
      * Graphics RAM is not a CPU/device access; avoid the generic bus decoder

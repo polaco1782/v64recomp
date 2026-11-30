@@ -13,10 +13,12 @@ static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
 static bool boot_retired;
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     /* osStartThread preempts IPL. Retire it on mainproc's first SDK call,
      * before any game allocation can reuse the synthetic OSThread storage. */
@@ -27,6 +29,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         boot_retired = true;
     }
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -35,12 +38,14 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "Zero Hour RSP task rejected", task->words[4]);
     return true;
 }
+
 static void drain(Runtime *rt) {
     for (unsigned batch = 0; batch < 32; batch++) {
         if (recomp_scheduler_run(rt, 32) != RECOMP_RUN_BUDGET)
             break;
     }
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

@@ -21,21 +21,26 @@ static float from_bits(uint32_t bits) {
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static uint32_t to_bits(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     return bits;
 }
+
 static float read_float(Runtime *rt, uint32_t address) {
     return from_bits(recomp_load32(rt, address));
 }
+
 static void write_float(Runtime *rt, uint32_t address, float value) {
     recomp_store32(rt, address, to_bits(value));
 }
+
 static bool valid(Runtime *rt, uint32_t address, uint32_t size) {
     return address >= 0x80000000 && address < 0x80400000 && !(address & 3) && size <= rt->rdram_size &&
            (address & 0x1fffffff) <= rt->rdram_size - size;
 }
+
 static uint32_t live_player(Runtime *rt) {
     if (recomp_load32(rt, T_CTL_ENGINE + T_CTL_MODE) != 4 || recomp_load32(rt, T_CTL_ENGINE + T_CTL_PAUSE) ||
         recomp_load32(rt, T_CTL_ENGINE + T_CTL_WARP) || recomp_load32(rt, T_CTL_ENGINE + T_CTL_DEATH) ||
@@ -46,6 +51,7 @@ static uint32_t live_player(Runtime *rt) {
     uint32_t player = recomp_load32(rt, T_CTL_ENGINE + T_CTL_PLAYER);
     return valid(rt, player, T_CTL_HEALTH + 4) && (int16_t)recomp_load16(rt, player + T_CTL_HEALTH) > 0 ? player : 0;
 }
+
 void turok_controls_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     recomp_mouse_clear(&mouse);
@@ -70,9 +76,11 @@ void turok_controls_init(void (*poll)(Runtime *, void *)) {
     invert_y = setting && !strcmp(setting, "1") ? 1 : -1;
     recomp_fov_init(&fov, from_bits(T_CTL_VERTICAL_BITS), (double)T_CTL_SCREEN_WIDTH / T_CTL_SCREEN_HEIGHT);
 }
+
 void turok_fov_adjust(int steps) {
     recomp_fov_adjust(&fov, steps);
 }
+
 bool turok_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     recomp_renderer_mouse_mode(renderer, enabled, enabled && live_player(rt));
     if (!recomp_renderer_input(renderer, pad)) {
@@ -103,16 +111,20 @@ bool turok_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
     }
     return true;
 }
+
 void turok_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     gameplay_update = (uint32_t)ctx->gpr[4] == T_CTL_ENGINE;
     command_ready = false;
     original(rt, ctx);
     gameplay_update = command_ready = false;
 }
+
 static void allow_intro_skip(Runtime *rt) {
     const uint32_t buttons = T_CTL_BUTTON_STATE + T_CTL_BUTTON_PRESS;
     uint16_t down_edges = recomp_load16(rt, buttons);
+
     enum { button_start = 0x1000, button_b = 0x4000, button_a = 0x8000 };
+
     if (!(down_edges & (button_a | button_b | button_start)))
         return;
     uint32_t mode = recomp_load32(rt, T_CTL_ENGINE + T_CTL_MODE);
@@ -131,6 +143,7 @@ static void allow_intro_skip(Runtime *rt) {
     recomp_store32(rt, T_CTL_INTRO_FIRST_RUN, 0);
     recomp_store16(rt, buttons, down_edges | button_start);
 }
+
 void turok_controller_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool scoped = enabled && gameplay_update && live_player(rt) && (uint32_t)ctx->gpr[31] == T_CTL_CONTROLLER_RETURN;
     if (scoped && poll_live_input)
@@ -151,6 +164,7 @@ void turok_controller_hook(Runtime *rt, MipsContext *ctx, RecompFunction origina
     previous_actions = command.actions;
     original(rt, ctx);
 }
+
 void turok_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t player = live_player(rt);
     injecting = command_ready && player && (uint32_t)ctx->gpr[31] == T_CTL_MOVEMENT_RETURN &&
@@ -176,6 +190,7 @@ void turok_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original)
     original(rt, ctx);
     injecting = false;
 }
+
 void turok_pitch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (injecting && isfinite(desired_pitch) && live_player(rt) && (uint32_t)ctx->gpr[31] == T_CTL_PITCH_RETURN &&
         (uint32_t)ctx->gpr[4] == T_CTL_MOVEMENT + T_CTL_PITCH) {
@@ -186,6 +201,7 @@ void turok_pitch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     }
     original(rt, ctx);
 }
+
 void turok_action_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)ctx->gpr[31];
     uint32_t type = (uint32_t)ctx->gpr[7];
@@ -256,6 +272,7 @@ void turok_action_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // The original action ABI uses -1 for held digital actions, zero for idle.
     ctx->fpr[0] = to_bits(down ? -1.0f : 0.0f);
 }
+
 void turok_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t sp = (uint32_t)ctx->gpr[29];
     float native = from_bits((uint32_t)ctx->gpr[6]);

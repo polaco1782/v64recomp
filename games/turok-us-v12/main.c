@@ -17,6 +17,7 @@ static uint64_t wall_origin;
 static bool boot_retired, program_verified;
 static const uint8_t *cartridge;
 static bool running = true;
+
 static void poll_command_input(Runtime *rt, void *opaque) {
     (void)opaque;
     RecompPad pad = {.connected = true};
@@ -24,10 +25,12 @@ static void poll_command_input(Runtime *rt, void *opaque) {
         running = false;
     recomp_game_require(recomp_game_input(rt, 0, &pad), "controller update failed", 0);
 }
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
 }
+
 /* IPL has no OS services yet. Do not publish live scheduler globals into
  * the program while its original RNC routine is still writing that image.
  * A checked boot continuation activates the image before its first SDK call. */
@@ -46,6 +49,7 @@ static void activate_program(Runtime *rt) {
         rt->interrupts_disabled = false;
     }
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (address == 0x800004c4)
         rt->interrupts_disabled = true;
@@ -58,6 +62,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         boot_retired = true;
     }
 }
+
 /* Original 0x80000450 waits for PI, then copies size/4 cartridge words. */
 void recomp_turok_rom_read(Runtime *rt, MipsContext *ctx) {
     uint32_t offset = (uint32_t)ctx->gpr[4], destination = (uint32_t)ctx->gpr[5];
@@ -70,6 +75,7 @@ void recomp_turok_rom_read(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 3, mips_s32(destination + size));
     mips_set(ctx, 6, UINT64_MAX);
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -78,12 +84,14 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "Turok RSP task rejected", task->words[4]);
     return true;
 }
+
 static void drain(Runtime *rt) {
     for (unsigned batch = 0; batch < 32; batch++) {
         if (recomp_scheduler_run(rt, 32) != RECOMP_RUN_BUDGET)
             break;
     }
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

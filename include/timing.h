@@ -38,14 +38,17 @@ void recomp_timing_report(Runtime *, bool final);
 static inline uint64_t recomp_timing_begin(Runtime *rt) {
     return rt->timing ? recomp_timing_clock() : 0;
 }
+
 static inline void recomp_timing_add(Runtime *rt, RecompTimingPhase phase, uint64_t ns, uint64_t count) {
     if (rt->timing)
         recomp_timing_record(rt, phase, ns, count);
 }
+
 static inline void recomp_timing_end(Runtime *rt, RecompTimingPhase phase, uint64_t start) {
     if (rt->timing)
         recomp_timing_record(rt, phase, recomp_timing_clock() - start, 1);
 }
+
 static inline void recomp_timing_poll(Runtime *rt) {
     if (rt->timing)
         recomp_timing_report(rt, false);

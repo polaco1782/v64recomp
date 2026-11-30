@@ -38,9 +38,11 @@ enum { FP_I = 1, FP_U = 2, FP_O = 4, FP_Z = 8, FP_V = 16, FP_E = 32 };
 #ifdef RECOMP_SOFTFLOAT
 static const uint_fast8_t rounding[] = {softfloat_round_near_even, softfloat_round_minMag, softfloat_round_max,
                                         softfloat_round_min};
+
 typedef struct FpEnvironment {
     uint_fast8_t rounding, flags, tininess;
 } FpEnvironment;
+
 static FpEnvironment begin(MipsContext *ctx, int mode, bool sse_only) {
     (void)sse_only;
     FpEnvironment env = {softfloat_roundingMode, softfloat_exceptionFlags, softfloat_detectTininess};
@@ -49,6 +51,7 @@ static FpEnvironment begin(MipsContext *ctx, int mode, bool sse_only) {
     softfloat_detectTininess = softfloat_tininess_afterRounding;
     return env;
 }
+
 static unsigned end(MipsContext *ctx, const FpEnvironment *env) {
     (void)ctx;
     uint_fast8_t flags = softfloat_exceptionFlags;
@@ -61,6 +64,7 @@ static unsigned end(MipsContext *ctx, const FpEnvironment *env) {
 }
 #else
 static const int rounding[] = {FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD};
+
 typedef struct FpEnvironment {
     fenv_t saved;
     int saved_errno;
@@ -144,34 +148,43 @@ void mips_fp_set_control(MipsContext *ctx, uint32_t value) {
 static uint64_t read_bits(MipsContext *ctx, unsigned reg, enum MipsFpFormat fmt) {
     return (fmt == MIPS_FP_D || fmt == MIPS_FP_L) ? mips_fpr_pair(ctx, reg) : ctx->fpr[reg];
 }
+
 static void write_bits(MipsContext *ctx, unsigned reg, enum MipsFpFormat fmt, uint64_t bits) {
     if (fmt == MIPS_FP_D || fmt == MIPS_FP_L)
         mips_set_fpr_pair(ctx, reg, bits);
     else
         ctx->fpr[reg] = (uint32_t)bits;
 }
+
 static uint64_t sign_mask(enum MipsFpFormat fmt) {
     return fmt == MIPS_FP_D ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000);
 }
+
 static uint64_t exponent_mask(enum MipsFpFormat fmt) {
     return fmt == MIPS_FP_D ? UINT64_C(0x7ff0000000000000) : UINT64_C(0x7f800000);
 }
+
 static uint64_t fraction_mask(enum MipsFpFormat fmt) {
     return fmt == MIPS_FP_D ? UINT64_C(0xfffffffffffff) : UINT64_C(0x7fffff);
 }
+
 static bool nan_bits(uint64_t bits, enum MipsFpFormat fmt) {
     return (bits & exponent_mask(fmt)) == exponent_mask(fmt) && (bits & fraction_mask(fmt));
 }
+
 static bool signaling(uint64_t bits, enum MipsFpFormat fmt) {
     return nan_bits(bits, fmt) && (bits & (fmt == MIPS_FP_D ? UINT64_C(0x8000000000000) : UINT64_C(0x400000)));
 }
+
 static bool denormal(uint64_t bits, enum MipsFpFormat fmt) {
     return !(bits & exponent_mask(fmt)) && (bits & fraction_mask(fmt));
 }
+
 static uint64_t quiet_nan(enum MipsFpFormat fmt) {
     /* Legacy MIPS quiet/signaling bit is opposite to the host convention. */
     return fmt == MIPS_FP_D ? UINT64_C(0x7ff7ffffffffffff) : UINT64_C(0x7fbfffff);
 }
+
 static unsigned operand_flags(uint64_t bits, enum MipsFpFormat fmt) {
     if (denormal(bits, fmt) || (nan_bits(bits, fmt) && !signaling(bits, fmt)))
         return FP_E;
@@ -183,16 +196,19 @@ static float as_float(uint32_t bits) {
     memcpy(&x, &bits, 4);
     return x;
 }
+
 static double as_double(uint64_t bits) {
     double x;
     memcpy(&x, &bits, 8);
     return x;
 }
+
 static uint32_t float_bits(float x) {
     uint32_t b;
     memcpy(&b, &x, 4);
     return b;
 }
+
 static uint64_t double_bits(double x) {
     uint64_t b;
     memcpy(&b, &x, 8);

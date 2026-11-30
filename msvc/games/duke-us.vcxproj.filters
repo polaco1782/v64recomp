@@ -28,6 +28,18 @@
     <ClCompile Include="$(RecompRoot)games\duke-us\main.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClInclude Include="$(RecompRoot)games\duke-us\minimp3.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="$(RecompRoot)games\duke-us\minimp3_ex.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)games\duke-us\music.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)games\duke-us\music.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <None Include="$(RecompRoot)games\duke-us\profile.toml">
       <Filter>Configuration</Filter>
     </None>

@@ -29,6 +29,7 @@ static void connect_controller(RecompInput *input) {
         break;
     }
 }
+
 RecompInput *recomp_input_create(void) {
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "Gamepad initialization failed: %s\n", SDL_GetError());
@@ -39,6 +40,7 @@ RecompInput *recomp_input_create(void) {
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
     return input;
 }
+
 void recomp_input_destroy(RecompInput *input) {
     if (!input)
         return;
@@ -47,10 +49,12 @@ void recomp_input_destroy(RecompInput *input) {
     free(input);
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
 }
+
 static float axis(RecompInput *input, SDL_GameControllerAxis which) {
     Sint16 value = SDL_GameControllerGetAxis(input->controller, which);
     return value / (value < 0 ? 32768.0f : 32767.0f);
 }
+
 static void axis_button(RecompInput *input, float value, uint16_t bit) {
     /* Hysteresis prevents C-buttons or triggers chattering at the boundary. */
     if (value >= 0.5f)
@@ -58,6 +62,7 @@ static void axis_button(RecompInput *input, float value, uint16_t bit) {
     else if (value <= 0.4f)
         input->held_axes &= (uint16_t)~bit;
 }
+
 static RecompCameraStick stick(RecompInput *input, SDL_GameControllerAxis horizontal, SDL_GameControllerAxis vertical) {
     RecompCameraStick result = {.active = true};
     const float deadzone = 0.12f;
@@ -70,6 +75,7 @@ static RecompCameraStick stick(RecompInput *input, SDL_GameControllerAxis horizo
     }
     return result;
 }
+
 void recomp_input_keyboard_stick(RecompPad *pad, const uint8_t *keys, bool arrows_are_c_buttons, bool wasd) {
     bool up =
         (!arrows_are_c_buttons && keys[SDL_SCANCODE_UP]) || ((wasd || arrows_are_c_buttons) && keys[SDL_SCANCODE_W]);
@@ -84,6 +90,7 @@ void recomp_input_keyboard_stick(RecompPad *pad, const uint8_t *keys, bool arrow
     pad->stick_x = (int8_t)(x * travel);
     pad->stick_y = (int8_t)(y * travel);
 }
+
 void recomp_input_poll(RecompInput *input, RecompPad *pad, RecompCameraStick *camera) {
     if (camera)
         *camera = (RecompCameraStick){0};
@@ -94,6 +101,7 @@ void recomp_input_poll(RecompInput *input, RecompPad *pad, RecompCameraStick *ca
     if (!input->controller)
         return;
     pad->connected = true;
+
     const struct {
         SDL_GameControllerButton source;
         uint16_t target;
@@ -109,6 +117,7 @@ void recomp_input_poll(RecompInput *input, RecompPad *pad, RecompCameraStick *ca
                     {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, 0x0020},
                     {SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, 0x0010},
                     {SDL_CONTROLLER_BUTTON_RIGHTSTICK, 0x0008}};
+
     for (unsigned i = 0; i < sizeof(bindings) / sizeof(*bindings); i++) {
         uint16_t target = bindings[i].target;
         if (camera && (target & 0x0f00))

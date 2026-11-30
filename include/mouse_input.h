@@ -25,13 +25,16 @@ typedef struct RecompMouseFrame {
     int32_t wheel;    /* Positive = up. Queued detents, not held input. */
     uint32_t actions; /* Held host actions; each game selects its own semantics. */
 } RecompMouseFrame;
+
 typedef struct RecompMouseBuffer {
     RecompMouseFrame pending;
 } RecompMouseBuffer;
+
 static inline int32_t recomp_mouse_wheel_sum(int32_t pending, int64_t delta) {
     int64_t total = pending + delta;
     return (int32_t)(total < -32 ? -32 : total > 32 ? 32 : total);
 }
+
 static inline void recomp_mouse_submit(RecompMouseBuffer *buffer, RecompMouseFrame frame) {
     if (frame.active && buffer->pending.active) {
         frame.dx += buffer->pending.dx;
@@ -44,6 +47,7 @@ static inline void recomp_mouse_submit(RecompMouseBuffer *buffer, RecompMouseFra
     }
     buffer->pending = frame;
 }
+
 static inline RecompMouseFrame recomp_mouse_consume(RecompMouseBuffer *buffer) {
     RecompMouseFrame frame = buffer->pending;
     buffer->pending.dx = buffer->pending.dy = 0;
@@ -52,6 +56,7 @@ static inline RecompMouseFrame recomp_mouse_consume(RecompMouseBuffer *buffer) {
     buffer->pending.wheel -= frame.wheel;
     return frame;
 }
+
 static inline void recomp_mouse_clear(RecompMouseBuffer *buffer) {
     RecompMouseFrame empty = {0, 0, 0, 0, false, 0, 0};
     buffer->pending = empty;

@@ -28,13 +28,8 @@ typedef wchar_t PathChar;
 #define SEPARATOR L'\\'
 #else
 #include <fcntl.h>
-#include <ftw.h>
-#include <signal.h>
-#include <spawn.h>
 #include <sys/file.h>
-#include <sys/wait.h>
 #include <unistd.h>
-extern char **environ;
 typedef char PathChar;
 #define NATIVE(s) s
 #define path_length strlen
@@ -47,16 +42,6 @@ typedef char PathChar;
 #define native_path strdup
 #define SEPARATOR '/'
 #endif
-
-struct Gles2AiJob {
-    PathChar *directory;
-    unsigned width, height;
-#ifdef _WIN32
-    HANDLE group, process;
-#else
-    pid_t pid;
-#endif
-};
 
 static PathChar *join_path(const PathChar *dir, const PathChar *name) {
     size_t base = path_length(dir), suffix = path_length(name);
@@ -130,215 +115,6 @@ static PathChar *temporary_directory(const PathChar *parent) {
 #endif
 }
 
-static PathChar *create_workspace(void) {
-#ifdef _WIN32
-    wchar_t parent[MAX_PATH + 1];
-    DWORD length = GetTempPathW(MAX_PATH + 1, parent);
-    return length && length <= MAX_PATH ? temporary_directory(parent) : NULL;
-#else
-    const char *variables[] = {"TMPDIR", "TMP", "TEMP", "TEMPDIR"};
-    const char *parent = "/tmp";
-    for (size_t i = 0; i < sizeof(variables) / sizeof(*variables); ++i) {
-        const char *value = getenv(variables[i]);
-        if (value && *value) {
-            parent = value;
-            break;
-        }
-    }
-    char *absolute = realpath(parent, NULL);
-    char *work = absolute ? temporary_directory(absolute) : NULL;
-    free(absolute);
-    return work;
-#endif
-}
-
-#ifdef _WIN32
-static void remove_workspace(const wchar_t *dir) {
-    DWORD attrs = GetFileAttributesW(dir);
-    if (attrs == INVALID_FILE_ATTRIBUTES)
-        return;
-    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
-        DeleteFileW(dir);
-        return;
-    }
-    /* A junction or directory symlink is itself an entry to remove. */
-    if (!(attrs & FILE_ATTRIBUTE_REPARSE_POINT)) {
-        wchar_t *pattern = join_path(dir, L"*");
-        WIN32_FIND_DATAW entry;
-        HANDLE search = pattern ? FindFirstFileW(pattern, &entry) : INVALID_HANDLE_VALUE;
-        free(pattern);
-        if (search != INVALID_HANDLE_VALUE) {
-            do {
-                if (!wcscmp(entry.cFileName, L".") || !wcscmp(entry.cFileName, L".."))
-                    continue;
-                wchar_t *child = join_path(dir, entry.cFileName);
-                if (child)
-                    remove_workspace(child);
-                free(child);
-            } while (FindNextFileW(search, &entry));
-            FindClose(search);
-        }
-    }
-    RemoveDirectoryW(dir);
-}
-#else
-static int remove_entry(const char *path, const struct stat *info, int type, struct FTW *walk) {
-    (void)info;
-    (void)type;
-    (void)walk;
-    return remove(path);
-}
-static void remove_workspace(const char *dir) {
-    nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
-}
-#endif
-
-static bool launch(Gles2AiJob *job, PathChar *source, char *prompt) {
-#ifdef _WIN32
-    /* Only the two workspace paths vary. Neither ends in a backslash or can
-     * contain a double quote. The editor supplies the entire prompt below. */
-    const wchar_t format[] =
-        L"codex exec --ephemeral --sandbox workspace-write --skip-git-repo-check -C \"%ls\" --image \"%ls\" -- \"%ls\"";
-    wchar_t *wide_prompt = recomp_wide_path(prompt);
-    if (!wide_prompt)
-        return false;
-    size_t length = wcslen(format) + wcslen(job->directory) + wcslen(source) + wcslen(wide_prompt) + 1;
-    wchar_t *command = malloc(length * sizeof(*command));
-    bool ok = command && swprintf(command, length, format, job->directory, source, wide_prompt) >= 0;
-    free(wide_prompt);
-
-    job->group = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {0};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    STARTUPINFOW startup = {0};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION child = {0};
-    ok = ok && job->group &&
-         SetInformationJobObject(job->group, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
-         CreateProcessW(NULL, command, NULL, NULL, FALSE, CREATE_SUSPENDED | CREATE_NO_WINDOW, NULL, job->directory,
-                        &startup, &child);
-    free(command);
-    if (ok) {
-        job->process = child.hProcess;
-        ok = AssignProcessToJobObject(job->group, child.hProcess) && ResumeThread(child.hThread) != (DWORD)-1;
-        if (!ok)
-            TerminateProcess(child.hProcess, 1);
-        CloseHandle(child.hThread);
-    }
-    return ok;
-#else
-    char *args[] = {"codex",
-                    "exec",
-                    "--ephemeral",
-                    "--sandbox",
-                    "workspace-write",
-                    "--skip-git-repo-check",
-                    "-C",
-                    job->directory,
-                    "--image",
-                    source,
-                    "--",
-                    prompt,
-                    NULL};
-    posix_spawnattr_t attr;
-    if (posix_spawnattr_init(&attr))
-        return false;
-    posix_spawn_file_actions_t actions;
-    if (posix_spawn_file_actions_init(&actions)) {
-        posix_spawnattr_destroy(&attr);
-        return false;
-    }
-    /* The CLI reads piped stdin in addition to its prompt. */
-    pid_t child;
-    bool ok = !posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP) && !posix_spawnattr_setpgroup(&attr, 0) &&
-              !posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0) &&
-              !posix_spawnp(&child, args[0], &actions, &attr, args, environ);
-    posix_spawn_file_actions_destroy(&actions);
-    posix_spawnattr_destroy(&attr);
-    if (ok)
-        job->pid = child;
-    return ok;
-#endif
-}
-
-void gles2_ai_destroy(Gles2AiJob *job) {
-    if (!job)
-        return;
-#ifdef _WIN32
-    if (job->group)
-        CloseHandle(job->group);
-    if (job->process) {
-        WaitForSingleObject(job->process, INFINITE);
-        CloseHandle(job->process);
-    }
-#else
-    if (job->pid > 0) {
-        kill(-job->pid, SIGKILL);
-        while (waitpid(job->pid, NULL, 0) < 0 && errno == EINTR) {
-        }
-    }
-#endif
-    if (job->directory)
-        remove_workspace(job->directory);
-    free(job->directory);
-    free(job);
-}
-
-static bool write_source_png(const PathChar *source, const uint8_t *rgba, unsigned width, unsigned height) {
-    FILE *file = path_open(source, NATIVE("wb"));
-    if (!file)
-        return false;
-    size_t size = 0;
-    void *png = tdefl_write_image_to_png_file_in_memory(rgba, width, height, 4, &size);
-    bool ok = png && fwrite(png, 1, size, file) == size;
-    mz_free(png);
-    return !fclose(file) && ok;
-}
-
-Gles2AiJob *gles2_ai_start(const uint8_t *rgba, unsigned width, unsigned height, const char **error) {
-    *error = "Could not prepare the Codex workspace";
-    if (!rgba || !width || !height || width > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE ||
-        height > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE)
-        return NULL;
-    Gles2AiJob *job = calloc(1, sizeof(*job));
-    if (!job)
-        return NULL;
-    job->width = width * GLES2_AI_SCALE;
-    job->height = height * GLES2_AI_SCALE;
-    job->directory = create_workspace();
-    PathChar *source = job->directory ? join_path(job->directory, NATIVE("source.png")) : NULL;
-    if (source && write_source_png(source, rgba, width, height)) {
-        static const char format[] =
-            "Use image generation to edit the attached source.png, a single N64 game texture. "
-            "Recreate this exact pattern at higher resolution. Preserve every motif, its position, scale, "
-            "orientation, "
-            "repeat count and spacing, edge-to-edge tiling, palette, shading and alpha silhouette. Keep lettering "
-            "and symbols legible and faithful. For markings stored upside down or mirrored, inspect a flipped "
-            "view to identify the shapes and deliver the edit in the original stored orientation. Reconstruct "
-            "smooth contours and consistent strokes for printed markings. Use the native tile as a layout "
-            "reference. Remove pixelation artifacts: blocky texel edges, stair-stepped diagonals, color banding "
-            "and low-resolution dithering. Keep edges crisp and gradients smooth. Avoid sharpening halos and "
-            "per-texel color matching. Preserve intentional surface grain and repeating details. Add only fine "
-            "detail "
-            "implied by the source. Do not invent a new "
-            "design, add objects, borders or a background, or just interpolate the original pixels. "
-            "Save only the finished RGBA texture as improved.png in the working directory, exactly %u by %u"
-            " pixels. Resize the generated edit to these exact dimensions before finishing. Preserve transparency "
-            "using the source alpha as a guide. If image generation is unavailable, report failure.";
-        char prompt[sizeof(format) + 24];
-        snprintf(prompt, sizeof(prompt), format, job->width, job->height);
-        *error = "Could not start Codex. Check that the Codex CLI is on PATH";
-        if (launch(job, source, prompt))
-            *error = NULL;
-    }
-    free(source);
-    if (*error) {
-        gles2_ai_destroy(job);
-        return NULL;
-    }
-    return job;
-}
-
 /* Resolve an existing pack before locking and replacing it, so edits through a
  * symlink reach the same file as edits made through its target. */
 static PathChar *archive_path(const char *zip) {
@@ -377,6 +153,7 @@ static PathChar *archive_path(const char *zip) {
 #ifdef _WIN32
 typedef HANDLE ArchiveLock;
 #define INVALID_LOCK INVALID_HANDLE_VALUE
+
 static ArchiveLock lock_archive(const wchar_t *path, const wchar_t *parent) {
     (void)parent;
     const wchar_t suffix[] = L".v64-edit.lock";
@@ -394,6 +171,7 @@ static ArchiveLock lock_archive(const wchar_t *path, const wchar_t *parent) {
 #else
 typedef int ArchiveLock;
 #define INVALID_LOCK (-1)
+
 static ArchiveLock lock_archive(const char *path, const char *parent) {
     (void)path;
     int fd = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
@@ -434,9 +212,11 @@ typedef struct ArchiveEdit {
     const void *data; /* NULL removes the entry. */
     size_t size;
 } ArchiveEdit;
+
 static int compare_edits(const void *a, const void *b) {
     return strcmp(((const ArchiveEdit *)a)->name, ((const ArchiveEdit *)b)->name);
 }
+
 static const char *write_archive(FILE *input, FILE *output, const ArchiveEdit *edits, size_t edit_count) {
     mz_zip_archive reader = {0}, writer = {0};
     if (input && !mz_zip_reader_init_cfile(&reader, input, 0, 0))
@@ -592,85 +372,30 @@ const char *gles2_archive_store_mappings(const char *zip, const Gles2TileMapping
     free(edits);
     return error;
 }
+
 static const char *edit_ai_entry(const char *zip, uint64_t key, const void *png, size_t size) {
     ArchiveEdit edit = {.data = png, .size = size};
     snprintf(edit.name, sizeof(edit.name), GLES2_AI_ENTRY, key);
     return edit_archive(zip, &edit, 1);
 }
+
 const char *gles2_ai_remove(const char *zip, uint64_t key) {
     return edit_ai_entry(zip, key, NULL, 0);
 }
 
-/* Check the opened file itself and refuse links, pipes and oversized results. */
-static FILE *open_result(const PathChar *path, size_t *size) {
-#ifdef _WIN32
-    HANDLE file =
-        CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (file == INVALID_HANDLE_VALUE)
-        return NULL;
-    BY_HANDLE_FILE_INFORMATION info;
-    int fd = -1;
-    if (GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
-        !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) && !info.nFileSizeHigh &&
-        info.nFileSizeLow && info.nFileSizeLow <= GLES2_TEXTURE_MAX_PNG_BYTES) {
-        *size = info.nFileSizeLow;
-        fd = _open_osfhandle((intptr_t)file, _O_RDONLY | _O_BINARY);
-    }
-    if (fd < 0) {
-        CloseHandle(file);
-        return NULL;
-    }
-    FILE *stream = _fdopen(fd, "rb");
-    if (!stream)
-        _close(fd);
-#else
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0)
-        return NULL;
-    struct stat info;
-    FILE *stream = NULL;
-    if (!fstat(fd, &info) && S_ISREG(info.st_mode) && info.st_size > 0 && info.st_size <= GLES2_TEXTURE_MAX_PNG_BYTES) {
-        *size = (size_t)info.st_size;
-        stream = fdopen(fd, "rb");
-    }
-    if (!stream)
-        close(fd);
-#endif
-    return stream;
-}
+const char *gles2_ai_improve(const uint8_t *rgba, unsigned width, unsigned height, const char *zip, uint64_t key,
+                             SDL_atomic_t *canceled, Gles2PackImage *image) {
+    const char *cancel_error = "Texture request canceled";
+    if (SDL_AtomicGet(canceled))
+        return cancel_error;
+    if (!rgba || !width || !height || width > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE ||
+        height > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE)
+        return "Invalid native texture dimensions";
 
-bool gles2_ai_poll(Gles2AiJob *job, const char *zip, uint64_t key, Gles2PackImage *image, const char **error) {
-#ifdef _WIN32
-    DWORD waited = WaitForSingleObject(job->process, 0);
-    if (waited == WAIT_TIMEOUT)
-        return false;
-    DWORD code;
-    bool ok = waited == WAIT_OBJECT_0 && GetExitCodeProcess(job->process, &code) && code == 0;
-#else
-    int status;
-    pid_t result = waitpid(job->pid, &status, WNOHANG);
-    if (!result || (result < 0 && errno == EINTR))
-        return false;
-    job->pid = -1;
-    bool ok = result > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-#endif
-    if (!ok) {
-        *error = "Codex failed. Check CLI sign-in and image generation availability";
-        return true;
-    }
-    *error = "Codex did not produce a valid PNG at the requested dimensions";
-    PathChar *output = join_path(job->directory, NATIVE("improved.png"));
-    size_t size = 0;
-    FILE *file = output ? open_result(output, &size) : NULL;
-    free(output);
-    if (file) {
-        uint8_t *bytes = malloc(size);
-        if (bytes && fread(bytes, 1, size, file) == size &&
-            gles2_texture_decode_png(bytes, size, job->width, job->height, GLES2_TEXTURE_MAX_SIDE, image) &&
-            image->width == job->width && image->height == job->height)
-            *error = edit_ai_entry(zip, key, bytes, size);
-        free(bytes);
-        fclose(file);
-    }
-    return true;
+    Gles2AiPng result = {0};
+    const char *error = gles2_ai_proxy_improve(rgba, width, height, canceled, image, &result);
+    if (!error)
+        error = SDL_AtomicGet(canceled) ? cancel_error : edit_ai_entry(zip, key, result.bytes, result.size);
+    free(result.bytes);
+    return error;
 }

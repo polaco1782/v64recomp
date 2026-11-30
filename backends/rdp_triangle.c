@@ -8,14 +8,17 @@ size_t recomp_rdp_triangle_words(uint32_t first) {
         return 0;
     return 8 + ((opcode & 4) ? 16 : 0) + ((opcode & 2) ? 16 : 0) + ((opcode & 1) ? 4 : 0);
 }
+
 static float fixed(uint32_t word) {
     int64_t value = (int64_t)word - ((word & UINT32_C(0x80000000)) ? INT64_C(0x100000000) : 0);
     return (float)((double)value / 65536);
 }
+
 static float coordinate(uint32_t word) {
     int value = (int)(word & 0x3fff);
     return (float)(value - ((value & 0x2000) ? 0x4000 : 0)) / 4;
 }
+
 /* RDP dz uses the integer depth gradients, rounded up to a power of two.
  * Its comparison tolerance is eight 18-bit Z units per dz unit. */
 static float depth_delta(uint32_t dx, uint32_t dy) {
@@ -27,6 +30,7 @@ static float depth_delta(uint32_t dx, uint32_t dy) {
         delta *= 2;
     return (float)delta / 32768;
 }
+
 static void coefficients(const uint32_t *words, unsigned index, float out[4]) {
     for (unsigned i = 0; i < 4; i++) {
         unsigned shift = (i & 1) ? 0 : 16;
@@ -35,6 +39,7 @@ static void coefficients(const uint32_t *words, unsigned index, float out[4]) {
         out[i] = fixed((integer << 16) | fraction);
     }
 }
+
 typedef struct TriangleSetup {
     float top, major_x, major_dx;
     float color[4], color_dx[4], color_de[4];
@@ -46,6 +51,7 @@ typedef struct TriangleSetup {
 static float major_x(const TriangleSetup *setup, float y) {
     return setup->major_x + setup->major_dx * (y - setup->top);
 }
+
 static bool append(RecompRdpTriangle *mesh, const TriangleSetup *setup, float x, float y) {
     if (mesh->count >= RECOMP_RDP_TRIANGLE_VERTICES)
         return false;
@@ -73,6 +79,7 @@ static bool append(RecompRdpTriangle *mesh, const TriangleSetup *setup, float x,
     mesh->count++;
     return true;
 }
+
 static bool band(RecompRdpTriangle *mesh, const TriangleSetup *setup, float top, float bottom, float minor_top,
                  float minor_bottom) {
     if (top >= bottom)
@@ -90,6 +97,7 @@ static bool band(RecompRdpTriangle *mesh, const TriangleSetup *setup, float top,
     }
     return true;
 }
+
 bool recomp_rdp_triangle_decode(const uint32_t *words, size_t count, RecompRdpTriangle *mesh) {
     if (!mesh)
         return false;

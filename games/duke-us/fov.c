@@ -9,20 +9,24 @@ static RecompFov fov;
 static uint32_t vertical_bits;
 static float scan_padding;
 static float sprite_scale;
+
 static float from_bits(uint32_t bits) {
     float value;
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static uint32_t to_bits(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     return bits;
 }
+
 void duke_fov_init(void) {
     recomp_fov_init(&fov, from_bits(DUKE_FOV_VERTICAL_BITS), from_bits(DUKE_FOV_ASPECT_BITS));
     enabled = false;
 }
+
 static void duke_fov_set(double horizontal) {
     recomp_fov_set(&fov, horizontal);
     enabled = recomp_fov_enabled(&fov);
@@ -36,10 +40,12 @@ static void duke_fov_set(double horizontal) {
     // Add one degree beyond the requested half-angle to its stock 35 degrees.
     scan_padding = (float)fmax(0, horizontal / 2 + 1 - from_bits(DUKE_FOV_SCAN_HALF_BITS));
 }
+
 void duke_fov_adjust(int steps) {
     if (recomp_fov_adjust(&fov, steps))
         duke_fov_set(fov.horizontal);
 }
+
 void duke_fov_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (!enabled) {
         original(rt, ctx);
@@ -60,6 +66,7 @@ void duke_fov_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
     // with the view) and the GPU fixed matrix through guPerspective's F2L call.
     original(rt, ctx);
 }
+
 void duke_fov_sprite_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)ctx->gpr[31];
     if (enabled && recomp_load16(rt, DUKE_FOV_PLAYERS) == 1 &&
@@ -71,6 +78,7 @@ void duke_fov_sprite_hook(Runtime *rt, MipsContext *ctx, RecompFunction original
     }
     original(rt, ctx);
 }
+
 void duke_fov_visibility_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (enabled && scan_padding > 0 && (uint32_t)ctx->gpr[31] == DUKE_FOV_SCAN_RETURN &&
         recomp_load16(rt, DUKE_FOV_PLAYERS) == 1) {

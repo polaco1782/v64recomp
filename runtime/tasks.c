@@ -9,12 +9,15 @@ typedef struct TaskRecord {
     bool yield_requested, sp_done, dp_done, yielded, sp_posted, dp_posted, sp_emitted, dp_emitted;
     bool no_dp_sync;
 } TaskRecord;
+
 enum { COMPLETIONS = 256 };
+
 typedef struct TaskService {
     struct TaskService *next;
     void (*service)(Runtime *, void *, bool);
     void *userdata;
 } TaskService;
+
 struct RecompTasks {
     RecompTaskBackend backend;
     TaskRecord *records, **append, *active;
@@ -26,10 +29,12 @@ struct RecompTasks {
     uint64_t next_token;
     RecompTaskStats stats;
     atomic_flag lock;
+
     struct {
         uint64_t token;
         RecompTaskCompletion kind;
     } pending[COMPLETIONS];
+
     unsigned first, count;
     TaskService *services;
 };
@@ -39,16 +44,19 @@ static RecompTasks *tasks(Runtime *rt) {
         recomp_fail("task backend not initialized", 0);
     return rt->tasks;
 }
+
 static TaskRecord *record(RecompTasks *t, uint64_t token) {
     for (TaskRecord *r = t->records; r; r = r->next)
         if (r->task.token == token)
             return r;
     return NULL;
 }
+
 static void lock(RecompTasks *t) {
     while (atomic_flag_test_and_set_explicit(&t->lock, memory_order_acquire)) {
     }
 }
+
 bool recomp_task_service_add(Runtime *rt, void (*service)(Runtime *, void *, bool), void *userdata) {
     if (!rt->tasks || !service)
         return false;
@@ -59,6 +67,7 @@ bool recomp_task_service_add(Runtime *rt, void (*service)(Runtime *, void *, boo
     rt->tasks->services = s;
     return true;
 }
+
 void recomp_task_service_remove(Runtime *rt, void *userdata) {
     if (!rt->tasks)
         return;
@@ -73,12 +82,14 @@ void recomp_task_service_remove(Runtime *rt, void *userdata) {
         link = &s->next;
     }
 }
+
 void recomp_task_services_flush(Runtime *rt) {
     if (!rt->tasks)
         return;
     for (TaskService *s = rt->tasks->services; s; s = s->next)
         s->service(rt, s->userdata, true);
 }
+
 bool recomp_task_post_completion(Runtime *rt, uint64_t token, RecompTaskCompletion kind) {
     RecompTasks *t = rt->tasks;
     if (!t || !token || (kind != RECOMP_SP_DONE && kind != RECOMP_SP_YIELDED && kind != RECOMP_DP_DONE))
@@ -103,6 +114,7 @@ static bool valid(TaskRecord *r, RecompTaskCompletion kind) {
     return !r->sp_done && (kind == RECOMP_SP_DONE || (kind == RECOMP_SP_YIELDED && r->yield_requested &&
                                                       r->task.words[0] == 1 && !r->dp_done && !r->dp_posted));
 }
+
 bool recomp_task_complete(Runtime *rt, uint64_t token, RecompTaskCompletion kind) {
     RecompTasks *t = tasks(rt);
     TaskRecord *r = record(t, token);
@@ -116,6 +128,7 @@ bool recomp_task_complete(Runtime *rt, uint64_t token, RecompTaskCompletion kind
         r->sp_posted = true;
     return true;
 }
+
 bool recomp_task_finish_without_dp(Runtime *rt, uint64_t token) {
     TaskRecord *r = record(tasks(rt), token);
     if (!r || r->task.words[0] != 1 || !r->sp_posted || r->dp_posted || r->yielded || r->no_dp_sync)
@@ -205,6 +218,7 @@ bool recomp_tasks_init(Runtime *rt, const RecompTaskBackend *backend) {
     rt->poll_tasks = poll_tasks;
     return true;
 }
+
 void recomp_tasks_destroy(Runtime *rt) {
     RecompTasks *t = rt->tasks;
     if (!t)
@@ -225,9 +239,11 @@ void recomp_tasks_destroy(Runtime *rt) {
     rt->destroy_tasks = NULL;
     rt->poll_tasks = NULL;
 }
+
 RecompTaskStats recomp_task_stats(Runtime *rt) {
     return tasks(rt)->stats;
 }
+
 bool recomp_task_snapshot(Runtime *rt, RecompTask *out) {
     if (!rt->tasks || !out || !rt->tasks->has_observed)
         return false;
@@ -241,6 +257,7 @@ static void buffer(Runtime *rt, uint32_t address, uint32_t bytes, bool required,
     if (address)
         recomp_ram_address(rt, address, bytes ? bytes : 1);
 }
+
 static void wait_sp_load_on_host(Runtime *rt, void *opaque) {
     uint32_t object = *(uint32_t *)opaque;
     /* SDK __osSpSetPc retries until SP_STATUS_HALT. A queued SP completion
@@ -253,6 +270,7 @@ static void wait_sp_load_on_host(Runtime *rt, void *opaque) {
     if (tasks(rt)->active)
         recomp_fail("SP task did not halt before load", object);
 }
+
 void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompTasks *t = tasks(rt);
@@ -322,12 +340,14 @@ void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
     t->loaded = task;
     t->has_loaded = true;
 }
+
 static void submit_on_host(Runtime *rt, void *opaque) {
     TaskRecord *r = opaque;
     RecompTasks *t = tasks(rt);
     if (!t->backend.submit(rt, t->backend.userdata, &r->task))
         recomp_fail("backend rejected SP task", r->task.guest_address);
 }
+
 void recomp_os_sp_task_start_go(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompTasks *t = tasks(rt);
@@ -362,6 +382,7 @@ void recomp_os_sp_task_start_go(Runtime *rt, MipsContext *ctx) {
     t->stats.pending_records++;
     recomp_on_host(rt, submit_on_host, r);
 }
+
 static void yield_on_host(Runtime *rt, void *opaque) {
     MipsContext *ctx = opaque;
     RecompTasks *t = tasks(rt);
@@ -390,10 +411,12 @@ static void yield_on_host(Runtime *rt, void *opaque) {
     if (!t->backend.yield(rt, t->backend.userdata, r->task.token))
         recomp_fail("backend rejected SP yield", ctx->pc);
 }
+
 void recomp_os_sp_task_yield(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_on_host(rt, yield_on_host, ctx);
 }
+
 void recomp_os_sp_task_yielded(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompTasks *t = tasks(rt);

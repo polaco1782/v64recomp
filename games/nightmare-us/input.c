@@ -16,13 +16,16 @@ static bool valid_span(Runtime *rt, uint32_t address, uint32_t size) {
     return address >= 0x80000000 && address < 0x80800000 && !(address & 3) &&
            (address & 0x1fffffff) + size <= rt->rdram_size;
 }
+
 static uint32_t player(Runtime *rt) {
     uint32_t p = recomp_load32(rt, NC_INPUT_PLAYER);
     return valid_span(rt, p, 0x400) ? p : 0;
 }
+
 bool nightmare_input_enabled(void) {
     return enabled;
 }
+
 bool nightmare_world_playable(Runtime *rt) {
     if (!in_game)
         return false;
@@ -38,9 +41,11 @@ bool nightmare_world_playable(Runtime *rt) {
         return false;
     return valid_span(rt, recomp_load32(rt, p + NC_INPUT_TRANSFORM), 0x50);
 }
+
 bool nightmare_input_playable(Runtime *rt) {
     return enabled && nightmare_world_playable(rt);
 }
+
 void nightmare_input_init(void) {
     const char *setting = getenv("RECOMP_NIGHTMARE_MOUSE");
     enabled = !setting || strcmp(setting, "0");
@@ -61,6 +66,7 @@ void nightmare_input_init(void) {
     turn_remainder = 0;
     recomp_mouse_clear(&mouse);
 }
+
 void nightmare_input_submit(RecompMouseFrame frame, RecompPad *pad) {
     recomp_mouse_submit(&mouse, frame);
     if (!frame.active) {
@@ -88,6 +94,7 @@ void nightmare_input_submit(RecompMouseFrame frame, RecompPad *pad) {
     pad->stick_x = 0;
     pad->stick_y = frame.move_y * ((frame.actions & RECOMP_MOUSE_SPEED) ? 32 : 80);
 }
+
 void nightmare_input_game_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool previous = in_game;
     in_game = true;
@@ -96,6 +103,7 @@ void nightmare_input_game_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
     recomp_mouse_clear(&mouse);
     turn_remainder = 0;
 }
+
 void nightmare_input_actions_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t p = (uint32_t)ctx->gpr[4];
     bool active = (uint32_t)ctx->gpr[31] == NC_INPUT_ACTIONS_RETURN && nightmare_input_playable(rt) && p == player(rt);
@@ -129,6 +137,7 @@ void nightmare_input_actions_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
     uint32_t heading = recomp_load32(rt, pose + NC_INPUT_HEADING);
     recomp_store32(rt, pose + NC_INPUT_HEADING, (heading + (uint32_t)whole) & 0xffffu);
 }
+
 void nightmare_input_read_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool active = injecting && (uint32_t)ctx->gpr[31] == NC_INPUT_READ_RETURN;
     original(rt, ctx);

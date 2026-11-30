@@ -19,6 +19,24 @@ python3 tools/build.py duke-us --debug
 ./build/duke-us-debug/bin/duke-us --help
 ```
 
+## Level music
+
+Desktop builds play the corresponding Duke Nukem 3D track on a loop during each
+level. On first use Duke downloads the MP3 in the background and caches it as
+`local/data/duke-us/music/NN.mp3`, where `NN` is the album track number.
+Cached tracks work offline. If a download fails, the level continues with
+cartridge audio. Set `RECOMP_DUKE_MUSIC=0` to disable the added music.
+`--mute` also disables downloads. A custom `--data` directory carries its own
+`music/` cache.
+
+The mix includes the cartridge sound effects. The game uses the PC track for
+each matching map, shares the source map's track across split boss levels, and
+assigns album tracks to Duke64's exclusive multiplayer maps.
+[Duke Nukem 3D soundtrack](https://downloads.khinsider.com/game-soundtracks/album/duke-nukem-3d) ·
+[Duke Nukem 3D map and song list](https://infosuite.duke4.net/index.php?page=references_sound_list)
+
+The decoder is the CC0 C library [minimp3 at revision 48e3a08](https://github.com/lieff/minimp3/tree/48e3a085f0e1a99446b34614e1e7f17f09dc2e82).
+
 ## Field of view
 
 Use keypad `+` / `-` to adjust the single-player world-camera FOV live,

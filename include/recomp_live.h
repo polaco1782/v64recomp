@@ -8,6 +8,7 @@
 typedef struct RecompLiveTransfer {
     uint32_t site, target, section;
 } RecompLiveTransfer;
+
 typedef void (*RecompLiveResume)(Runtime *, MipsContext *, uint32_t start_pc, uint32_t return_address,
                                  uint32_t entry_stack_pointer);
 

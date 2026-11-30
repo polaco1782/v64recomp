@@ -14,6 +14,7 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
+
 void recomp_nightmare_start_thread(Runtime *rt, MipsContext *ctx) {
     /* mainproc starts gameproc here, before it can submit graphics. The IPL
      * osStartThread call is still parked after preemption; retire it before
@@ -26,6 +27,7 @@ void recomp_nightmare_start_thread(Runtime *rt, MipsContext *ctx) {
     if (recomp_thread_id(rt, 0) == -1)
         recomp_thread_destroy(rt, 0);
 }
+
 static void drain(Runtime *rt) {
     for (unsigned batch = 0; batch < 128; batch++) {
         RecompRunResult run = recomp_scheduler_run(rt, 8);
@@ -46,6 +48,7 @@ static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : now_ns;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -54,6 +57,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "game task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

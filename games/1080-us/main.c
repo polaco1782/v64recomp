@@ -12,6 +12,7 @@ static bool bootup_verified;
 static RecompAudio *audio;
 static RecompRenderer *renderer;
 static uint64_t wall_origin;
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : 0;

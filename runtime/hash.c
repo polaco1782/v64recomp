@@ -1,10 +1,12 @@
 #include "hash.h"
 #ifndef __EMSCRIPTEN__
 #include <openssl/evp.h>
+
 bool recomp_sha1(const void *data, size_t size, uint8_t digest[20]) {
     unsigned length;
     return EVP_Digest(data, size, digest, &length, EVP_sha1(), NULL) && length == 20;
 }
+
 bool recomp_sha256(const void *data, size_t size, uint8_t digest[32]) {
     unsigned length;
     return EVP_Digest(data, size, digest, &length, EVP_sha256(), NULL) && length == 32;
@@ -13,12 +15,15 @@ bool recomp_sha256(const void *data, size_t size, uint8_t digest[32]) {
 /* FIPS 180-4 SHA-1/SHA-256 for synchronous ROM/microcode fingerprints.
  * No host crypto library or asynchronous browser callback is needed. */
 #include <string.h>
+
 static uint32_t rotate(uint32_t x, unsigned n) {
     return (x >> n) | (x << (32 - n));
 }
+
 static uint32_t word(const uint8_t *p) {
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
+
 static void block(uint32_t h[8], const uint8_t *p, bool sha256) {
     static const uint32_t k[64] = {
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -79,6 +84,7 @@ static void block(uint32_t h[8], const uint8_t *p, bool sha256) {
         h[7] += v;
     }
 }
+
 static bool digest(const void *data, size_t size, uint8_t *out, bool sha256) {
     if ((!data && size) || !out || (uint64_t)size > UINT64_MAX / 8)
         return false;
@@ -108,9 +114,11 @@ static bool digest(const void *data, size_t size, uint8_t *out, bool sha256) {
         out[i] = (uint8_t)(h[i / 4] >> (24 - 8 * (i % 4)));
     return true;
 }
+
 bool recomp_sha1(const void *data, size_t size, uint8_t out[20]) {
     return digest(data, size, out, false);
 }
+
 bool recomp_sha256(const void *data, size_t size, uint8_t out[32]) {
     return digest(data, size, out, true);
 }

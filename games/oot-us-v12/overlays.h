@@ -1,5 +1,6 @@
 #pragma once
 #include "hash.h"
+
 /* Canonical addresses describe compiled code. RAM addresses belong to the
  * game's original allocator and are assigned by its translated overlay loader. */
 typedef struct OotOverlay {
@@ -7,6 +8,7 @@ typedef struct OotOverlay {
     uint8_t sha256[32];
     uint32_t loaded;
 } OotOverlay;
+
 #include "oot_overlays.h"
 
 static uint32_t oot_canonical(Runtime *rt, uint32_t address) {
@@ -20,6 +22,7 @@ static uint32_t oot_canonical(Runtime *rt, uint32_t address) {
     }
     return address;
 }
+
 static uint32_t oot_relocated(Runtime *rt, uint32_t section, uint32_t address) {
     if (section >= 3 && section - 3 < sizeof(oot_overlays) / sizeof(oot_overlays[0])) {
         OotOverlay *o = &oot_overlays[section - 3];

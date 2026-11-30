@@ -41,15 +41,19 @@ enum {
     SYMBOL_BUCKETS = 8192,
     MAX_SYMBOLS = 65536
 };
+
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "signal handler requires lock-free counters");
+
 typedef struct Sample {
     unsigned depth, missed;
     uintptr_t pc[DEPTH];
 } Sample;
+
 typedef struct ThreadStat {
     uint64_t start_ticks, user, system;
     char name[64];
 } ThreadStat;
+
 typedef struct Thread {
     struct Thread *next;
     int tid, timer_error;
@@ -61,12 +65,14 @@ typedef struct Thread {
     uint64_t samples, overruns;
     Sample ring[RING];
 } Thread;
+
 typedef struct Symbol {
     struct Symbol *next;
     uintptr_t address, module_base;
     uint64_t self, inclusive;
     char *label, *module;
 } Symbol;
+
 typedef struct Stack {
     struct Stack *next;
     Thread *thread;
@@ -74,6 +80,7 @@ typedef struct Stack {
     unsigned depth;
     Symbol *symbols[DEPTH];
 } Stack;
+
 typedef struct Module {
     struct Module *next;
     uintptr_t base;
@@ -85,6 +92,7 @@ typedef struct Module {
     size_t string_bytes;
     bool relative;
 } Module;
+
 static struct {
     pthread_t collector;
     _Atomic bool stopping;
@@ -108,6 +116,7 @@ static uint64_t monotonic(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
+
 static void sample_signal(int signo, siginfo_t *info, void *context) {
     int saved_errno = errno;
     if (signo != profile.signal || info->si_code != SI_TIMER)
@@ -141,6 +150,7 @@ static void sample_signal(int signo, siginfo_t *info, void *context) {
 done:
     errno = saved_errno;
 }
+
 static FILE *output(const char *name) {
     char path[4096];
     if (snprintf(path, sizeof(path), "%s/%s", profile.directory, name) >= (int)sizeof(path))
@@ -152,6 +162,7 @@ static FILE *output(const char *name) {
     }
     return f;
 }
+
 static void finish_file(FILE *f) {
     bool bad = ferror(f) != 0;
     if (fclose(f))
@@ -161,6 +172,7 @@ static void finish_file(FILE *f) {
         fprintf(stderr, "Profiler: report write failed\n");
     }
 }
+
 static void quoted(FILE *f, const char *s) {
     fputc('"', f);
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
@@ -173,6 +185,7 @@ static void quoted(FILE *f, const char *s) {
     }
     fputc('"', f);
 }
+
 static void copy_proc(const char *source, const char *name) {
     FILE *in = fopen(source, "r");
     if (!in)
@@ -188,6 +201,7 @@ static void copy_proc(const char *source, const char *name) {
     }
     fclose(in);
 }
+
 static bool thread_stat(int tid, ThreadStat *row) {
     char path[128], buffer[4096];
     snprintf(path, sizeof(path), "/proc/self/task/%d/stat", tid);
@@ -215,13 +229,16 @@ static bool thread_stat(int tid, ThreadStat *row) {
     }
     return false;
 }
+
 static int elf_address(const void *a, const void *b) {
     const Elf64_Sym *x = a, *y = b;
     return x->st_value < y->st_value ? -1 : (x->st_value > y->st_value ? 1 : 0);
 }
+
 static bool file_range(size_t bytes, uint64_t offset, uint64_t length) {
     return offset <= bytes && length <= bytes - offset;
 }
+
 /* dladdr only sees dynamic exports. Read native ELF function symbols as well,
  * so static functions retain their names.
  * This runs exclusively on the collector, never in a sampling signal. */
@@ -310,6 +327,7 @@ static const char *elf_function(const Dl_info *info, uintptr_t pc, uintptr_t *lo
         *local_address = s->st_value;
     return m->strings + s->st_name;
 }
+
 static Symbol *symbol(uintptr_t address) {
     unsigned bucket = (unsigned)(address ^ (address >> 16)) % SYMBOL_BUCKETS;
     for (Symbol *s = profile.symbols[bucket]; s; s = s->next)
@@ -356,6 +374,7 @@ static Symbol *symbol(uintptr_t address) {
     profile.symbol_count++;
     return s;
 }
+
 static void consume(Thread *t) {
     unsigned tail = atomic_load_explicit(&t->tail, memory_order_relaxed);
     unsigned head = atomic_load_explicit(&t->head, memory_order_acquire);
@@ -413,6 +432,7 @@ static void consume(Thread *t) {
         atomic_store_explicit(&t->tail, ++tail, memory_order_release);
     }
 }
+
 static void arm(Thread *t) {
     if (t->tid == profile.collector_tid)
         return;
@@ -438,6 +458,7 @@ static void arm(Thread *t) {
         t->timer_live = false;
     }
 }
+
 static void scan(bool baseline) {
     DIR *dir = opendir("/proc/self/task");
     if (!dir)
@@ -492,35 +513,43 @@ static void scan(bool baseline) {
         consume(t);
     }
 }
+
 static double timeval_seconds(struct timeval value) {
     return value.tv_sec + value.tv_usec / 1e6;
 }
+
 static int by_cpu(const void *a, const void *b) {
     const Thread *x = *(Thread *const *)a, *y = *(Thread *const *)b;
     uint64_t xc = x->user - x->user_base + x->system - x->system_base;
     uint64_t yc = y->user - y->user_base + y->system - y->system_base;
     return xc < yc ? 1 : (xc > yc ? -1 : 0);
 }
+
 static int by_self(const void *a, const void *b) {
     const Symbol *x = *(Symbol *const *)a, *y = *(Symbol *const *)b;
     return x->self < y->self ? 1 : (x->self > y->self ? -1 : strcmp(x->label, y->label));
 }
+
 static int by_label(const void *a, const void *b) {
     const Symbol *x = *(Symbol *const *)a, *y = *(Symbol *const *)b;
     return strcmp(x->label, y->label);
 }
+
 typedef struct ThreadHotspot {
     Symbol *symbol;
     uint64_t count;
 } ThreadHotspot;
+
 static int hotspot_label(const void *a, const void *b) {
     const ThreadHotspot *x = a, *y = b;
     return strcmp(x->symbol->label, y->symbol->label);
 }
+
 static int hotspot_count(const void *a, const void *b) {
     const ThreadHotspot *x = a, *y = b;
     return x->count < y->count ? 1 : (x->count > y->count ? -1 : hotspot_label(a, b));
 }
+
 static void thread_hotspots(Thread **threads, unsigned count) {
     ThreadHotspot *rows = calloc(profile.stack_count ? profile.stack_count : 1, sizeof(*rows));
     if (!rows) {
@@ -561,6 +590,7 @@ static void thread_hotspots(Thread **threads, unsigned count) {
     finish_file(f);
     free(rows);
 }
+
 static void report(void) {
     double elapsed = profile.elapsed_ns / 1e9;
     if (elapsed <= 0)
@@ -719,6 +749,7 @@ static void report(void) {
             100 * (profile.user_seconds + profile.system_seconds) / elapsed,
             profile.report_error ? " [report incomplete]" : "");
 }
+
 static void *collect(void *unused) {
     (void)unused;
     pthread_setname_np(pthread_self(), "n64-profiler");
@@ -761,6 +792,7 @@ static void *collect(void *unused) {
     report();
     return NULL;
 }
+
 void recomp_profile_stop(void) {
     if (!profile.started)
         return;
@@ -769,6 +801,7 @@ void recomp_profile_stop(void) {
     profile.started = false;
     /* Keep the handler and slot storage alive for already queued timer signals. */
 }
+
 bool recomp_profile_start(const char *directory, unsigned hz, unsigned delay, unsigned duration) {
     if (profile.directory || !directory || !*directory || !hz || hz > 1000)
         return false;
@@ -827,5 +860,6 @@ bool recomp_profile_start(const char *directory, unsigned hz, unsigned delay, un
     fprintf(stderr, "Profiler: built-in sampling requires x86-64 Linux\n");
     return false;
 }
+
 void recomp_profile_stop(void) {}
 #endif

@@ -9,31 +9,35 @@ typedef struct TrianglePose {
     uint32_t mux0, mux1, texture, mode, other_high, flags;
     float anchor[3][3], center[2], area;
     float midpoint[3][3];
-    bool used;
+    bool used, painter_ordered;
 } TrianglePose;
 
 enum { MAX_POSES = 16384, CORNER_BUCKETS = 4096 };
+
 typedef struct CornerSurface {
     float gradient[2], radius;
     uint32_t texture;
     bool depth;
 } CornerSurface;
+
 typedef struct Corner {
     float position[3], delta[3];
     CornerSurface surface;
     unsigned next;
 } Corner;
+
 typedef struct FramePoses {
     TrianglePose *poses;
     size_t count, capacity;
     unsigned width, height;
 } FramePoses;
+
 typedef struct Interpolation {
     FramePoses current, previous;
     size_t matched;
     Corner *corners;
     unsigned buckets[CORNER_BUCKETS], corner_count, corner_capacity;
-    bool moved, ineligible, in_frame, decal_conflict;
+    bool moved, ineligible, in_frame, decal_conflict, painter_conflict;
     unsigned decal_checks;
     Surface *target;
     GLuint depth;
@@ -47,6 +51,7 @@ void recomp_gles2_init_interpolation(RecompRDPGles2 *s) {
     if (!s->interpolation)
         recomp_fail("GLES interpolation allocation failed", 0);
 }
+
 void recomp_gles2_destroy_interpolation(RecompRDPGles2 *s) {
     Interpolation *i = s->interpolation;
     if (i) {
@@ -62,6 +67,7 @@ void recomp_gles2_destroy_interpolation(RecompRDPGles2 *s) {
         s->interpolation = NULL;
     }
 }
+
 void recomp_gles2_begin_interpolation(RecompRDPGles2 *s) {
     Interpolation *i = s->interpolation;
     /* Games may split one frame across several RSP submissions before FULLSYNC. */
@@ -75,7 +81,7 @@ void recomp_gles2_begin_interpolation(RecompRDPGles2 *s) {
     i->matched = 0;
     i->corner_count = 0;
     memset(i->buckets, 0, sizeof(i->buckets));
-    i->moved = i->ineligible = i->decal_conflict = false;
+    i->moved = i->ineligible = i->decal_conflict = i->painter_conflict = false;
     i->decal_checks = 0;
     i->target = NULL;
     i->serial++;
@@ -101,13 +107,13 @@ Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *s) {
             i->ineligible = true;
             return NULL;
         }
-        return mid->serial == i->serial ? mid : NULL;
+        return !i->painter_conflict && mid->serial == i->serial ? mid : NULL;
     }
     i->target = f;
     i->depth = f->depth;
     i->current.width = f->width;
     i->current.height = f->height;
-    if (!i->previous.count || i->previous.width != f->width || i->previous.height != f->height)
+    if (i->painter_conflict || !i->previous.count || i->previous.width != f->width || i->previous.height != f->height)
         return NULL;
     if (mid->valid && (mid->width != f->width || mid->height != f->height)) {
         s->gl.DeleteRenderbuffers(1, &mid->depth);
@@ -131,7 +137,7 @@ Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *s) {
         targets[1] = GL_COLOR_ATTACHMENT1_EXT;
         target_count = 2;
     }
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (f->pick_texture) {
         recomp_gles2_pick_attach(s, mid);
         targets[2] = GL_COLOR_ATTACHMENT2_EXT;
@@ -163,6 +169,7 @@ Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *s) {
 static float cross(float ax, float ay, float bx, float by) {
     return ax * by - ay * bx;
 }
+
 static void triangle_basis(TrianglePose *pose, const Vertex *v, unsigned count, bool left_major) {
     const float *top = v[0].position, *bottom = top, *tip = top;
     for (unsigned k = 1; k < count; k++) {
@@ -228,6 +235,7 @@ static float pose_error(const TrianglePose *p, const TrianglePose *old, unsigned
 static unsigned corner_bucket(int x, int y) {
     return ((unsigned)x * 73856093u ^ (unsigned)y * 19349663u) % CORNER_BUCKETS;
 }
+
 /* Independently projected terrain patches can overlap at their borders.
  * On a slope their corner depths differ even on the same plane.
  * Compare at the other corner and allow for quarter-pixel RDP coordinates. */
@@ -236,6 +244,7 @@ static bool same_depth(float dz, float dx, float dy, const float gradient[2]) {
     float rounding = 0.25f * (fabsf(gradient[0]) + fabsf(gradient[1]));
     return fabsf(residual) <= 0.00025f + rounding;
 }
+
 static unsigned shared_corner(Interpolation *i, const float *p, const CornerSurface *surface, float sx, float sy) {
     float radius = surface->radius;
     float x = p[0] * sx, y = p[1] * sy;
@@ -267,6 +276,11 @@ static unsigned shared_corner(Interpolation *i, const float *p, const CornerSurf
     return nearest;
 }
 
+static bool unmatched_painter_triangle(const TrianglePose *pose, float sx, float sy) {
+    /* The basis stores twice the area. Ignore small clipping slivers. */
+    return pose->painter_ordered && !pose->used && fabsf(pose->area) * sx * sy >= 16;
+}
+
 static void weld_motion(Interpolation *i, const TrianglePose *pose, bool matched, float motion[3][3], float sx,
                         float sy) {
     CornerSurface surface = {.depth = (pose->flags & 0x01000000u) != 0, .radius = 0.75f};
@@ -293,6 +307,12 @@ static void weld_motion(Interpolation *i, const TrianglePose *pose, bool matched
         existing[k] = shared_corner(i, pose->anchor[k], &surface, sx, sy);
         if (existing[k]) {
             const float *pinned = i->corners[existing[k] - 1].delta;
+            /* A projected corner can be shared by unrelated surfaces when
+             * there is no Z. Reject disagreements larger than one native
+             * pixel at the halfway pose before replacing the matched motion. */
+            if (pose->painter_ordered && matched &&
+                (fabsf(motion[k][0] - pinned[0]) * sx > 2 || fabsf(motion[k][1] - pinned[1]) * sy > 2))
+                i->painter_conflict = true;
             for (unsigned axis = 0; axis < 3; axis++) {
                 motion[k][axis] = pinned[axis];
                 sum[axis] += pinned[axis];
@@ -338,9 +358,11 @@ static bool depth_plane(const float v[3][3], float plane[3]) {
     plane[2] = v[0][2] - plane[0] * v[0][0] - plane[1] * v[0][1];
     return true;
 }
+
 static float depth_gap(const float p[3], const float plane[3]) {
     return p[2] - (p[0] * plane[0] + p[1] * plane[1] + plane[2]);
 }
+
 /* Clip the decal to the supporting triangle before testing depth. Extending
  * the wall's plane past its silhouette would reject valid camera motion. */
 static bool hidden_on_wall(const float decal[3][3], const float wall[3][3]) {
@@ -380,6 +402,7 @@ static bool hidden_on_wall(const float decal[3][3], const float wall[3][3]) {
             return true;
     return false;
 }
+
 static bool decal_stays_visible(Interpolation *i, const TrianglePose *decal, const float mid[3][3], float bias) {
     for (size_t j = i->current.count - 1; j > 0; j--) {
         const TrianglePose *wall = &i->current.poses[j - 1];
@@ -408,7 +431,9 @@ static bool decal_stays_visible(Interpolation *i, const TrianglePose *decal, con
     }
     return true;
 }
-Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *s, uint32_t flags, unsigned start, float decal_bias) {
+
+Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *s, uint32_t flags, unsigned start, float decal_bias,
+                                       bool painter_ordered) {
     Interpolation *i = s->interpolation;
     FramePoses *cur = &i->current;
     unsigned count = s->batch_count - start;
@@ -434,12 +459,13 @@ Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *s, uint32_t flags, unsign
     p->mode = s->other_low;
     p->other_high = s->other_high;
     p->flags = flags & ~0x00800000u;
+    p->painter_ordered = painter_ordered;
     p->midpoint[0][0] = NAN;
     p->texture = s->texture_enabled ? s->tmem_source[s->tiles[s->texture_tile].tmem] : 0;
     triangle_basis(p, s->batch + start, count, (flags & 0x00800000u) != 0);
     p->used = fabsf(p->area) < 1e-8f;
     size_t n = i->previous.count;
-    if (p->used || !n)
+    if (p->used || !n || i->painter_conflict)
         return i->batch + start;
     TrianglePose *old = NULL;
     unsigned order = 0;
@@ -471,7 +497,10 @@ Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *s, uint32_t flags, unsign
             for (unsigned axis = 0; axis < 3; axis++)
                 motion[k][axis] = old->anchor[permutations[order][k]][axis] - p->anchor[k][axis];
     }
-    weld_motion(i, p, old != NULL, motion, s->width * 0.5f, s->height * 0.5f);
+    float sx = s->width * 0.5f, sy = s->height * 0.5f;
+    if (!old && unmatched_painter_triangle(p, sx, sy))
+        i->painter_conflict = true;
+    weld_motion(i, p, old != NULL, motion, sx, sy);
     if (!i->decal_conflict && ((p->mode & 0x20 && s->depth_test) || decal_bias)) {
         float mid[3][3];
         for (unsigned k = 0; k < 3; k++)
@@ -496,9 +525,11 @@ Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *s, uint32_t flags, unsign
     }
     return i->batch + start;
 }
-const Vertex *recomp_gles2_midpoint_batch(RecompRDPGles2 *s) {
+
+Vertex *recomp_gles2_midpoint_batch(RecompRDPGles2 *s) {
     return s->interpolation->batch;
 }
+
 void recomp_gles2_end_interpolation(RecompRDPGles2 *s) {
     Interpolation *i = s->interpolation;
     if (!s->full_sync)
@@ -511,10 +542,19 @@ void recomp_gles2_end_interpolation(RecompRDPGles2 *s) {
     if (!i->target)
         return;
     Surface *mid = &s->midpoints[i->target - s->surfaces];
-    i->target->has_midpoint = mid->serial == i->serial && i->moved && i->matched * 4 >= i->current.count * 3 &&
-                              i->matched * 4 >= i->previous.count * 3 && !i->decal_conflict;
     mid->lights = i->target->lights;
+    if (mid->serial != i->serial || !i->moved || i->matched * 4 < i->current.count * 3 ||
+        i->matched * 4 < i->previous.count * 3 || i->decal_conflict || i->painter_conflict)
+        return;
+    /* A large triangle dropped by clipping or visibility can also leave an
+     * uncovered region in a draw list built entirely from the current frame. */
+    float sx = s->width * 0.5f, sy = s->height * 0.5f;
+    for (size_t n = 0; n < i->previous.count; n++)
+        if (unmatched_painter_triangle(&i->previous.poses[n], sx, sy))
+            return;
+    i->target->has_midpoint = true;
 }
+
 Surface *recomp_gles2_interpolated_display(RecompRDPGles2 *s, Surface *f) {
     Interpolation *i = s->interpolation;
     /* At native 60 Hz, consecutive source frames each own one display tick.

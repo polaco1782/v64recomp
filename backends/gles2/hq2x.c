@@ -50,6 +50,7 @@ static uint32_t blend(Pixel a, unsigned wa, Pixel b, unsigned wb, Pixel c, unsig
 
 // The eight mask bits are the neighbors in row-major order, skipping the center.
 #define MATCH(bits, value) ((mask & (bits)) == (value))
+
 static uint32_t corner(unsigned mask, Pixel diagonal, Pixel north, Pixel west, Pixel center, Pixel east, Pixel south) {
     if ((MATCH(0xbf, 0x37) || MATCH(0xdb, 0x13)) && different(north, east))
         return blend(center, 3, west, 1, center, 0, 2);
@@ -86,6 +87,7 @@ static uint32_t corner(unsigned mask, Pixel diagonal, Pixel north, Pixel west, P
         return blend(center, 2, west, 1, north, 1, 2);
     return blend(center, 6, west, 1, north, 1, 3);
 }
+
 #undef MATCH
 
 static unsigned flip_x(unsigned mask) {

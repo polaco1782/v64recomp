@@ -15,6 +15,7 @@ static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
 static bool tlb_installed, application_started, system_initialized;
 static uint32_t interrupt_mask = 0x3fff01;
+
 static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
     if (address >= BOOT_GAME_VRAM && address < BOOT_GAME_VRAM + BOOT_GAME_SIZE) {
         for (unsigned i = 0; i < 16; i++) {
@@ -24,19 +25,23 @@ static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
         }
     }
 }
+
 void recomp_shadowman_cache(Runtime *rt, MipsContext *ctx) {
     (void)rt;
     (void)ctx;
 }
+
 void recomp_shadowman_int_mask(Runtime *rt, MipsContext *ctx) {
     uint32_t previous = interrupt_mask;
     interrupt_mask = (uint32_t)ctx->gpr[4];
     rt->interrupts_disabled = !(interrupt_mask & 1);
     mips_set(ctx, 2, mips_s32(previous));
 }
+
 void recomp_shadowman_ai_busy(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 2, recomp_ai_state(rt).queued == 2 ? 1 : 0);
 }
+
 void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
     uint32_t index = (uint32_t)ctx->gpr[4], sp = (uint32_t)ctx->gpr[29];
     uint32_t even = (uint32_t)ctx->gpr[7], odd = (uint32_t)recomp_load(rt, sp + 16, 4);
@@ -47,18 +52,22 @@ void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
     else
         recomp_map_pages(rt, index, (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], even, odd);
 }
+
 void recomp_shadowman_unmap_tlb(Runtime *rt, MipsContext *ctx) {
     unsigned index = (unsigned)ctx->gpr[4];
     recomp_game_require(index < 32, "Shadow Man invalid TLB index", index);
     rt->page_mappings[index] = (RecompPageMapping){0};
 }
+
 void recomp_shadowman_motor_init(Runtime *rt, MipsContext *ctx) {
     recomp_os_motor_init(rt, ctx);
 }
+
 void recomp_shadowman_motor_stop(Runtime *rt, MipsContext *ctx) {
     (void)rt;
     mips_set(ctx, 2, 5); /* PFS_ERR_INVALID: osMotorInit could not find an accessory. */
 }
+
 void recomp_shadowman_pi_raw_dma(Runtime *rt, MipsContext *ctx) {
     uint32_t offset = (uint32_t)ctx->gpr[5], address = (uint32_t)ctx->gpr[6], bytes = (uint32_t)ctx->gpr[7];
     if (offset >= 0xb0000000 && offset < 0xb2000000)
@@ -73,6 +82,7 @@ void recomp_shadowman_pi_raw_dma(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(recomp_event_post(rt, 8), "Shadow Man PI completion FIFO full", address);
     mips_set(ctx, 2, 0);
 }
+
 void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(!tlb_installed && ctx->gpr[4] == 30, "Shadow Man boot TLB ABI mismatch", ctx->pc);
     /* Original inline unmap loop followed by a global 1 MiB odd-page mapping.
@@ -86,9 +96,11 @@ void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_lookup(rt, BOOT_SYSTEM_ENTRY)(rt, ctx);
     recomp_fail("Shadow Man system startup returned", BOOT_SYSTEM_ENTRY);
 }
+
 void recomp_shadowman_get_sr(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 2, 0x2400ff00 | (rt->interrupts_disabled ? 0 : 1));
 }
+
 void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {
     recomp_os_start_thread(rt, ctx);
     if (!application_started) {
@@ -99,16 +111,19 @@ void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {
         recomp_fail("Shadow Man IPL thread resumed", ctx->pc);
     }
 }
+
 void recomp_shadowman_initialize(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(tlb_installed && !system_initialized, "Shadow Man repeated OS initialization", ctx->pc);
     system_initialized = true;
     recomp_os_initialize(rt, ctx);
     recomp_store(rt, 0x800285c0, 48681812, 4); /* Original NTSC osViClock. */
 }
+
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : now_ns;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -117,6 +132,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "game task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

@@ -12,7 +12,9 @@ static RecompFov fov;
 static RecompMouseBuffer mouse;
 static bool enabled, had_dialogue;
 static double sensitivity = 0.08, elevation, node_yaw, fov_scale = 1.0, expansion = 1.0;
+
 enum { CAMERA_LOOK = 1, CAMERA_FOLLOW = 0xb, CAMERA_CLIMB = 0x10, CAMERA_NODE = 0x11 };
+
 static unsigned last_camera, last_map;
 static uint32_t wide_world_display_list;
 

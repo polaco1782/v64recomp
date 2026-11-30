@@ -17,6 +17,7 @@ void recomp_gles2_require_owner(RecompRDPGles2 *s) {
 #endif
         recomp_fail("GLES2 requires its owner thread/context", 0);
 }
+
 static bool quality_option(const char *name, bool fallback) {
     const char *value = getenv(name);
     if (!value || !*value)
@@ -142,7 +143,7 @@ RecompRDPGles2 *recomp_rdp_gles2_create(Runtime *rt, const char *title) {
 #endif
     GL_FUNCTIONS(LOAD)
 #undef LOAD
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     GLint max_texture_size = 0;
     s->gl.GetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
     s->max_texture_size = max_texture_size > 0 ? (unsigned)max_texture_size : 0;
@@ -265,7 +266,7 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
     if (!s)
         return;
     recomp_gles2_queue_destroy(s);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     gles2_editor_destroy(s->editor);
     gles2_texture_pack_close(s->texture_pack);
     free(s->texture_overrides);
@@ -288,7 +289,7 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
         if (s->white)
             s->gl.DeleteTextures(1, &s->white);
         recomp_gles2_destroy_wireframe(s);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         recomp_gles2_pick_destroy(s);
 #endif
         if (s->blit)

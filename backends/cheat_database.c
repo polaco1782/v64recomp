@@ -12,9 +12,11 @@
 #endif
 
 enum { MAX_BYTES = 8 * 1024 * 1024, MAX_CHEATS = 4096 };
+
 typedef struct {
     const char *key, *file;
 } Source;
+
 static const Source Project64Files[] = {
     {"30C7AC50-7704072D-C:45", "Conker's Bad Fur Day (U).cht"},
     {"04DAF07F-0D18E688-C:45", "Duke Nukem - ZERO HOUR (U).cht"},
@@ -35,6 +37,7 @@ static const Source Project64Files[] = {
 EMSCRIPTEN_KEEPALIVE bool recomp_web_cheat_cancelled(const atomic_bool *cancel) {
     return atomic_load(cancel);
 }
+
 // Stream into a bounded Wasm buffer and abort
 // the request on shutdown even when the server has stopped sending data.
 // clang-format off
@@ -65,6 +68,7 @@ EM_ASYNC_JS(int, fetch_cheat_text, (const char *url, char *out, int capacity, co
     }
 });
 // clang-format on
+
 static char *fetch(const char *url, const atomic_bool *cancel, char error[192], size_t *size) {
     char *bytes = malloc(MAX_BYTES + 1);
     if (!bytes)
@@ -88,6 +92,7 @@ typedef struct {
     size_t count, capacity;
     const atomic_bool *cancel;
 } Download;
+
 static size_t receive(char *data, size_t size, size_t count, void *opaque) {
     Download *d = opaque;
     if (atomic_load(d->cancel) || (count && size > (MAX_BYTES - d->count) / count))
@@ -107,6 +112,7 @@ static size_t receive(char *data, size_t size, size_t count, void *opaque) {
     d->bytes[d->count] = 0;
     return n;
 }
+
 static int progress(void *opaque, curl_off_t total, curl_off_t current, curl_off_t uploaded, curl_off_t sent) {
     (void)total;
     (void)current;
@@ -114,10 +120,13 @@ static int progress(void *opaque, curl_off_t total, curl_off_t current, curl_off
     (void)sent;
     return atomic_load(((Download *)opaque)->cancel);
 }
+
 static CURLcode curl_init_status;
+
 static void init_curl(void) {
     curl_init_status = curl_global_init(CURL_GLOBAL_DEFAULT);
 }
+
 static char *fetch(const char *url, const atomic_bool *cancel, char error[192], size_t *size) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     pthread_once(&once, init_curl);
@@ -172,6 +181,7 @@ static char *read_cache(const char *path) {
     SDL_RWclose(f);
     return s;
 }
+
 static char *trim(char *s) {
     s += strspn(s, " \r\t\n");
     char *end = s + strlen(s);
@@ -179,6 +189,7 @@ static char *trim(char *s) {
         *--end = 0;
     return s;
 }
+
 static bool hex(const char *s, size_t n, uint32_t *out) {
     if (!n || n > 8)
         return false;
@@ -192,15 +203,18 @@ static bool hex(const char *s, size_t n, uint32_t *out) {
     *out = v;
     return true;
 }
+
 static void problem(Cheat *c, const char *s) {
     SDL_strlcpy(c->problem, s, sizeof(c->problem));
 }
+
 /* Grow bounded lists geometrically, using the element count to track capacity. */
 static void *grow(void *ptr, size_t count, size_t element) {
     if (count && (count & (count - 1)))
         return ptr;
     return realloc(ptr, (count ? 2 * count : 1) * element);
 }
+
 static void add_option(Cheat *c, uint32_t v, const char *name) {
     if (c->option_count == 1024)
         return;
@@ -212,6 +226,7 @@ static void add_option(Cheat *c, uint32_t v, const char *name) {
     c->options = items;
     items[c->option_count++] = (CheatOption){(uint16_t)v, name};
 }
+
 static void parse_line(Cheat *c, char *s, bool project) {
     size_t n = strcspn(s, " \t");
     char *value = s + n;
@@ -274,12 +289,14 @@ static void parse_line(Cheat *c, char *s, bool project) {
     if (*rest)
         problem(c, "Unrecognized option syntax");
 }
+
 static void free_cheat(Cheat *c) {
     free(c->note);
     free(c->program);
     free(c->options);
     free(c->lines);
 }
+
 void cheat_catalog_destroy(CheatCatalog *db) {
     for (size_t i = 0; i < db->count; ++i)
         free_cheat(&db->cheats[i]);
@@ -288,6 +305,7 @@ void cheat_catalog_destroy(CheatCatalog *db) {
     free(db->sources[1]);
     *db = (CheatCatalog){0};
 }
+
 static uint64_t signature(const Cheat *c) {
     if (*c->problem || c->option_count || !c->line_count)
         return 0;
@@ -300,6 +318,7 @@ static uint64_t signature(const Cheat *c) {
     }
     return h ? h : 1;
 }
+
 static void finish(CheatCatalog *db, Cheat *c, uint64_t *seen) {
     if (!c->name)
         return;
@@ -327,6 +346,7 @@ static void finish(CheatCatalog *db, Cheat *c, uint64_t *seen) {
     free_cheat(c);
     *c = (Cheat){0};
 }
+
 static unsigned parse(CheatCatalog *db, char *text, const char *key, const char *source, bool project, uint64_t *seen) {
     Cheat c = {0};
     bool matched = false;
@@ -376,6 +396,7 @@ static unsigned parse(CheatCatalog *db, char *text, const char *key, const char 
     finish(db, &c, seen);
     return count;
 }
+
 void cheat_compile(Cheat *c, const Runtime *rt) {
     if (*c->problem)
         return;
@@ -396,6 +417,7 @@ void cheat_compile(Cheat *c, const Runtime *rt) {
     }
     recomp_cheats_validate(rt, c->program, c->line_count, c->problem, sizeof(c->problem));
 }
+
 void cheat_catalog_load(CheatCatalog *db, const char *key, const char *dir, bool refresh, const atomic_bool *cancel) {
     const char *mupen = "https://raw.githubusercontent.com/mupen64plus/mupen64plus-core/master/data/mupencheat.txt";
     char project[512] = "https://raw.githubusercontent.com/project64/project64/develop/Config/Cheats/";

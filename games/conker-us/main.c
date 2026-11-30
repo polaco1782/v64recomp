@@ -23,7 +23,9 @@ typedef struct Game {
 } Game;
 
 enum { GAME_BASE = 0x15000000, PAGE_BYTES = 0x1000, CODE_PAGES = 507, MANAGEMENT = 0x80043b40 };
+
 static void initialize_services(Runtime *rt);
+
 static void verify(Runtime *rt, uint32_t address, size_t size, const uint8_t expected[32]) {
     uint8_t *raw = malloc(size), digest[32];
 
@@ -34,11 +36,13 @@ static void verify(Runtime *rt, uint32_t address, size_t size, const uint8_t exp
     free(raw);
     recomp_game_require(valid, "Conker loaded image fingerprint mismatch", address);
 }
+
 static uint32_t rom_word(Runtime *rt, uint32_t offset) {
     recomp_game_require(offset <= rt->rom_size - 4, "Conker page table outside ROM", offset);
     const uint8_t *p = rt->rom + offset;
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
+
 static uint32_t page(Runtime *rt, unsigned index) {
     uint32_t entry = MANAGEMENT + index * 8;
     uint32_t physical = (uint32_t)recomp_load(rt, entry, 4);
@@ -107,6 +111,7 @@ static uint32_t page(Runtime *rt, unsigned index) {
     recomp_store(rt, entry + 4, 0, 4);
     return physical;
 }
+
 static bool resolve(Runtime *rt, uint32_t address, size_t bytes, bool write, uint32_t *physical) {
     if (address < GAME_BASE || address >= GAME_BASE + CONKER_GAME_SIZE)
         return false;
@@ -123,6 +128,7 @@ static bool resolve(Runtime *rt, uint32_t address, size_t bytes, bool write, uin
     }
     return true;
 }
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (address == 0x10022790 && !rt->scheduler)
         initialize_services(rt);
@@ -135,6 +141,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         resolve(rt, address, 4, false, &physical);
     }
 }
+
 void recomp_conker_start_thread(Runtime *rt, MipsContext *ctx) {
     Game *game = (Game *)rt;
     if (game->booting)
@@ -144,21 +151,25 @@ void recomp_conker_start_thread(Runtime *rt, MipsContext *ctx) {
     if (game->booting)
         longjmp(game->boot_return, 1);
 }
+
 void recomp_conker_boot_tlb(Runtime *rt, MipsContext *ctx) {
     /* The cartridge's 4 MiB odd half is absent with the base 4 MiB memory model. */
     recomp_map_pages(rt, 0, 0x7fe000, 0x10000000, 0, UINT32_MAX);
     recomp_lookup(rt, 0x10001050)(rt, ctx);
 }
+
 void recomp_conker_unmap_range(Runtime *rt, MipsContext *ctx) {
     unsigned first = (uint32_t)ctx->gpr[4], last = (uint32_t)ctx->gpr[5];
     recomp_game_require(first <= last && last < 32, "Conker invalid unmap range", first);
     for (unsigned i = first; i <= last; i++)
         rt->page_mappings[i] = (RecompPageMapping){0};
 }
+
 void recomp_conker_get_status(Runtime *rt, MipsContext *ctx) {
     Game *game = (Game *)rt;
     mips_set(ctx, 2, mips_s32(game->boot_status));
 }
+
 void recomp_conker_set_status(Runtime *rt, MipsContext *ctx) {
     Game *game = (Game *)rt;
     uint32_t status = (uint32_t)ctx->gpr[4];
@@ -167,6 +178,7 @@ void recomp_conker_set_status(Runtime *rt, MipsContext *ctx) {
     ctx->fpu_fr1 = true;
     rt->interrupts_disabled = !(status & 1);
 }
+
 void recomp_conker_rom_read(Runtime *rt, MipsContext *ctx) {
     uint32_t offset = (uint32_t)ctx->gpr[4];
     uint32_t destination = (uint32_t)ctx->gpr[5];
@@ -181,6 +193,7 @@ void recomp_conker_rom_read(Runtime *rt, MipsContext *ctx) {
     if (recomp_load(rt, 0x8003a575, 1))
         recomp_thread_start(rt, 0x80035910);
 }
+
 void recomp_conker_cache_init(Runtime *rt, MipsContext *ctx) {
     /* Replace privileged Context/Wired setup; preserve the original game allocator,
      * argument layout and allocation failure retry, rather than reserving guessed RAM. */
@@ -217,10 +230,12 @@ void recomp_conker_cache_init(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, 0x8003be7c, (uint32_t)call.gpr[2] + (count + 7) / 8 - 1, 4);
     mips_set(ctx, 2, call.gpr[2]);
 }
+
 static uint64_t guest_time(void *opaque) {
     Game *game = opaque;
     return game->now_ns + (game->wall_origin ? recomp_game_monotonic() - game->wall_origin : 0);
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     Game *game = opaque;
     (void)rt;
@@ -232,6 +247,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     game->reached_graphics = true;
     return recomp_renderer_submit(game->renderer, task);
 }
+
 static void initialize_services(Runtime *rt) {
     Game *game = (Game *)rt;
     RecompClockConfig clock = {
@@ -269,6 +285,7 @@ static void initialize_services(Runtime *rt) {
     recomp_game_require(recomp_io_init(rt, &io) && recomp_tasks_init(rt, &backend),
                         "Conker IO/tasks initialization failed", 0);
 }
+
 static void game_init(Game *game, const RecompGameOptions *options) {
     *game = (Game){.options = *options, .boot_status = 0x34000001};
     Runtime *rt = &game->runtime;
@@ -301,6 +318,7 @@ static void game_init(Game *game, const RecompGameOptions *options) {
     game->booting = false;
     game->next_ns = recomp_game_monotonic();
 }
+
 static void game_step(Game *game, const RecompPad *pad) {
     Runtime *rt = &game->runtime;
     recomp_game_require(recomp_game_input(rt, 0, pad), "Conker controller update failed", 0);
@@ -320,6 +338,7 @@ static void game_step(Game *game, const RecompPad *pad) {
     else
         recomp_game_sleep(game->next_ns);
 }
+
 static void game_destroy(Game *game) {
     recomp_audio_destroy(game->audio);
     recomp_renderer_destroy(game->renderer);

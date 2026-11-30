@@ -20,8 +20,10 @@ typedef struct Game {
     uint64_t now_ns, wall_origin, next_ns;
     unsigned graphics_tasks, audio_tasks;
 } Game;
+
 static void initialize_services(Runtime *rt);
 static void verify(Runtime *, uint32_t, size_t, const uint8_t[32]);
+
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (address == 0x70005b60 && !rt->scheduler)
         initialize_services(rt);
@@ -34,6 +36,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         }
     }
 }
+
 static void verify(Runtime *rt, uint32_t address, size_t size, const uint8_t expected[32]) {
     uint8_t *raw = malloc(size), digest[32];
 
@@ -44,16 +47,19 @@ static void verify(Runtime *rt, uint32_t address, size_t size, const uint8_t exp
     free(raw);
     recomp_game_require(valid, "Perfect Dark loaded image fingerprint mismatch", address);
 }
+
 void recomp_pd_boot_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_map_pages(rt, 0, 0x7fe000, 0x70000000, 0, 0x400000);
     recomp_lookup(rt, 0x700016cc)(rt, ctx);
 }
+
 void recomp_pd_unmap_range(Runtime *rt, MipsContext *ctx) {
     unsigned first = (uint32_t)ctx->gpr[4], last = (uint32_t)ctx->gpr[5];
     recomp_game_require(first <= last && last < 32, "Perfect Dark invalid TLB range", first);
     for (unsigned i = first; i <= last; i++)
         rt->page_mappings[i] = (RecompPageMapping){0};
 }
+
 void recomp_pd_boot_rom_read(Runtime *rt, MipsContext *ctx) {
     /* mtx_get_obfuscated_rom_base serializes a raw PI read of the immutable
      * boot ROM word. Native DMA is already serialized by the runtime. */
@@ -65,6 +71,7 @@ void recomp_pd_boot_rom_read(Runtime *rt, MipsContext *ctx) {
     uint32_t value = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
     mips_set(ctx, 2, mips_s32(value));
 }
+
 void recomp_pd_enter_inflate(Runtime *rt, MipsContext *ctx) {
     if (!rt->section_loaded[2]) {
         verify(rt, PD_INFLATE_ADDRESS, PD_INFLATE_SIZE, pd_inflate_sha256);
@@ -73,10 +80,12 @@ void recomp_pd_enter_inflate(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 7, 0x7020126c);
     recomp_lookup(rt, 0x7020126c)(rt, ctx);
 }
+
 static uint64_t guest_time(void *opaque) {
     Game *game = opaque;
     return game->wall_origin ? game->now_ns + recomp_game_monotonic() - game->wall_origin : game->now_ns;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     Game *game = opaque;
@@ -92,6 +101,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     }
     return true;
 }
+
 static void initialize_services(Runtime *rt) {
     /* Runtime is the first member of the owning game state. */
     Game *game = (Game *)rt;
@@ -129,6 +139,7 @@ static void initialize_services(Runtime *rt) {
     game->audio = recomp_game_audio_create(rt, &ac);
     recomp_game_require(game->audio != NULL, "Perfect Dark audio initialization failed", 0);
 }
+
 static void game_init(Game *game, const RecompGameOptions *options) {
     *game = (Game){.options = *options};
     Runtime *rt = &game->runtime;
@@ -149,6 +160,7 @@ static void game_init(Game *game, const RecompGameOptions *options) {
     recomp_lookup(rt, BOOT_ENTRY)(rt, &boot);
     game->next_ns = recomp_game_monotonic();
 }
+
 static void game_step(Game *game, const RecompPad *pad) {
     Runtime *rt = &game->runtime;
     recomp_game_require(recomp_game_input(rt, 0, pad), "Perfect Dark controller update failed", 0);
@@ -168,6 +180,7 @@ static void game_step(Game *game, const RecompPad *pad) {
     else
         recomp_game_sleep(game->next_ns);
 }
+
 static void game_destroy(Game *game) {
 #ifdef RECOMP_DEBUG
     fprintf(stderr, "Perfect Dark: %u graphics tasks, %u audio tasks\n", game->graphics_tasks, game->audio_tasks);

@@ -73,16 +73,17 @@ own PNG onto it.
 
 #### Replace a texture with AI
 
-Click **Improve with AI** to send the selected native tiles to your signed-in
-Codex CLI, one at a time. The CLI must be on your `PATH` with image generation available.
-The editor requests a PNG at **8× the original width and height** and asks
-Codex to remove pixelation while preserving the pattern, palette, lettering,
-tiling edges, and transparency. Each attempt starts from the native tile.
+Click **Improve with AI** to send the selected native tiles to your
+`chatgpt_proxy` server, one at a time. The proxy runs signed-in Codex.
+Replacements are **8× the original width and height**.
+Each attempt starts from the native tile and asks Codex to preserve the
+pattern, palette, lettering, tiling edges, and transparency.
 
 ![GoldenEye’s red 4 badge at the same display size, showing the native 32×32 tile, an earlier 4× edit, and the current 8× edit at 256×256](docs/screenshots/goldeneye-badge-native-4x-8x.png)
 
-Keep the editor open until the replacement is saved, then press **F8** or
-**Esc** to see it in-game. The editor writes the result into the ZIP passed
+Add more tiles while Codex works. Close the editor to resume playing while the
+queue runs. The game reloads each completed replacement automatically. The
+editor writes the result into the ZIP passed
 with `--texture-pack`, or creates `<data>/texture-overrides/textures.zip` if
 you started without a pack. To undo an edit, select its tile and click
 **Remove AI version** to restore the underlying texture. [Texture guide](docs/textures.md).

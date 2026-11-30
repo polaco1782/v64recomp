@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 enum { RECOMP_TORCH_LIMIT = 8, RECOMP_PLAYER_CAPSULE_LIMIT = 11 };
+
 typedef struct RecompTorchLights {
     float camera[4];
     float centers[RECOMP_TORCH_LIMIT][4], colors[RECOMP_TORCH_LIMIT][4];
@@ -13,6 +14,7 @@ typedef struct RecompTorchLights {
     float player_min_depth;
     float capsule_start[RECOMP_PLAYER_CAPSULE_LIMIT][4], capsule_end[RECOMP_PLAYER_CAPSULE_LIMIT][4];
 } RecompTorchLights;
+
 typedef struct RecompTorchCamera {
     float view[16];
 } RecompTorchCamera;

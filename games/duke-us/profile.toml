@@ -296,6 +296,20 @@ bindings = [
   {name = "centering", kind = "immediate", value = 0x36c, pcs = [0x800a5c2c], words = [0xa205036c]},
 ]
 
+[music_adapter]
+# The level loader records the loaded map ID before DMA. The N64 title table
+# gives the order used to pair those IDs with the PC album in music.c.
+functions = [
+  {name = "load_level", vram = 0x8005b5f0, size = 0x130, sha256 = "97651cae27bafe1d11720caf04f06b29eded56f0f7638e9b622ee0d1a25e44b8"},
+]
+data = [
+  {name = "level_title_table", vram = 0x800d3790, size = 0x88, sha256 = "4a3f6da4b7ffe8ec2a2d59773a330d9e5d8f1f09be718ca0ce652cab8ef9922a"},
+  {name = "level_titles", vram = 0x80102850, size = 0x1c0, sha256 = "818cbdf591a427a5f23aee7a7b78265ee357aa6f11120628449220a2b1ada0ac"},
+]
+bindings = [
+  {name = "loaded_level", kind = "address", value = 0x8026eb40, pcs = [0x8005b610, 0x8005b628], words = [0x3c018027, 0xac23eb40]},
+]
+
 [graphics]
 [[graphics.microcodes]]
 name = "Fast3D 2.0H"

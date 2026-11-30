@@ -8,22 +8,28 @@ static const uint8_t selectors[16][8] = {
     {0, 0, 0, 0, 4, 4, 4, 4}, {1, 1, 1, 1, 5, 5, 5, 5}, {2, 2, 2, 2, 6, 6, 6, 6}, {3, 3, 3, 3, 7, 7, 7, 7},
     {0, 0, 0, 0, 0, 0, 0, 0}, {1, 1, 1, 1, 1, 1, 1, 1}, {2, 2, 2, 2, 2, 2, 2, 2}, {3, 3, 3, 3, 3, 3, 3, 3},
     {4, 4, 4, 4, 4, 4, 4, 4}, {5, 5, 5, 5, 5, 5, 5, 5}, {6, 6, 6, 6, 6, 6, 6, 6}, {7, 7, 7, 7, 7, 7, 7, 7}};
+
 static int64_t accumulator(const RecompRspState *s, unsigned lane) {
     return (int64_t)(int32_t)s->acc_upper[lane] * 65536 + s->acc_low[lane];
 }
+
 static void write_accumulator(RecompRspState *s, unsigned lane, int64_t value) {
     s->acc_low[lane] = (uint16_t)value;
     s->acc_upper[lane] = (uint32_t)((uint64_t)value >> 16);
 }
+
 static uint16_t saturate(int64_t value) {
     return (uint16_t)(value < -32768 ? -32768 : value > 32767 ? 32767 : value);
 }
+
 static uint16_t low_saturate(int32_t upper, uint16_t low) {
     return upper < -32768 ? 0 : upper > 32767 ? 65535 : low;
 }
+
 static uint16_t unsigned_fraction(int32_t upper) {
     return upper < 0 ? 0 : upper > 32767 ? 65535 : (uint16_t)upper;
 }
+
 static void operands(RecompRspState *s, unsigned vs, unsigned vt, unsigned e, uint16_t a[8], uint16_t b[8]) {
     memcpy(a, s->v[vs], sizeof(s->v[vs]));
     if (e < 2) {
@@ -37,26 +43,32 @@ static void operands(RecompRspState *s, unsigned vs, unsigned vt, unsigned e, ui
             b[i] = s->v[vt][selectors[e][i]];
     }
 }
+
 static uint8_t vector_byte(const RecompRspState *s, unsigned reg, unsigned byte) {
     return (uint8_t)(s->v[reg][(byte & 15) / 2] >> ((byte & 1) ? 0 : 8));
 }
+
 static void vector_store(RecompRspState *s, unsigned reg, unsigned byte, uint8_t value) {
     unsigned lane = (byte & 15) / 2, shift = (byte & 1) ? 0 : 8;
     s->v[reg][lane] = (uint16_t)((s->v[reg][lane] & ~(255u << shift)) | ((unsigned)value << shift));
 }
+
 uint32_t recomp_rsp_mfc2(RecompRspState *s, unsigned reg, unsigned element) {
     return (uint32_t)(int32_t)(int16_t)((unsigned)vector_byte(s, reg, element) * 256 +
                                         vector_byte(s, reg, element + 1));
 }
+
 void recomp_rsp_mtc2(RecompRspState *s, unsigned reg, unsigned element, uint32_t value) {
     vector_store(s, reg, element, (uint8_t)(value >> 8));
     if (element != 15)
         vector_store(s, reg, element + 1, (uint8_t)value);
 }
+
 uint32_t recomp_rsp_cfc2(RecompRspState *s, unsigned reg) {
     uint16_t value = (reg & 3) == 0 ? s->vco : (reg & 3) == 1 ? s->vcc : s->vce;
     return (uint32_t)(int32_t)(int16_t)value;
 }
+
 void recomp_rsp_ctc2(RecompRspState *s, unsigned reg, uint32_t value) {
     if ((reg & 3) == 0)
         s->vco = (uint16_t)value;
@@ -111,12 +123,15 @@ static inline void round_accumulator(RecompRspState *s, unsigned vd, unsigned vs
         s->v[vd][i] = saturate((int32_t)s->acc_upper[i]);
     }
 }
+
 void recomp_rsp_vrndp(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     round_accumulator(s, d, a, b, e, true);
 }
+
 void recomp_rsp_vrndn(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     round_accumulator(s, d, a, b, e, false);
 }
+
 void recomp_rsp_vmulq(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     uint16_t a[8], b[8];
     operands(s, vs, vt, e, a, b);
@@ -128,6 +143,7 @@ void recomp_rsp_vmulq(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, 
         s->v[vd][i] = saturate(p >> 1) & 0xfff0;
     }
 }
+
 void recomp_rsp_vmacq(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     (void)vs;
     (void)vt;
@@ -140,6 +156,7 @@ void recomp_rsp_vmacq(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, 
         s->v[vd][i] = saturate(p >> 1) & 0xfff0;
     }
 }
+
 /* Specialize mode flags in each C11 handler: no wrapper-to-helper call or
  * per-lane mode dispatch remains, including in builds that outline inline hints. */
 #define ADD_SUB(name, subtract, carry)                                                                                 \
@@ -176,12 +193,14 @@ void recomp_rsp_vabs(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, u
         s->v[vd][i] = saturate(value);
     }
 }
+
 void recomp_rsp_vsar(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     (void)vs;
     (void)vt;
     for (unsigned i = 0; i < 8; i++)
         s->v[vd][i] = e >= 8 && e <= 10 ? (uint16_t)((uint64_t)accumulator(s, i) >> ((10 - e) * 16)) : 0;
 }
+
 #define LOGIC(name, expression)                                                                                        \
     void recomp_rsp_##name(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {                     \
         uint16_t a[8], b[8];                                                                                           \
@@ -246,6 +265,7 @@ void recomp_rsp_vmrg(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, u
     }
     s->vco = 0;
 }
+
 void recomp_rsp_vch(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     uint16_t a[8], b[8];
     operands(s, vs, vt, e, a, b);
@@ -271,6 +291,7 @@ void recomp_rsp_vch(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, un
         s->v[vd][i] = v;
     }
 }
+
 void recomp_rsp_vcl(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     uint16_t a[8], b[8];
     operands(s, vs, vt, e, a, b);
@@ -295,6 +316,7 @@ void recomp_rsp_vcl(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, un
     s->vco = 0;
     s->vce = 0;
 }
+
 void recomp_rsp_vcr(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     uint16_t a[8], b[8];
     operands(s, vs, vt, e, a, b);
@@ -316,6 +338,7 @@ void recomp_rsp_vcr(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, un
 
 static uint16_t reciprocals[512], square_roots[512];
 static pthread_once_t tables_once = PTHREAD_ONCE_INIT;
+
 static void make_tables(void) {
     reciprocals[0] = 65535;
     for (unsigned i = 1; i < 512; i++)
@@ -332,9 +355,11 @@ static void make_tables(void) {
         square_roots[i] = (uint16_t)(lo >> 1);
     }
 }
+
 void recomp_rsp_vector_tables_init(void) {
     (void)pthread_once(&tables_once, make_tables);
 }
+
 static inline void divide_vector(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e, bool root,
                                  bool low, bool high) {
     uint16_t source = s->v[vt][e & 7], a[8], b[8];
@@ -370,24 +395,31 @@ static inline void divide_vector(RecompRspState *s, unsigned vd, unsigned vs, un
     s->div_output = result >> 16;
     s->v[vd][vs & 7] = (uint16_t)result;
 }
+
 void recomp_rsp_vrcp(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     divide_vector(s, d, a, b, e, false, false, false);
 }
+
 void recomp_rsp_vrcpl(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     divide_vector(s, d, a, b, e, false, true, false);
 }
+
 void recomp_rsp_vrcph(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     divide_vector(s, d, a, b, e, false, false, true);
 }
+
 void recomp_rsp_vrsq(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     divide_vector(s, d, a, b, e, true, false, false);
 }
+
 void recomp_rsp_vrsql(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     divide_vector(s, d, a, b, e, true, true, false);
 }
+
 void recomp_rsp_vrsqh(RecompRspState *s, unsigned d, unsigned a, unsigned b, unsigned e) {
     divide_vector(s, d, a, b, e, true, false, true);
 }
+
 void recomp_rsp_vmov(RecompRspState *s, unsigned vd, unsigned vs, unsigned vt, unsigned e) {
     uint16_t a[8], b[8];
     operands(s, vs, vt, e, a, b);
@@ -402,10 +434,12 @@ static inline void load_bytes(RecompRspState *s, unsigned reg, unsigned element,
     for (unsigned i = 0; i < count; i++)
         vector_store(s, reg, element + i, s->dmem[(address + i) & 4095]);
 }
+
 static inline void store_bytes(RecompRspState *s, unsigned reg, unsigned element, uint32_t address, unsigned count) {
     for (unsigned i = 0; i < count; i++)
         s->dmem[(address + i) & 4095] = vector_byte(s, reg, element + i);
 }
+
 #define BYTES(name, count)                                                                                             \
     void recomp_rsp_l##name(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {                                   \
         load_bytes(s, r, e, a, count);                                                                                 \
@@ -418,6 +452,7 @@ BYTES(sv, 2)
 BYTES(lv, 4)
 BYTES(dv, 8)
 #undef BYTES
+
 void recomp_rsp_lqv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     if (e == 0 && (a & 15) == 0) {
         const uint8_t *src = &s->dmem[a & 4095];
@@ -427,6 +462,7 @@ void recomp_rsp_lqv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     }
     load_bytes(s, r, e, a, 16 - (a & 15));
 }
+
 void recomp_rsp_sqv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     if (e == 0 && (a & 15) == 0) {
         uint8_t *dst = &s->dmem[a & 4095];
@@ -439,28 +475,35 @@ void recomp_rsp_sqv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     }
     store_bytes(s, r, e, a, 16 - (a & 15));
 }
+
 void recomp_rsp_lrv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     unsigned count = (a & 15) > e ? (a & 15) - e : 0;
     load_bytes(s, r, 16 - count, a & ~15u, count);
 }
+
 void recomp_rsp_srv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     unsigned count = a & 15;
     store_bytes(s, r, e + 16 - count, a & ~15u, count);
 }
+
 static inline void load_packed(RecompRspState *s, unsigned r, unsigned e, uint32_t a, unsigned shift, unsigned step) {
     uint32_t base = a & ~7u, offset = (a & 7) - e;
     for (unsigned i = 0; i < 8; i++)
         s->v[r][i] = (uint16_t)((unsigned)s->dmem[(base + ((offset + i * step) & 15)) & 4095] << shift);
 }
+
 void recomp_rsp_lpv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     load_packed(s, r, e, a, 8, 1);
 }
+
 void recomp_rsp_luv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     load_packed(s, r, e, a, 7, 1);
 }
+
 void recomp_rsp_lhv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     load_packed(s, r, e, a, 7, 2);
 }
+
 void recomp_rsp_spv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     for (unsigned i = 0; i < 8; i++) {
         unsigned index = e + i;
@@ -468,6 +511,7 @@ void recomp_rsp_spv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
         s->dmem[(a + i) & 4095] = (uint8_t)(s->v[r][index & 7] >> shift);
     }
 }
+
 void recomp_rsp_suv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     for (unsigned i = 0; i < 8; i++) {
         unsigned index = e + i;
@@ -475,6 +519,7 @@ void recomp_rsp_suv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
         s->dmem[(a + i) & 4095] = (uint8_t)(s->v[r][index & 7] >> shift);
     }
 }
+
 void recomp_rsp_shv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     uint32_t base = a & ~7u, offset = a & 7;
     for (unsigned i = 0; i < 8; i++) {
@@ -482,6 +527,7 @@ void recomp_rsp_shv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
         s->dmem[(base + ((offset + i * 2) & 15)) & 4095] = (uint8_t)value;
     }
 }
+
 void recomp_rsp_lfv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     uint16_t temporary[8];
     uint32_t base = a & ~7u, offset = (a & 7) - e;
@@ -494,6 +540,7 @@ void recomp_rsp_lfv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
         vector_store(s, r, byte, (uint8_t)(temporary[byte / 2] >> ((byte & 1) ? 0 : 8)));
     }
 }
+
 void recomp_rsp_sfv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     static const int first[16] = {0, 6, -1, -1, 1, 7, -1, -1, 4, -1, -1, 3, 5, -1, -1, 0};
     uint32_t base = a & ~7u, offset = a & 7;
@@ -502,15 +549,18 @@ void recomp_rsp_sfv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
         s->dmem[(base + ((offset + i * 4) & 15)) & 4095] = first[e] < 0 ? 0 : (uint8_t)(s->v[r][lane] >> 7);
     }
 }
+
 void recomp_rsp_lwv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     for (unsigned i = 0; i < e * 2; i++)
         vector_store(s, r, 16 - e + i, s->dmem[(a + i * 4) & 4095]);
 }
+
 void recomp_rsp_swv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     uint32_t base = a & ~7u, offset = a & 7;
     for (unsigned i = 0; i < 16; i++)
         s->dmem[(base + ((offset + i) & 15)) & 4095] = vector_byte(s, r, e + i);
 }
+
 void recomp_rsp_ltv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     uint32_t base = a & ~7u, offset = (e + (a & 8)) & 15;
     for (unsigned i = 0; i < 8; i++)
@@ -519,6 +569,7 @@ void recomp_rsp_ltv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
             vector_store(s, reg, i * 2 + byte, s->dmem[(base + ((offset + i * 2 + byte) & 15)) & 4095]);
         }
 }
+
 void recomp_rsp_stv(RecompRspState *s, unsigned r, unsigned e, uint32_t a) {
     uint32_t base = a & ~7u, offset = (a & 7) - (e & ~1u);
     unsigned element = 16 - (e & ~1u);

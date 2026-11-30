@@ -6,6 +6,7 @@
 extern "C" {
 #endif
 typedef struct RecompRDPGles2 RecompRDPGles2;
+
 typedef struct RecompGles2InputConfig {
     bool mouse_enabled, mouse_gameplay, keyboard_c_buttons, gamepad_camera;
     bool separate_mouse_actions, wasd_stick;
@@ -14,6 +15,7 @@ typedef struct RecompGles2InputConfig {
     bool (*aspect_update)(void *, float);
     void *aspect_userdata;
 } RecompGles2InputConfig;
+
 /* RDP renderer for native OpenGL ES 3.0 and browser WebGL 2.
  * Native SDL requests EGL on Linux/X11. All calls belong
  * to the creating host thread. The task adapter owns SP/DP completion events;
@@ -25,11 +27,11 @@ void recomp_rdp_gles2_enable_cheats(RecompRDPGles2 *, const char *data_path);
 void recomp_rdp_gles2_set_level_reflections(RecompRDPGles2 *, RecompReflectionSource);
 void recomp_rdp_gles2_set_torch_source(RecompRDPGles2 *, RecompTorchSource);
 void recomp_rdp_gles2_destroy(RecompRDPGles2 *);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 void recomp_rdp_gles2_set_texture_path(RecompRDPGles2 *, const char *data_path);
 #endif
 bool recomp_rdp_gles2_poll(RecompRDPGles2 *);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 void recomp_rdp_gles2_enable_texture_editor(RecompRDPGles2 *);
 uint64_t recomp_rdp_gles2_editor_paused_ns(void);
 #endif

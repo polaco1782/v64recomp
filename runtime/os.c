@@ -4,9 +4,11 @@
 static uint32_t argument(MipsContext *ctx, unsigned index) {
     return (uint32_t)ctx->gpr[4 + index];
 }
+
 static int32_t signed_argument(MipsContext *ctx, unsigned index) {
     return (int32_t)mips_i32(ctx->gpr[4 + index]);
 }
+
 static void result(MipsContext *ctx, int32_t value) {
     mips_set(ctx, 2, mips_s32((uint32_t)value));
 }
@@ -16,12 +18,14 @@ void recomp_os_disable_int(Runtime *rt, MipsContext *ctx) {
     result(ctx, rt->interrupts_disabled ? 0 : 1);
     rt->interrupts_disabled = true;
 }
+
 void recomp_os_restore_int(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     rt->interrupts_disabled = !(argument(ctx, 0) & 1);
     if (!rt->interrupts_disabled)
         recomp_checkpoint(rt);
 }
+
 void recomp_os_set_int_mask(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t previous = (rt->interrupt_mask & ~1u) | (rt->interrupts_disabled ? 0u : 1u);
@@ -92,61 +96,75 @@ void recomp_os_create_thread(Runtime *rt, MipsContext *ctx) {
     recomp_thread_create(rt, argument(ctx, 0), signed_argument(ctx, 1), argument(ctx, 2), argument(ctx, 3), stack,
                          priority);
 }
+
 void recomp_os_start_thread(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_thread_start(rt, argument(ctx, 0));
 }
+
 void recomp_os_stop_thread(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_thread_stop(rt, argument(ctx, 0));
 }
+
 void recomp_os_destroy_thread(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_thread_destroy(rt, argument(ctx, 0));
 }
+
 void recomp_os_yield_thread(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)ctx;
     recomp_thread_yield(rt);
 }
+
 void recomp_os_get_thread_pri(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, recomp_thread_priority(rt, argument(ctx, 0)));
 }
+
 void recomp_os_get_thread_id(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, recomp_thread_id(rt, argument(ctx, 0)));
 }
+
 void recomp_os_set_thread_pri(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_thread_set_priority(rt, argument(ctx, 0), signed_argument(ctx, 1));
 }
+
 void recomp_os_create_mesg_queue(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_queue_create(rt, argument(ctx, 0), argument(ctx, 1), signed_argument(ctx, 2));
 }
+
 void recomp_os_send_mesg(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, recomp_queue_send(rt, argument(ctx, 0), argument(ctx, 1), signed_argument(ctx, 2), false));
 }
+
 void recomp_os_jam_mesg(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, recomp_queue_send(rt, argument(ctx, 0), argument(ctx, 1), signed_argument(ctx, 2), true));
 }
+
 void recomp_os_recv_mesg(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, recomp_queue_recv(rt, argument(ctx, 0), argument(ctx, 1), signed_argument(ctx, 2)));
 }
+
 void recomp_os_set_event_mesg(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_event_bind(rt, argument(ctx, 0), argument(ctx, 1), argument(ctx, 2));
 }
+
 void recomp_os_writeback_dcache_all(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* CPU-generated code and native backends share coherent host RAM. */
     (void)rt;
     (void)ctx;
 }
+
 void recomp_os_cache_range(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* Cache instructions operate on cache tags, without reading the addressed
@@ -155,6 +173,7 @@ void recomp_os_cache_range(Runtime *rt, MipsContext *ctx) {
     (void)rt;
     (void)ctx;
 }
+
 void recomp_os_dp_set_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* Native task submission owns RDP execution; hardware freeze/flush and
@@ -162,11 +181,13 @@ void recomp_os_dp_set_status(Runtime *rt, MipsContext *ctx) {
     (void)rt;
     (void)ctx;
 }
+
 void recomp_os_dp_get_status(Runtime *rt, MipsContext *ctx) {
     (void)rt;
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, 0);
 }
+
 void recomp_os_dp_get_counters(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     for (unsigned i = 0; i < 4; i++)

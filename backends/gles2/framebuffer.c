@@ -26,10 +26,11 @@ void recomp_gles2_create_surface(RecompRDPGles2 *s, Surface *f, unsigned width, 
     s->gl.Clear(GL_COLOR_BUFFER_BIT);
     s->textures_dirty = true;
 }
+
 void recomp_gles2_destroy_surface(RecompRDPGles2 *s, Surface *f) {
     if (!f->valid)
         return;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (f->pick_texture)
         s->gl.DeleteTextures(1, &f->pick_texture);
 #endif
@@ -43,6 +44,7 @@ void recomp_gles2_destroy_surface(RecompRDPGles2 *s, Surface *f) {
     s->gl.DeleteFramebuffers(1, &f->framebuffer);
     *f = (Surface){0};
 }
+
 static Surface *surface(RecompRDPGles2 *s, uint32_t address) {
     Surface *f = NULL;
     for (unsigned i = 0; i < 8; i++)
@@ -64,6 +66,7 @@ static Surface *surface(RecompRDPGles2 *s, uint32_t address) {
     recomp_gles2_create_surface(s, f, s->width * s->render_scale, s->height * s->render_scale);
     return f;
 }
+
 /* N64 color images can rotate while retaining the same physical Z image.
  * Keep depth storage independent of color FBO ownership and task boundaries. */
 DepthSurface *recomp_gles2_depth_surface(RecompRDPGles2 *s, unsigned width, unsigned height) {
@@ -93,6 +96,7 @@ DepthSurface *recomp_gles2_depth_surface(RecompRDPGles2 *s, unsigned width, unsi
     s->gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24_OES, (GLsizei)width, (GLsizei)height);
     return available;
 }
+
 void recomp_gles2_bind_scene_depth(RecompRDPGles2 *s, Surface *f) {
     if (!f->scene_depth) {
         // Pair visible depth with its color image. Games rotate color buffers
@@ -116,12 +120,13 @@ void recomp_gles2_bind_scene_depth(RecompRDPGles2 *s, Surface *f) {
         s->textures_dirty = true;
     }
 }
+
 void recomp_gles2_bind_surface(RecompRDPGles2 *s) {
     s->surface = surface(s, s->color_address);
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
     if (s->screen_effects && s->color_siz >= 2)
         recomp_gles2_bind_scene_depth(s, s->surface);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->editor && s->color_siz >= 2)
         recomp_gles2_pick_attach(s, s->surface);
 #endif
@@ -151,6 +156,7 @@ void recomp_gles2_bind_surface(RecompRDPGles2 *s) {
 void recomp_rdp_gles2_set_level_reflections(RecompRDPGles2 *s, RecompReflectionSource source) {
     s->reflection_source = source;
 }
+
 void recomp_gles2_store_reflection(RecompRDPGles2 *s, Surface *f) {
     const RecompLevelReflection *image = s->task_reflection;
     if (!image) {
@@ -175,6 +181,7 @@ void recomp_gles2_store_reflection(RecompRDPGles2 *s, Surface *f) {
     f->reflection_serial = image->serial;
     s->gl.ActiveTexture(GL_TEXTURE1);
 }
+
 static void blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint framebuffer, int x, int y, int width,
                          int height, bool color_correct) {
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, framebuffer);
@@ -271,7 +278,7 @@ void recomp_gles2_upload_i8(RecompRDPGles2 *s, unsigned x0, unsigned y0, unsigne
             memcpy(row + i * stride, row, stride);
     }
     if (s->surface->scene_depth
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         || s->surface->pick_texture
 #endif
     ) {
@@ -281,7 +288,7 @@ void recomp_gles2_upload_i8(RecompRDPGles2 *s, unsigned x0, unsigned y0, unsigne
         const GLfloat empty[4] = {0, 0, 0, 1};
         if (s->surface->scene_depth)
             s->gl.ClearBufferfv(GL_COLOR, 1, empty);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         recomp_gles2_pick_clear(s, s->surface);
 #endif
     }
@@ -350,11 +357,13 @@ void recomp_rdp_gles2_set_framebuffer(RecompRDPGles2 *s, uint32_t address, uint3
         s->color_gamma = (vi_status & 0x08u) ? 1.0f / 2.2f : 1.0f;
     }
 }
+
 void recomp_rdp_gles2_set_ram_scanout(RecompRDPGles2 *s) {
     recomp_gles2_destroy_interpolation(s);
     s->last_display = NULL;
     s->ram_scanout = true;
 }
+
 void recomp_rdp_gles2_set_framebuffer_sizes(RecompRDPGles2 *s, const RecompFramebufferSize *sizes, size_t count) {
     recomp_gles2_require_owner(s);
     if (s->started || !sizes || !count || count > 16)
@@ -431,6 +440,7 @@ static Surface *display_image(RecompRDPGles2 *s) {
     free(pixels);
     return image;
 }
+
 void recomp_gles2_drawable_size(RecompRDPGles2 *s, int *width, int *height) {
 #ifdef __EMSCRIPTEN__
     SDL_GetWindowSize(s->window, width, height);
@@ -438,6 +448,7 @@ void recomp_gles2_drawable_size(RecompRDPGles2 *s, int *width, int *height) {
     SDL_GL_GetDrawableSize(s->window, width, height);
 #endif
 }
+
 static void fit_aspect(int width, int height, double aspect, int *w, int *h) {
     *w = width;
     *h = height;
@@ -446,6 +457,7 @@ static void fit_aspect(int width, int height, double aspect, int *w, int *h) {
     else
         *w = (int)(height * aspect + 0.5);
 }
+
 /* GL viewport and mouse picking use the same letterbox and drawable size. */
 static SDL_Rect display_rect(RecompRDPGles2 *s, const Surface *image, int width, int height) {
     const double aspect =
@@ -467,7 +479,7 @@ static void draw_display(RecompRDPGles2 *s, Surface *image) {
         blit_texture(s, image, 0, r.x, r.y, r.w, r.h, true);
 }
 
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 static void editor_context(RecompRDPGles2 *s) {
     if ((SDL_GL_GetCurrentContext() != s->context || SDL_GL_GetCurrentWindow() != s->window) &&
         SDL_GL_MakeCurrent(s->window, s->context))
@@ -512,7 +524,7 @@ unsigned recomp_gles2_editor_hit(RecompRDPGles2 *s, int x, int y) {
 bool recomp_rdp_gles2_present(RecompRDPGles2 *s) {
     recomp_gles2_require_owner(s);
     recomp_gles2_flush(s);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     gles2_editor_presented(s->editor);
 #endif
     Surface *image = display_image(s);

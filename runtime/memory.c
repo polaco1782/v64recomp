@@ -36,10 +36,12 @@ static _Thread_local RecompFailureHandler failure_handler;
 static _Thread_local void *failure_userdata;
 static _Thread_local bool reporting_failure, failed_ram_range;
 static _Thread_local size_t failed_bytes;
+
 typedef struct RecompWarningSite {
     uint32_t address;
     uint64_t message_hash;
 } RecompWarningSite;
+
 static _Thread_local RecompWarningSite warning_sites[32];
 static _Thread_local unsigned warning_site_count;
 static _Thread_local bool warning_limit_reported;
@@ -224,6 +226,7 @@ void recomp_set_failure_handler(RecompFailureHandler handler, void *userdata) {
     failure_handler = handler;
     failure_userdata = userdata;
 }
+
 void recomp_dispatch_failure(const RecompFailureInfo *info) {
     if (!reporting_failure) {
         reporting_failure = true;
@@ -232,6 +235,7 @@ void recomp_dispatch_failure(const RecompFailureInfo *info) {
     }
     abort();
 }
+
 void recomp_dispatch_warning(const RecompFailureInfo *info) {
     if (reporting_failure)
         return;
@@ -240,6 +244,7 @@ void recomp_dispatch_warning(const RecompFailureInfo *info) {
         failure_handler(info, failure_userdata);
     reporting_failure = false;
 }
+
 void recomp_warn(const char *message, uint32_t address) {
     if (reporting_failure)
         return;
@@ -265,6 +270,7 @@ void recomp_warn(const char *message, uint32_t address) {
         failure_handler(&info, failure_userdata);
     reporting_failure = false;
 }
+
 _Noreturn void recomp_fail(const char *message, uint32_t address) {
     fprintf(stderr, "recomp: %s (0x%08x)\n", message, address);
     if (!reporting_failure) {
@@ -277,6 +283,7 @@ _Noreturn void recomp_fail(const char *message, uint32_t address) {
     }
     abort();
 }
+
 static _Noreturn void fail_ram(const char *message, uint32_t address, size_t bytes) {
     failed_ram_range = true;
     failed_bytes = bytes;
@@ -513,9 +520,11 @@ static uint32_t ram_address(Runtime *rt, uint32_t address, size_t bytes, bool wr
 uint32_t recomp_ram_address(Runtime *rt, uint32_t address, size_t bytes) {
     return ram_address(rt, address, bytes, false);
 }
+
 uint32_t recomp_ram_address_write_slow(Runtime *rt, uint32_t address, size_t bytes) {
     return ram_address(rt, address, bytes, true);
 }
+
 uint32_t recomp_physical_address(Runtime *rt, uint32_t address, size_t bytes) {
     if (address >= rt->rdram_size || bytes > rt->rdram_size - address)
         fail_ram("physical RAM address out of range", address, bytes);
@@ -543,6 +552,7 @@ void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t addre
 void recomp_unmap_pages(Runtime *rt) {
     memset(rt->page_mappings, 0, sizeof(rt->page_mappings));
 }
+
 void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t stack = (uint32_t)ctx->gpr[29];
@@ -551,6 +561,7 @@ void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_map_pages(rt, (uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], (uint32_t)ctx->gpr[7],
                      (uint32_t)recomp_load(rt, stack + 16, 4));
 }
+
 void recomp_os_unmap_tlb_all(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)ctx;
@@ -813,6 +824,7 @@ void recomp_os_memcpy(Runtime *rt, MipsContext *ctx) {
         fprintf(stderr, "recomp_os_memcpy called: dest=0x%08x, src=0x%08x, bytes=%u\n", dest, (uint32_t)ctx->gpr[5],
                 (uint32_t)ctx->gpr[6]);
 }
+
 void recomp_os_bcopy(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t src = (uint32_t)ctx->gpr[4], dest = (uint32_t)ctx->gpr[5], bytes = (uint32_t)ctx->gpr[6];
@@ -822,17 +834,20 @@ void recomp_os_bcopy(Runtime *rt, MipsContext *ctx) {
         copy_guest(rt, dest, src, bytes, mips_i32(dest) >= mips_i32(src) && mips_i32(dest) < mips_i32(src) + bytes);
     mips_set(ctx, 2, mips_s32(dest));
 }
+
 void recomp_os_memset(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t dest = (uint32_t)ctx->gpr[4];
     fill_guest(rt, dest, (uint8_t)ctx->gpr[5], (uint32_t)ctx->gpr[6]);
     mips_set(ctx, 2, mips_s32(dest));
 }
+
 void recomp_os_bzero(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     if (mips_i32(ctx->gpr[5]) > 0)
         fill_guest(rt, (uint32_t)ctx->gpr[4], 0, (uint32_t)ctx->gpr[5]);
 }
+
 void recomp_os_bcmp(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t a = (uint32_t)ctx->gpr[4], b = (uint32_t)ctx->gpr[5];
@@ -845,6 +860,7 @@ void recomp_os_bcmp(Runtime *rt, MipsContext *ctx) {
     }
     mips_set(ctx, 2, 0);
 }
+
 void recomp_os_strlen(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t start = (uint32_t)ctx->gpr[4], address = start;
@@ -852,6 +868,7 @@ void recomp_os_strlen(Runtime *rt, MipsContext *ctx) {
         address++;
     mips_set(ctx, 2, mips_s32(address - start));
 }
+
 void recomp_os_strchr(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t address = (uint32_t)ctx->gpr[4];

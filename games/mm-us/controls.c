@@ -36,6 +36,7 @@ static float read_float(Runtime *rt, uint32_t address) {
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static void write_float(Runtime *rt, uint32_t address, float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));

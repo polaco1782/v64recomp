@@ -122,8 +122,9 @@ RecompAudio *recomp_game_audio_create(Runtime *rt, const RecompAudioConfig *conf
 static void directory(const char *path) {
     recomp_game_require(recomp_create_directories(path), "cannot create game directory", 0);
 }
+
 int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     const char *texture_pack = NULL;
     bool texture_editor = false;
 #endif
@@ -138,7 +139,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
         if (!strcmp(arg, "--help")) {
             printf("usage: %s [--rom FILE] [--data DIR] [--save FILE] [--crash-dir DIR] [--frames N] [--mute] "
                    "\n"
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
                    "  --texture-pack ZIP     Load a Rice/GLideN64 PNG archive\n"
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
@@ -199,7 +200,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             continue;
         }
 #endif
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         if (!strcmp(arg, "--texture-editor")) {
             texture_editor = true;
             continue;
@@ -242,7 +243,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             o->capture_every = (uint32_t)n;
         }
 #endif
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         else if (!strcmp(arg, "--texture-pack")) {
 #ifdef _WIN32
             struct _stat64 source;
@@ -308,7 +309,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
         directory(parent);
     }
     crash_dir = o->crash_dir;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     recomp_renderer_enable_texture_editor(texture_editor || texture_pack != NULL);
     if (texture_pack)
         recomp_game_require(!setenv("RECOMP_TEXTURE_PACK", texture_pack, 1), "cannot select texture ZIP", 0);
@@ -331,24 +332,29 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #endif
     return 0;
 }
+
 void recomp_game_require(bool condition, const char *message, uint32_t address) {
     if (!condition)
         recomp_fail(message, address);
 }
+
 uint64_t recomp_game_monotonic(void) {
     return recomp_monotonic_ns() - recomp_renderer_paused_ns();
 }
+
 void recomp_game_sleep(uint64_t deadline) {
     deadline += recomp_renderer_paused_ns();
     struct timespec ts = {(time_t)(deadline / 1000000000), (long)(deadline % 1000000000)};
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR) {
     }
 }
+
 uint64_t recomp_game_next_deadline(uint64_t previous, uint64_t interval) {
     const uint64_t next = previous + interval;
     const uint64_t now = recomp_game_monotonic();
     return now >= next && now - next >= interval ? now : next;
 }
+
 void recomp_game_pace(Runtime *rt, uint64_t deadline) {
     while (recomp_game_monotonic() < deadline) {
         RecompRunResult run = recomp_scheduler_run_until(rt, 32, deadline, recomp_game_monotonic);
@@ -382,6 +388,7 @@ void recomp_game_pace(Runtime *rt, uint64_t deadline) {
         recomp_timing_end(rt, RECOMP_TIMING_SLEEP, timing);
     }
 }
+
 static void quoted(FILE *f, const char *s) {
     fputc('"', f);
     for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
@@ -394,6 +401,7 @@ static void quoted(FILE *f, const char *s) {
     }
     fputc('"', f);
 }
+
 static void failure(const RecompFailureInfo *info, void *opaque) {
     Runtime *rt = opaque;
     char path[4096], ram_path[4096], executable[4096];
@@ -477,10 +485,12 @@ static void failure(const RecompFailureInfo *info, void *opaque) {
         uintptr_t base = (uintptr_t)handle;
         if (handle)
             GetModuleFileNameA(handle, module, sizeof(module));
+
         union {
             SYMBOL_INFO info;
             char bytes[sizeof(SYMBOL_INFO) + MAX_SYM_NAME];
         } symbol = {0};
+
         symbol.info.SizeOfStruct = sizeof(SYMBOL_INFO);
         symbol.info.MaxNameLen = MAX_SYM_NAME;
         bool named = symbols && SymFromAddr(process, address, NULL, &symbol.info);
@@ -522,6 +532,7 @@ static void failure(const RecompFailureInfo *info, void *opaque) {
     okay = fclose(f) == 0 && okay;
     fprintf(stderr, "%s report %s: %s\n", info->warning ? "Warning" : "Crash", okay ? "written" : "incomplete", path);
 }
+
 uint8_t *recomp_game_rom(Runtime *rt, const RecompGameOptions *o, size_t bytes, const uint8_t sha1[20]) {
 #ifdef RECOMP_DEBUG
     recomp_debug_trace_calls = o->trace_calls;

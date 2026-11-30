@@ -13,6 +13,7 @@ void recomp_rsp_fault(RecompRspState *s, const char *message, uint32_t address, 
     }
     s->halted = true;
 }
+
 static bool ram_span(RecompRspState *s, uint32_t address, size_t bytes) {
     if (address > s->ram_size || bytes > s->ram_size - address) {
         recomp_rsp_fault(s, "RSP DMA outside RDRAM", address, (uint32_t)bytes);
@@ -20,6 +21,7 @@ static bool ram_span(RecompRspState *s, uint32_t address, size_t bytes) {
     }
     return true;
 }
+
 static uint8_t ram_byte(const RecompRspState *s, uint32_t address) {
 #if RECOMP_LITTLE_ENDIAN_HOST
     return s->ram[address ^ 3];
@@ -27,6 +29,7 @@ static uint8_t ram_byte(const RecompRspState *s, uint32_t address) {
     return s->ram[address];
 #endif
 }
+
 static void ram_store(RecompRspState *s, uint32_t address, uint8_t value) {
 #if RECOMP_LITTLE_ENDIAN_HOST
     s->ram[address ^ 3] = value;
@@ -34,22 +37,26 @@ static void ram_store(RecompRspState *s, uint32_t address, uint8_t value) {
     s->ram[address] = value;
 #endif
 }
+
 static uint32_t ram_word(const RecompRspState *s, uint32_t address) {
     uint32_t value = 0;
     for (unsigned i = 0; i < 4; i++)
         value = (value << 8) | ram_byte(s, address + i);
     return value;
 }
+
 uint32_t recomp_rsp_load(RecompRspState *s, uint32_t address, unsigned bytes) {
     uint32_t value = 0;
     for (unsigned i = 0; i < bytes; i++)
         value = (value << 8) | s->dmem[(address + i) & 4095];
     return value;
 }
+
 void recomp_rsp_store(RecompRspState *s, uint32_t address, uint32_t value, unsigned bytes) {
     for (unsigned i = 0; i < bytes; i++)
         s->dmem[(address + i) & 4095] = (uint8_t)(value >> ((bytes - 1 - i) * 8));
 }
+
 /* A partial/overlapping DMA can truncate an earlier block. Rebuild the small
  * IMEM map after binding so a compiled fall-through never crosses changed or
  * untranslated words. Blocks stop at the IMEM wrap boundary. */
@@ -69,6 +76,7 @@ static void bind_blocks(RecompRspState *s) {
         s->blocks[i] = (uint8_t)length;
     }
 }
+
 static bool bind_imem(RecompRspState *s, uint32_t dram, uint32_t target, unsigned bytes) {
     for (size_t image = 0; image < s->program->image_count; image++) {
         const RecompRspCode *code = &s->program->images[image];
@@ -97,6 +105,7 @@ static bool bind_imem(RecompRspState *s, uint32_t dram, uint32_t target, unsigne
     recomp_rsp_fault(s, "RSP IMEM DMA has no verified native translation", dram, bytes);
     return false;
 }
+
 /* SP_DRAM_ADDR is 24 bits. Missing RDRAM supplies zeroes on a read, including
  * transfers that straddle installed RAM or wrap from 0xffffff to address 0. */
 static bool dma_read_row(RecompRspState *s, uint32_t dram, uint32_t mem, unsigned bytes) {
@@ -127,6 +136,7 @@ static bool dma_read_row(RecompRspState *s, uint32_t dram, uint32_t mem, unsigne
     }
     return true;
 }
+
 static bool journal(RecompRspState *s, uint32_t address, unsigned bytes) {
     if (s->write_count) {
         RecompRspWrite *last = &s->writes[s->write_count - 1];
@@ -152,6 +162,7 @@ static bool journal(RecompRspState *s, uint32_t address, unsigned bytes) {
     s->writes[s->write_count++] = (RecompRspWrite){address, bytes};
     return true;
 }
+
 static void dma(RecompRspState *s, uint32_t value, bool write) {
     unsigned bytes = (value & 0xff8) + 8, rows = ((value >> 12) & 255) + 1, skip = (value >> 20) & 0xff8;
     uint32_t mem = s->cp0[0] & 0x1ff8, dram = s->cp0[1] & 0xfffff8;
@@ -174,6 +185,7 @@ static void dma(RecompRspState *s, uint32_t value, bool write) {
     s->cp0[1] = dram;
     s->cp0[write ? 3 : 2] = 0xff8;
 }
+
 static void rdp_append(RecompRspState *s, uint32_t end) {
     bool xbus = (s->cp0[11] & 1) != 0;
     uint32_t start = s->cp0[10], bytes;
@@ -208,6 +220,7 @@ static void rdp_append(RecompRspState *s, uint32_t end) {
             xbus ? recomp_rsp_load(s, start + (uint32_t)i * 4, 4) : ram_word(s, start + (uint32_t)i * 4);
     s->cp0[10] = end;
 }
+
 uint32_t recomp_rsp_cp0_read(RecompRspState *s, unsigned reg) {
     reg &= 15;
     if (reg == 5 || reg == 6 || reg >= 12)
@@ -219,6 +232,7 @@ uint32_t recomp_rsp_cp0_read(RecompRspState *s, unsigned reg) {
     }
     return s->cp0[reg];
 }
+
 void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
     switch (reg & 15) {
         case 0:
@@ -271,11 +285,13 @@ void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
             break; /* Read-only status/counters; writes have no task work. */
     }
 }
+
 void recomp_rsp_init(RecompRspState *s, uint8_t *ram, size_t ram_size, const RecompRspProgram *program) {
     *s = (RecompRspState){
         .ram = ram, .ram_size = ram_size, .program = program, .instruction_limit = UINT64_C(100000000)};
     recomp_rsp_vector_tables_init();
 }
+
 bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
     s->halted = false;
     s->error = NULL;
@@ -302,6 +318,7 @@ bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
     s->program->run(s);
     return !s->error && s->halted;
 }
+
 void recomp_rsp_destroy(RecompRspState *s) {
     free(s->writes);
     free(s->rdp);

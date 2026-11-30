@@ -23,6 +23,7 @@ static RecompMouseBuffer menu_mouse;
 static FILE *replay;
 static uint64_t next_move, previous_move, replay_updates;
 static RecompMouseFrame replay_frame;
+
 static void read_replay(void) {
     unsigned long long step;
     int x, y, active;
@@ -46,19 +47,23 @@ static void write_float(Runtime *rt, uint32_t address, float value) {
     memcpy(&bits, &value, sizeof(bits));
     recomp_store32(rt, address, bits);
 }
+
 static float read_float(Runtime *rt, uint32_t address) {
     uint32_t bits = recomp_load32(rt, address);
     float value;
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static uint32_t player(Runtime *rt) {
     uint32_t p = recomp_load32(rt, GE_INPUT_CURRENT_PLAYER);
     return p >= 0x80000000 && p < 0x80400000 && (p & 3) == 0 && (p & 0x1fffffff) + 0x2a5c <= rt->rdram_size ? p : 0;
 }
+
 bool goldeneye_input_enabled(void) {
     return enabled;
 }
+
 bool goldeneye_input_playable(Runtime *rt) {
     uint32_t p = player(rt);
     if (!p || recomp_load32(rt, GE_INPUT_STAGE_ADDRESS) == GE_INPUT_TITLE_STAGE ||
@@ -70,12 +75,15 @@ bool goldeneye_input_playable(Runtime *rt) {
     uint32_t camera = recomp_load32(rt, GE_INPUT_CAMERA);
     return camera == 0 || (camera == 4 && recomp_load32(rt, GE_INPUT_TIMER_ACTIVE));
 }
+
 bool goldeneye_input_menu(Runtime *rt) {
     return enabled && recomp_load32(rt, GE_INPUT_STAGE_ADDRESS) == GE_INPUT_TITLE_STAGE;
 }
+
 bool goldeneye_input_gamepad_mode(Runtime *rt) {
     return gamepad_enabled && goldeneye_input_playable(rt);
 }
+
 void goldeneye_input_submit(Runtime *rt, RecompMouseFrame frame, RecompCameraStick aim, RecompPad *pad) {
     aim_stick = goldeneye_input_gamepad_mode(rt) ? aim : (RecompCameraStick){0};
 #ifdef RECOMP_DEBUG
@@ -96,6 +104,7 @@ void goldeneye_input_submit(Runtime *rt, RecompMouseFrame frame, RecompCameraSti
     recomp_mouse_clear(&menu_mouse);
     recomp_mouse_submit(&mouse, frame);
 }
+
 void goldeneye_input_menu_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     RecompMouseFrame frame = recomp_mouse_consume(&menu_mouse);
     if (goldeneye_input_menu(rt) && frame.active && isfinite(frame.dx) && isfinite(frame.dy)) {
@@ -110,6 +119,7 @@ void goldeneye_input_menu_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
     }
     original(rt, ctx);
 }
+
 static void observe(Runtime *rt, MipsContext *ctx, const char *event) {
     if (!trace || rows++ >= 30000)
         return;
@@ -126,6 +136,7 @@ static void observe(Runtime *rt, MipsContext *ctx, const char *event) {
             p ? read_float(rt, p + GE_INPUT_SIDE_SPEED) : 0, p ? read_float(rt, p + GE_INPUT_FORWARD_SPEED) : 0,
             p ? recomp_load32(rt, p + GE_INPUT_CONTROL_STYLE) : 0);
 }
+
 void goldeneye_input_init(Runtime *rt) {
     (void)rt;
     moves = polls = samples = rows = 0;
@@ -168,6 +179,7 @@ void goldeneye_input_init(Runtime *rt) {
     }
 #endif
 }
+
 void goldeneye_input_destroy(void) {
     if (trace)
         fclose(trace);
@@ -178,14 +190,17 @@ void goldeneye_input_destroy(void) {
     replay = NULL;
 #endif
 }
+
 void goldeneye_input_poll_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     polls++;
     original(rt, ctx);
 }
+
 void goldeneye_input_samples_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     samples++;
     original(rt, ctx);
 }
+
 void goldeneye_input_move_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     moves++;
     observe(rt, ctx, "move");
@@ -194,6 +209,7 @@ void goldeneye_input_move_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
     original(rt, ctx);
     in_move = previous;
 }
+
 void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     observe(rt, ctx, "input");
     bool active = in_move && (uint32_t)ctx->gpr[31] == GE_INPUT_PROCESS_RETURN && goldeneye_input_playable(rt);
@@ -290,18 +306,21 @@ void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
         recomp_mouse_clear(&mouse);
     observe(rt, ctx, "mouse");
 }
+
 void goldeneye_input_stick_x_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool supply = in_dual_input && (uint32_t)ctx->gpr[31] == GE_INPUT_SECONDARY_X_RETURN;
     original(rt, ctx);
     if (supply)
         mips_set(ctx, 2, mips_s32((uint32_t)(int32_t)move_x));
 }
+
 void goldeneye_input_stick_y_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool supply = in_dual_input && (uint32_t)ctx->gpr[31] == GE_INPUT_SECONDARY_Y_RETURN;
     original(rt, ctx);
     if (supply)
         mips_set(ctx, 2, mips_s32((uint32_t)(int32_t)move_y));
 }
+
 void goldeneye_input_buttons_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool supply = in_dual_input && (uint32_t)ctx->gpr[31] == GE_INPUT_SECONDARY_BUTTONS_RETURN;
     uint16_t mask = (uint16_t)ctx->gpr[5];
@@ -309,6 +328,7 @@ void goldeneye_input_buttons_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
     if (supply)
         mips_set(ctx, 2, aim_buttons & mask);
 }
+
 void goldeneye_input_angles_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     observe(rt, ctx, "angles");
     original(rt, ctx);

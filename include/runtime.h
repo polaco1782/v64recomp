@@ -28,12 +28,14 @@ typedef enum RecompThreadState {
     RECOMP_WAIT_RECV,
     RECOMP_DEAD
 } RecompThreadState;
+
 typedef enum RecompRunResult {
     RECOMP_RUN_COMPLETE,
     RECOMP_RUN_WAITING,
     RECOMP_RUN_STOPPED,
     RECOMP_RUN_BUDGET
 } RecompRunResult;
+
 typedef struct RecompThreadSnapshot {
     uint32_t object;
     int32_t id, priority;
@@ -41,6 +43,7 @@ typedef struct RecompThreadSnapshot {
     bool current;
     MipsContext context;
 } RecompThreadSnapshot;
+
 /* Read-only diagnostic snapshot; also safe before scheduler initialization. */
 size_t recomp_thread_snapshots(Runtime *, RecompThreadSnapshot *, size_t capacity);
 /* Optional native stack boundary for diagnostic unwinding. */
@@ -104,12 +107,14 @@ void recomp_event_bind(Runtime *, uint32_t event, uint32_t queue, uint32_t messa
 bool recomp_event_post(Runtime *, uint32_t event);
 
 typedef uint64_t (*RecompNowNs)(void *);
+
 typedef struct RecompClockConfig {
     uint64_t ticks_per_second;
     RecompNowNs now_ns; /* NULL uses CLOCK_MONOTONIC. */
     void *userdata;
     uint32_t timer_sentinel; /* Optional guest __osBaseTimer, 32 bytes. */
 } RecompClockConfig;
+
 bool recomp_clock_init(Runtime *, const RecompClockConfig *);
 void recomp_clock_destroy(Runtime *);
 uint64_t recomp_count64(Runtime *);
@@ -128,6 +133,7 @@ void recomp_clock_resume(Runtime *);
 typedef struct RecompBootLoad {
     uint32_t section, vram, rom_offset, size;
 } RecompBootLoad;
+
 /* SHA-1 binds the canonical ROM. The caller retains immutable bytes until destroy. */
 bool recomp_rom_attach(Runtime *, const uint8_t *, size_t, const uint8_t sha1[20]);
 /* Validate the complete load plan before writing RAM or activating sections. */
@@ -145,6 +151,7 @@ typedef struct RecompPlatformConfig {
     const RecompBootLoad *code_loads;
     size_t code_load_count;
 } RecompPlatformConfig;
+
 typedef struct RecompViState {
     bool manager_created, black;
     uint32_t mode, special_features, framebuffer, retrace_count;
@@ -152,25 +159,31 @@ typedef struct RecompViState {
     uint32_t current_framebuffer; /* Pending swaps become current at a VI retrace. */
     float x_factor, y_factor;
 } RecompViState;
+
 bool recomp_platform_init(Runtime *, const RecompPlatformConfig *);
 void recomp_platform_destroy(Runtime *);
 RecompViState recomp_vi_state(Runtime *);
+
 typedef struct RecompViRegisters {
     uint32_t status, origin, width, intr, current_line, burst, v_sync, h_sync, leap, h_start, v_start, v_burst, x_scale,
         y_scale;
 } RecompViRegisters;
+
 /* Snapshot field-zero VI registers from the guest OSViMode. False before a mode is set. */
 bool recomp_vi_registers(Runtime *, RecompViRegisters *);
+
 typedef struct RecompAiState {
     uint32_t clock, frequency, dac_rate, bit_rate;
     bool enabled;
     uint32_t queued, address, length;
     uint64_t submissions, completed, rejected, events;
 } RecompAiState;
+
 RecompAiState recomp_ai_state(Runtime *);
 /* Next VI or AI completion in counter ticks, or UINT64_MAX when inactive.
  * Query after running the scheduler; this does not itself deliver events. */
 uint64_t recomp_platform_next_deadline(Runtime *);
+
 typedef struct RecompAiOutput {
     /* Owner thread, once when each accepted DMA becomes the FIFO head.
      * Copy PCM before returning; this callback must not yield guest threads. */
@@ -178,6 +191,7 @@ typedef struct RecompAiOutput {
     void *opaque;
     void (*pause)(void *, bool paused);
 } RecompAiOutput;
+
 bool recomp_ai_set_output(Runtime *, const RecompAiOutput *);
 void recomp_ai_pause_output(Runtime *, bool paused);
 void recomp_os_ai_set_frequency(Runtime *, MipsContext *);
@@ -194,6 +208,7 @@ typedef struct RecompPad {
     uint16_t buttons;
     int8_t stick_x, stick_y;
 } RecompPad;
+
 typedef struct RecompIOConfig {
     uint8_t connected_mask;
     uint32_t eeprom_size;    /* 0, 512 or 2048 bytes. */
@@ -206,6 +221,7 @@ typedef struct RecompIOConfig {
     uint8_t pak_mask;         /* One 32 KiB Controller Pak per selected port. */
     const char *pak_paths[4]; /* NULL keeps that Pak in memory. Copied at init. */
 } RecompIOConfig;
+
 typedef struct RecompIOStats {
     uint64_t reads_started, reads_completed, si_events;
     uint64_t queries_started, queries_completed;
@@ -214,6 +230,7 @@ typedef struct RecompIOStats {
     bool read_pending;
     bool query_pending;
 } RecompIOStats;
+
 /* Owner-thread input snapshots; adapters submit N64 button masks and stick values. */
 /* Atomically replace the complete on-disk image after a guest save operation. */
 bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size);
@@ -282,17 +299,20 @@ void recomp_os_strlen(Runtime *, MipsContext *);
 void recomp_os_strchr(Runtime *, MipsContext *);
 
 typedef enum RecompTaskCompletion { RECOMP_SP_DONE, RECOMP_SP_YIELDED, RECOMP_DP_DONE } RecompTaskCompletion;
+
 enum {
     RECOMP_TASK_YIELDED = 1,
     RECOMP_TASK_DP_WAIT = 2,
     RECOMP_TASK_LOADABLE = 4,
     RECOMP_TASK_USER_FLAGS = 0xf0
 }; /* SDK OS_TASK_USR0..USR3: application metadata. */
+
 typedef struct RecompTask {
     uint64_t token;
     uint32_t guest_address, words[16]; /* OSTask snapshot, guest pointers retained. */
     bool resumed;
 } RecompTask;
+
 typedef struct RecompTaskBackend {
     void *userdata;
     bool (*submit)(Runtime *, void *, const RecompTask *);
@@ -303,10 +323,12 @@ typedef struct RecompTaskBackend {
      * False retains the ordinary mandatory command-list validation. */
     bool (*validate_custom_data)(Runtime *, void *, const RecompTask *);
 } RecompTaskBackend;
+
 typedef struct RecompTaskStats {
     uint64_t submissions, sp_events, dp_events, yielded, rejected_completions;
     size_t pending_records;
 } RecompTaskStats;
+
 bool recomp_tasks_init(Runtime *, const RecompTaskBackend *);
 void recomp_tasks_destroy(Runtime *);
 /* Optional owner services finish deferred backend work before events are emitted.

@@ -10,6 +10,7 @@ static unsigned byte(RecompRDPGles2 *s, unsigned offset) {
         recomp_fail("GLES2 drawing consumes an invalid texture DMA", offset & 4095);
     return s->tmem[offset & 4095];
 }
+
 static unsigned tile_extent(const RecompRDPGles2 *s, unsigned axis, unsigned low, unsigned high, unsigned mask,
                             unsigned mode, unsigned shift) {
     unsigned extent = high >= low ? (high - low) / 4 + 1 : 1;
@@ -39,7 +40,7 @@ static unsigned tile_extent(const RecompRDPGles2 *s, unsigned axis, unsigned low
 static void discard_texture(RecompRDPGles2 *s, TextureCache *cache, Texture *entry) {
     if (entry->id)
         s->gl.DeleteTextures(1, &entry->id);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     free(entry->preview);
 #endif
     cache->bytes -= entry->bytes;
@@ -49,7 +50,7 @@ static void discard_texture(RecompRDPGles2 *s, TextureCache *cache, Texture *ent
 void recomp_gles2_clear_texture_caches(RecompRDPGles2 *s) {
     for (unsigned i = 0; i < GLES2_TEXTURE_SLOTS; i++) {
         discard_texture(s, &s->textures, &s->textures.slots[i]);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         discard_texture(s, &s->replacements, &s->replacements.slots[i]);
 #endif
     }
@@ -64,6 +65,7 @@ static size_t texture_size(unsigned width, unsigned height, bool mipmaps) {
     }
     return bytes;
 }
+
 /* Keep small, frequently reused tiles resident without allowing large repeated
  * tiles or their mip chains to grow the native cache without bound. */
 static void reserve_texture(RecompRDPGles2 *s, TextureCache *cache, Texture *slot, size_t bytes, size_t budget) {
@@ -106,6 +108,7 @@ static unsigned indexed_texel(RecompRDPGles2 *s, const Tile *t, unsigned sample_
         recomp_fail("GLES2 drawing consumes an invalid texture DMA", offset);
     return (s->tmem[offset] >> shift) & 15;
 }
+
 static unsigned palette_color(RecompRDPGles2 *s, const Tile *t, unsigned index) {
     unsigned k = 2048 + (index + (t->siz == 0 ? t->palette * 16 : 0)) * 8;
     return byte(s, k) * 256 + byte(s, k + 1);
@@ -152,7 +155,7 @@ static void decode_tile(RecompRDPGles2 *s, const Tile *t, unsigned width, unsign
         }
 }
 
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 static GLuint replacement_texture(RecompRDPGles2 *s, Gles2PackTile key, size_t source, bool known, uint8_t **original) {
     Texture *entry = texture_slot(&s->replacements, GLES2_REPLACEMENT_WAYS, source, 0);
     bool resident = entry->id && entry->hash == source;
@@ -212,6 +215,7 @@ static GLuint find_replacement(RecompRDPGles2 *s, Gles2PackTile key, const Tile 
 static uint64_t hash_value(uint64_t hash, unsigned value) {
     return (hash ^ value) * UINT64_C(1099511628211);
 }
+
 static uint64_t finish_tile_hash(uint64_t hash, unsigned width, unsigned height, const Tile *tile, unsigned palette,
                                  unsigned tlut) {
     unsigned fields[] = {width, height, tile->fmt, tile->siz, palette, tlut};
@@ -260,6 +264,8 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     unsigned sample_size = t->siz == 3 ? 2 : t->siz;
     if (indexed && t->fmt == 1)
         sample_size = 1; /* YUV addresses index bytes, including 4-bit indices in the high nibble. */
+    bool opaque = tlut == 2;
+    s->active_texture_opaque[unit] = false;
     uint64_t hash;
     if (indexed) {
         /* Include the index pattern and exactly the palette words it samples. CI4 padding,
@@ -273,12 +279,15 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
                 hash = hash_value(hash, index);
             }
         for (unsigned i = 0; i < (t->siz ? 256u : 16u); ++i)
-            if (used[i])
-                hash = hash_value(hash, palette_color(s, t, i));
+            if (used[i]) {
+                unsigned color = palette_color(s, t, i);
+                opaque &= (color & 1) != 0;
+                hash = hash_value(hash, color);
+            }
     } else
         hash = raw_tile_hash(s, t, *width, *height, false, split_banks, mask, sample_size);
     hash = finish_tile_hash(hash, *width, *height, t, indexed ? 0 : t->palette, tlut);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     s->active_tile_key[unit] = hash;
     bool replace = !s->original_textures && gles2_texture_pack_enabled(s->texture_pack);
     size_t unidentified = replace ? gles2_texture_pack_unidentified(s->texture_pack) : 0;
@@ -298,7 +307,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     // 4 KiB of TMEM holds at most 8192 distinct 4-bit texels. Some rectangles
     // span a much larger repeated address range. Bound enhancement cost there.
     bool enhance = s->hq2x && *width * *height <= 8192;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     enhance = enhance && !s->original_textures;
 #endif
     bool wrap_x = enhance && !t->cs && t->ms && (1u << t->ms) == *width;
@@ -306,7 +315,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     unsigned hq2x_wrap = (unsigned)wrap_x | ((unsigned)wrap_y << 1);
     Texture *entry = texture_slot(&s->textures, GLES2_NATIVE_WAYS, hash, hq2x_wrap);
     bool cached = entry->id && entry->hash == hash && entry->hq2x_wrap == hq2x_wrap;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     /* An incomplete Rice lookup can become a match after a fresh TMEM load. */
     bool retry = cached && entry->retry_rice && rice_texels && (rice_texels & 511) == t->tmem &&
                  (entry->rice_texels != rice_texels || entry->rice_palette != rice_palette);
@@ -330,7 +339,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
         size_t bytes = texture_size(*width * scale, *height * scale, s->mipmaps);
         reserve_texture(s, &s->textures, entry, bytes, 64u * 1024 * 1024);
     }
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (!cached || retry) {
         entry->unidentified = unidentified;
         entry->retry_rice = incomplete;
@@ -338,9 +347,10 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
         entry->rice_palette = rice_palette;
     }
 #endif
+    s->active_texture_opaque[unit] = opaque;
     if (cached) {
         entry->used = ++s->texture_clock;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
         if (!s->editor || gles2_editor_touch(s->editor, hash, false))
 #endif
             return entry->id;
@@ -350,7 +360,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     if (!pixels)
         recomp_fail("GLES2 texture allocation failed", 0);
     decode_tile(s, t, *width, *height, indexed, mask, sample_size, tlut, pixels);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->editor)
         gles2_editor_observe(s->editor, hash, *width, *height, pixels);
     if (cached) {
@@ -396,9 +406,10 @@ static bool texture_source(RecompRDPGles2 *s, uint64_t offset, size_t bytes, uin
     *physical = (uint32_t)source;
     return true;
 }
+
 static void mark_source(RecompRDPGles2 *s, unsigned offset, bool valid, unsigned nibbles) {
     s->tmem_source[offset >> 3] = valid ? (s->image_address & 0x03ffffff) + 1 : 0;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->rice_active) {
         Gles2RiceWord *word = &s->rice_words[offset >> 3];
         if (word->load != s->rice_load) {
@@ -412,12 +423,14 @@ static void mark_source(RecompRDPGles2 *s, unsigned offset, bool valid, unsigned
     (void)nibbles;
 #endif
 }
+
 static void tmem_store(RecompRDPGles2 *s, unsigned offset, bool valid, unsigned value) {
     offset &= 4095;
     s->tmem[offset] = (uint8_t)value;
     s->tmem_invalid[offset] = valid ? 0 : 255;
     mark_source(s, offset, valid, 3);
 }
+
 TextureTransfer recomp_gles2_texture_transfer(unsigned image_width, unsigned image_siz, unsigned tile_siz, uint32_t w0,
                                               uint32_t w1) {
     unsigned sl = (w0 >> 12) & 4095, tl = w0 & 4095, sh = (w1 >> 12) & 4095, th = w1 & 4095;
@@ -438,11 +451,12 @@ TextureTransfer recomp_gles2_texture_transfer(unsigned image_width, unsigned ima
     return (TextureTransfer){((uint64_t)(tl >> 2) * image_width + (sl >> 2)) * bits, image_width * bits, width * bits,
                              height, width};
 }
+
 void recomp_gles2_load_tile(RecompRDPGles2 *s, Tile *t, uint32_t w0, uint32_t w1, bool block, bool palette) {
     unsigned sl = (w0 >> 12) & 4095, tl = w0 & 4095, sh = (w1 >> 12) & 4095, th = w1 & 4095;
     unsigned bits = 4u << s->image_siz;
     TextureTransfer dma = recomp_gles2_texture_transfer(s->image_width, s->image_siz, t->siz, w0, w1);
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
     if (s->rice_active) {
         s->rice_load = ((s->rice_load & ~UINT64_C(511)) + 512) | t->tmem;
         gles2_texture_pack_record_load(s->texture_pack, s->rice_load, t, w0, w1, s->image_width, s->image_siz, &dma,
@@ -486,7 +500,7 @@ void recomp_gles2_load_tile(RecompRDPGles2 *s, Tile *t, uint32_t w0, uint32_t w1
                     s->tmem[word * 8 + (b ^ swap)] = valid ? load(s, src + i + b, 1) : 0;
                 memset(s->tmem_invalid + word * 8, valid ? 0 : 255, 8);
                 s->tmem_source[word] = valid ? (s->image_address & 0x03ffffff) + 1 : 0;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
                 if (s->rice_active)
                     s->rice_words[word] = (Gles2RiceWord){.load = s->rice_load, .nibbles = valid ? UINT16_MAX : 0};
 #endif
@@ -529,7 +543,7 @@ void recomp_gles2_load_tile(RecompRDPGles2 *s, Tile *t, uint32_t w0, uint32_t w1
     s->textures_dirty = true;
 }
 
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 void recomp_gles2_reload_textures(RecompRDPGles2 *s) {
     recomp_gles2_require_owner(s);
     recomp_gles2_flush(s);

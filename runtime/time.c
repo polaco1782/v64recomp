@@ -66,6 +66,7 @@ uint64_t recomp_count64(Runtime *rt) {
 uint64_t recomp_get_time(Runtime *rt) {
     return recomp_count64(rt) + clock_state(rt)->offset;
 }
+
 void recomp_set_time(Runtime *rt, uint64_t time) {
     clock_state(rt)->offset = time - recomp_count64(rt);
 }
@@ -226,9 +227,11 @@ uint64_t recomp_clock_next_deadline(Runtime *rt) {
     NativeTimer *next = next_timer(clock_state(rt), NULL);
     return next ? next->deadline : UINT64_MAX;
 }
+
 uint32_t recomp_clock_timer_sentinel(Runtime *rt) {
     return clock_state(rt)->config.timer_sentinel;
 }
+
 uint64_t recomp_clock_frequency(Runtime *rt) {
     return clock_state(rt)->config.ticks_per_second;
 }
@@ -237,6 +240,7 @@ void recomp_os_get_count(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     mips_set(ctx, 2, mips_s32((uint32_t)recomp_count64(rt)));
 }
+
 void recomp_os_get_time(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint64_t value = recomp_get_time(rt);
@@ -244,10 +248,12 @@ void recomp_os_get_time(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 2, mips_s32((uint32_t)(value >> 32)));
     mips_set(ctx, 3, mips_s32((uint32_t)value));
 }
+
 void recomp_os_set_time(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_set_time(rt, ((uint64_t)(uint32_t)ctx->gpr[4] << 32) | (uint32_t)ctx->gpr[5]);
 }
+
 void recomp_os_set_timer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* A0 timer, A1 padding, A2/A3 countdown, stack+16 interval,
@@ -258,6 +264,7 @@ void recomp_os_set_timer(Runtime *rt, MipsContext *ctx) {
                      (uint32_t)recomp_load(rt, sp + 24, 4), (uint32_t)recomp_load(rt, sp + 28, 4));
     mips_set(ctx, 2, 0);
 }
+
 void recomp_os_stop_timer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     bool stopped = recomp_timer_stop(rt, (uint32_t)ctx->gpr[4]);

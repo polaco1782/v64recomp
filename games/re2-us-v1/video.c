@@ -24,6 +24,7 @@ static bool hash_matches(Runtime *rt, uint32_t address, size_t size, const char 
             return false;
     return true;
 }
+
 static struct re2_rsp_resize resize_plan(Runtime *rt, const RecompTask *task) {
     uint8_t data[128];
     for (unsigned i = 0; i < sizeof(data); i++)
@@ -44,6 +45,7 @@ static struct re2_rsp_resize resize_plan(Runtime *rt, const RecompTask *task) {
                         "RE2 resize buffers overlap or exceed RAM", r.dst);
     return r;
 }
+
 static struct re2_rsp_decode decode_plan(Runtime *rt, const RecompTask *task) {
     uint8_t data[128];
     for (unsigned i = 0; i < sizeof(data); i++)
@@ -68,6 +70,7 @@ static struct re2_rsp_decode decode_plan(Runtime *rt, const RecompTask *task) {
                             "RE2 movie conversion buffers overlap", d.dst);
     return d;
 }
+
 static struct re2_rsp_fill fill_plan(Runtime *rt, const RecompTask *task) {
     uint8_t data[128];
     for (unsigned i = 0; i < sizeof(data); i++)
@@ -83,6 +86,7 @@ static struct re2_rsp_fill fill_plan(Runtime *rt, const RecompTask *task) {
                         "RE2 blend spans exceed RAM or partially overlap", f.dst);
     return f;
 }
+
 bool re2_video_validate(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)opaque;
     bool resize = task->words[4] == 0x80031460;
@@ -131,6 +135,7 @@ bool re2_video_validate(Runtime *rt, void *opaque, const RecompTask *task) {
         (void)fill_plan(rt, task);
     return true;
 }
+
 bool re2_video_submit(Runtime *rt, const RecompTask *task) {
     if (!re2_video_validate(rt, NULL, task))
         return false;

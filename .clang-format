@@ -12,6 +12,7 @@ AllowShortBlocksOnASingleLine: Never
 AllowShortFunctionsOnASingleLine: Empty
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
+SeparateDefinitionBlocks: Always
 
 AccessModifierOffset: -4
 NamespaceIndentation: None

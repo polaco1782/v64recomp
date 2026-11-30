@@ -18,15 +18,18 @@ static float from_bits(uint32_t bits) {
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static void store_float(Runtime *rt, uint32_t address, float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     recomp_store32(rt, address, bits);
 }
+
 static bool valid(Runtime *rt, uint32_t address, uint32_t size) {
     return address >= 0x80000000 && !(address & 3) && size <= rt->rdram_size &&
            (uint64_t)address + size <= UINT64_C(0x80000000) + rt->rdram_size;
 }
+
 static uint32_t world_camera(Runtime *rt) {
     if (!rt->section_loaded[1])
         return 0;
@@ -37,13 +40,16 @@ static uint32_t world_camera(Runtime *rt) {
     return valid(rt, camera, 0xdc) && recomp_load32(rt, camera + R2_CTL_CAMERA_TYPE) == R2_CTL_PERSPECTIVE_TYPE ? camera
                                                                                                                 : 0;
 }
+
 static bool live_input(Runtime *rt) {
     return world_camera(rt) && recomp_load32(rt, R2_CTL_SCENE_PHASE) == R2_CTL_PLAY_PHASE &&
            !recomp_load32(rt, R2_CTL_INPUT_MODE);
 }
+
 static void clear(void) {
     recomp_mouse_clear(&mouse);
 }
+
 void rayman2_controls_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     clear();
@@ -70,9 +76,11 @@ void rayman2_controls_init(void (*poll)(Runtime *, void *)) {
     double aspect = 1.0 / from_bits(R2_CTL_NATIVE_RATIO_BITS);
     recomp_fov_init(&fov, 2 * atan(tan(horizontal / 2) / aspect) / radians, aspect);
 }
+
 void rayman2_fov_adjust(int steps) {
     recomp_fov_adjust(&fov, steps);
 }
+
 bool rayman2_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     recomp_renderer_keyboard_c_buttons(renderer, enabled);
     recomp_renderer_mouse_mode(renderer, enabled, enabled && live_input(rt));
@@ -107,6 +115,7 @@ bool rayman2_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad
     }
     return true;
 }
+
 void rayman2_pad_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool port_zero = (int16_t)ctx->gpr[4] == 0;
     if (enabled && port_zero && poll_live_input)
@@ -145,6 +154,7 @@ void rayman2_pad_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
         recomp_store16(rt, pad, buttons);
     }
 }
+
 void rayman2_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t camera = (uint32_t)ctx->gpr[6];
     if (!recomp_fov_enabled(&fov) || !camera || camera != world_camera(rt)) {

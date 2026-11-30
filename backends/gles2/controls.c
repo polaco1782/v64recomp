@@ -1,8 +1,13 @@
 #include "internal.h"
 #include <stdio.h>
 
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
 static uint64_t texture_editor_paused_ns;
+
+static void apply_texture_edit(RecompRDPGles2 *s) {
+    s->original_textures = false;
+    recomp_gles2_reload_textures(s);
+}
 
 uint64_t recomp_rdp_gles2_editor_paused_ns(void) {
     return texture_editor_paused_ns;
@@ -34,10 +39,8 @@ static bool run_texture_editor(RecompRDPGles2 *s) {
     Gles2EditorResult result = gles2_editor_run(s);
     if (SDL_GL_GetCurrentContext() != s->context && SDL_GL_MakeCurrent(s->window, s->context) != 0)
         recomp_fail("cannot restore GLES2 context after texture editor", 0);
-    if (result & GLES2_EDITOR_CHANGED) {
-        s->original_textures = false;
-        recomp_gles2_reload_textures(s);
-    }
+    if (result & GLES2_EDITOR_CHANGED)
+        apply_texture_edit(s);
     if (!(result & GLES2_EDITOR_OPEN_FAILED))
         texture_editor_paused_ns += recomp_monotonic_ns() - start;
     recomp_ai_pause_output(s->rt, false);
@@ -47,6 +50,10 @@ static bool run_texture_editor(RecompRDPGles2 *s) {
 
 bool recomp_rdp_gles2_poll(RecompRDPGles2 *s) {
     recomp_gles2_require_owner(s);
+#ifndef __EMSCRIPTEN__
+    if (gles2_editor_poll_ai(s->editor))
+        apply_texture_edit(s);
+#endif
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT)
@@ -80,7 +87,7 @@ bool recomp_rdp_gles2_poll(RecompRDPGles2 *s) {
             return false;
         if (!event.key.repeat) {
             if (key == SDL_SCANCODE_F8 && event.key.windowID == SDL_GetWindowID(s->window)) {
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
                 if (s->editor) {
                     if (!run_texture_editor(s))
                         return false;
@@ -119,7 +126,7 @@ bool recomp_rdp_gles2_poll(RecompRDPGles2 *s) {
             }
             if (key == SDL_SCANCODE_F4)
                 s->mouse_released = false;
-#ifdef RECOMP_GLES2_TEXTURE_PACKS
+#ifndef __EMSCRIPTEN__
             if (key == SDL_SCANCODE_F5) {
                 s->original_textures = !s->original_textures;
                 recomp_gles2_reload_textures(s);
@@ -149,6 +156,7 @@ bool recomp_rdp_gles2_poll(RecompRDPGles2 *s) {
     }
     return true;
 }
+
 bool recomp_rdp_gles2_input(RecompRDPGles2 *s, RecompPad *pad) {
     recomp_gles2_require_owner(s);
     s->mouse_frame = (RecompMouseFrame){0};
@@ -263,6 +271,7 @@ bool recomp_rdp_gles2_input(RecompRDPGles2 *s, RecompPad *pad) {
         recomp_input_poll(s->input, pad, s->input_config.gamepad_camera ? &s->camera_stick : NULL);
         return true;
     }
+
     const struct {
         SDL_Scancode key;
         uint16_t button;
@@ -271,6 +280,7 @@ bool recomp_rdp_gles2_input(RecompRDPGles2 *s, RecompPad *pad) {
                {SDL_SCANCODE_V, 0x10},   {SDL_SCANCODE_I, 8},           {SDL_SCANCODE_K, 4},
                {SDL_SCANCODE_J, 2},      {SDL_SCANCODE_L, 1},           {SDL_SCANCODE_T, 0x800},
                {SDL_SCANCODE_G, 0x400},  {SDL_SCANCODE_F, 0x200},       {SDL_SCANCODE_H, 0x100}};
+
     if (s->input_config.separate_mouse_actions) {
         if (key[SDL_SCANCODE_TAB])
             pad->buttons |= 0x1000;
@@ -292,6 +302,7 @@ bool recomp_rdp_gles2_input(RecompRDPGles2 *s, RecompPad *pad) {
     recomp_input_poll(s->input, pad, s->input_config.gamepad_camera ? &s->camera_stick : NULL);
     return true;
 }
+
 void recomp_rdp_gles2_set_input_config(RecompRDPGles2 *s, const RecompGles2InputConfig *config) {
     recomp_gles2_require_owner(s);
     // A held menu selection must not become a new press when the next screen
@@ -300,6 +311,7 @@ void recomp_rdp_gles2_set_input_config(RecompRDPGles2 *s, const RecompGles2Input
         s->menu_confirm_blocked = s->menu_confirm_down;
     s->input_config = *config;
 }
+
 RecompMouseFrame recomp_rdp_gles2_mouse_frame(RecompRDPGles2 *s) {
     recomp_gles2_require_owner(s);
     RecompMouseFrame result = s->mouse_frame;
@@ -307,6 +319,7 @@ RecompMouseFrame recomp_rdp_gles2_mouse_frame(RecompRDPGles2 *s) {
     s->mouse_frame.wheel = 0;
     return result;
 }
+
 RecompCameraStick recomp_rdp_gles2_camera_stick(RecompRDPGles2 *s) {
     recomp_gles2_require_owner(s);
     return s->camera_stick;

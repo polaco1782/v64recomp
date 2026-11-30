@@ -16,21 +16,25 @@ static RecompMouseBuffer mouse;
 static RecompCameraStick camera_stick;
 static uint64_t camera_time;
 static void (*poll_live_input)(Runtime *, void *);
+
 static float load_float(Runtime *rt, uint32_t address) {
     uint32_t bits = recomp_load32(rt, address);
     float value;
     memcpy(&value, &bits, sizeof(value));
     return value;
 }
+
 static void store_float(Runtime *rt, uint32_t address, float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
     recomp_store32(rt, address, bits);
 }
+
 static bool valid(Runtime *rt, uint32_t address, uint32_t size) {
     return address >= 0x80000000 && address < 0x80800000 && !(address & 3) && size <= rt->rdram_size &&
            (address & 0x1fffffff) <= rt->rdram_size - size;
 }
+
 static void clear(void) {
     recomp_mouse_clear(&mouse);
     camera_stick = (RecompCameraStick){0};
@@ -38,6 +42,7 @@ static void clear(void) {
     orbit_active = false;
     orbit_camera = 0;
 }
+
 static bool live_play(Runtime *rt) {
     return valid(rt, play, OOT_CTL_TRANSITION + 1) &&
            recomp_load32(rt, play + OOT_CTL_MAIN_FIELD) == OOT_CTL_PLAY_MAIN &&
@@ -46,6 +51,7 @@ static bool live_play(Runtime *rt) {
            !recomp_load16(rt, play + OOT_CTL_GAME_OVER) && !recomp_load8(rt, play + OOT_CTL_MESSAGE) &&
            !recomp_load8(rt, play + OOT_CTL_CUTSCENE) && !recomp_load8(rt, play + OOT_CTL_TRANSITION);
 }
+
 static uint32_t main_camera(Runtime *rt) {
     if (!live_play(rt) || recomp_load16(rt, play + OOT_CTL_ACTIVE_CAMERA))
         return 0;
@@ -55,15 +61,18 @@ static uint32_t main_camera(Runtime *rt) {
                ? camera
                : 0;
 }
+
 static bool oot_controls_playable(Runtime *rt) {
     return (mouse_enabled || gamepad_camera_enabled) && main_camera(rt);
 }
+
 static bool normal_setting(Runtime *rt, uint32_t camera) {
     if (!camera)
         return false;
     unsigned setting = recomp_load16(rt, camera + OOT_CTL_SETTING);
     return setting < sizeof(oot_normal_settings) && oot_normal_settings[setting];
 }
+
 bool oot_update_aspect(void *opaque, float aspect) {
     Runtime *rt = opaque;
     wide_aspect_bits = 0;
@@ -72,6 +81,7 @@ bool oot_update_aspect(void *opaque, float aspect) {
     memcpy(&wide_aspect_bits, &aspect, sizeof(aspect));
     return true;
 }
+
 void oot_world_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // a1 points to the view's perspective normalizer; a3 holds the viewport aspect.
     if (wide_aspect_bits && (uint32_t)ctx->gpr[31] == OOT_CTL_PERSPECTIVE_RETURN &&
@@ -79,6 +89,7 @@ void oot_world_perspective(Runtime *rt, MipsContext *ctx, RecompFunction origina
         ctx->gpr[7] = wide_aspect_bits;
     original(rt, ctx);
 }
+
 void oot_controls_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     play = updating_camera = 0;
@@ -105,20 +116,24 @@ void oot_controls_init(void (*poll)(Runtime *, void *)) {
     setting = getenv("RECOMP_MOUSE_INVERT_Y");
     invert_y = setting && !strcmp(setting, "1") ? -1 : 1;
 }
+
 void oot_fov_init(void) {
     recomp_fov_init(&fov, OOT_CTL_NATIVE_FOV, 4.0 / 3.0);
     fov_enabled = false;
 }
+
 static void oot_fov_set(double horizontal) {
     recomp_fov_set(&fov, horizontal);
     fov_enabled = recomp_fov_enabled(&fov);
     const double radians = 3.14159265358979323846 / 180;
     fov_scale = tan(fov.horizontal * radians / 2) / ((4.0 / 3.0) * tan(OOT_CTL_NATIVE_FOV * radians / 2));
 }
+
 void oot_fov_adjust(int steps) {
     if (recomp_fov_adjust(&fov, steps))
         oot_fov_set(fov.horizontal);
 }
+
 static void oot_controls_submit(RecompMouseFrame frame, RecompPad *pad) {
     if (!frame.active)
         clear();
@@ -144,6 +159,7 @@ static void oot_controls_submit(RecompMouseFrame frame, RecompPad *pad) {
     pad->stick_x = (int8_t)(frame.move_x * speed);
     pad->stick_y = (int8_t)(frame.move_y * speed);
 }
+
 bool oot_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     bool playable = oot_controls_playable(rt);
     recomp_renderer_keyboard_c_buttons(renderer, mouse_enabled);
@@ -162,6 +178,7 @@ bool oot_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     }
     return true;
 }
+
 void oot_play_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if ((uint32_t)ctx->gpr[31] == OOT_CTL_PLAY_RETURN) {
         play = (uint32_t)ctx->gpr[4];
@@ -172,6 +189,7 @@ void oot_play_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original
     if (!live_play(rt))
         clear();
 }
+
 void oot_camera_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Vec3s return uses a hidden result pointer in a0; Camera* is in a1.
     uint32_t camera = (uint32_t)ctx->gpr[5], previous = updating_camera;
@@ -193,6 +211,7 @@ void oot_camera_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction origin
         store_float(rt, field, (float)(2 * atan(tan(native * radians / 2) * fov_scale) / radians));
     }
 }
+
 void oot_normal_camera_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t camera = (uint32_t)ctx->gpr[4], caller = (uint32_t)ctx->gpr[31];
     if (camera == updating_camera)
@@ -291,15 +310,18 @@ static void oot_player_shadow(Runtime *rt, const RecompTorchCamera *camera, Reco
     float leg = hypotf(hypotf(pose[1][0] - pose[2][0], pose[1][1] - pose[2][1]), pose[1][2] - pose[2][2]);
     if (!(leg > 3 && leg < 30))
         return;
+
     /* Radius as a fraction of the animated thigh length scales with Link. */
     static const struct {
         uint8_t a, b;
         float radius;
     } parts[] = {{0, 7, 0.58f}, {7, 8, 0.58f},   {10, 13, 0.33f}, {1, 2, 0.31f},   {2, 3, 0.27f},  {4, 5, 0.31f},
                  {5, 6, 0.27f}, {10, 11, 0.25f}, {11, 12, 0.21f}, {13, 14, 0.25f}, {14, 15, 0.21f}};
+
     for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); ++i)
         recomp_torch_player_capsule(lights, camera, pose[parts[i].a], pose[parts[i].b], leg * parts[i].radius);
 }
+
 void oot_torch_lights(Runtime *rt, RecompTorchLights *lights) {
     uint32_t view = play + 0xb8;
     RecompTorchCamera camera;

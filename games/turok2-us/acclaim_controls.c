@@ -10,6 +10,7 @@ static const double radians = 3.14159265358979323846 / 180.0;
 static RecompMouseBuffer mouse;
 static RecompFov fov;
 static double sensitivity = 0.08, invert_y = -1.0;
+
 enum PlayerControl { NO_CONTROL, ON_FOOT, CLIMBING };
 static enum PlayerControl control;
 static bool mouse_enabled, pitch_held, camera_active;

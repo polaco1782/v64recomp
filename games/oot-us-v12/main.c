@@ -16,6 +16,7 @@ static RecompRenderer *renderer;
 static bool window_closed;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
+
 static void poll_controls(Runtime *rt, void *opaque) {
     (void)opaque;
     RecompPad pad = {.connected = true};
@@ -24,8 +25,8 @@ static void poll_controls(Runtime *rt, void *opaque) {
     else
         recomp_game_require(recomp_game_input(rt, 0, &pad), "OoT controller update failed", 0);
 }
+
 static void oot_prepare_call(Runtime *rt, uint32_t address) {
-#if BOOT_STARTUP
     /* mainproc's first call is osCreateViManager. osStartThread preempts IPL,
      * so its handoff hook may not return until graphics is already running.
      * Retire the parked IPL thread here, before OOT reuses its OSThread and
@@ -61,13 +62,14 @@ static void oot_prepare_call(Runtime *rt, uint32_t address) {
         recomp_game_require(valid, "OOT decompressed code fingerprint mismatch", 0x800116e0);
         rt->section_loaded[1] = true;
     }
-#endif
 }
+
 void recomp_oot_cic_boot_task(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, 0x80008ef8, 0, 4);
     recomp_store(rt, 0x80008efc, 0, 4);
     mips_set(ctx, 2, 0);
 }
+
 void recomp_oot_start_thread(Runtime *rt, MipsContext *ctx) {
     recomp_os_start_thread(rt, ctx);
     /* Fallback if the handoff did not preempt. The normal path retires IPL
@@ -80,6 +82,7 @@ static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : now_ns;
 }
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -92,6 +95,7 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(ok, "game task rejected", task->words[4]);
     return true;
 }
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

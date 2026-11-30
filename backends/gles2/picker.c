@@ -6,13 +6,16 @@
  * Contiguous pages share a pair of guest tile keys, including when several
  * guest tiles share a single replacement upload. Zero is the background. */
 enum { page_size = 256, max_pages = 65536, cursors = 512 };
+
 typedef struct PickMaterial {
     uint64_t key[2];
     unsigned count;
 } PickMaterial;
+
 typedef struct PickCursor {
     unsigned next, end;
 } PickCursor;
+
 typedef struct Gles2Picker {
     PickMaterial *pages;
     unsigned count, capacity;

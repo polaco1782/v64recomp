@@ -14,6 +14,7 @@ typedef struct RecompRspState RecompRspState;
 #define RECOMP_RSP_STATUS_TASKDONE 0x200u
 /* Outside the generated entry range; a zero-filled IMEM word executes as a NOP. */
 #define RECOMP_RSP_ZERO_NOP (UINT16_MAX - 1)
+
 typedef struct RecompRspCode {
     const char *name;
     const uint32_t *words;
@@ -21,6 +22,7 @@ typedef struct RecompRspCode {
     size_t count;
     size_t dma_size; /* Optional exact transfer size including a non-executable tail. */
 } RecompRspCode;
+
 typedef struct RecompRspProgram {
     const RecompRspCode *images;
     size_t image_count;
@@ -28,9 +30,11 @@ typedef struct RecompRspProgram {
     const uint8_t *block_lengths;
     size_t entry_count;
 } RecompRspProgram;
+
 typedef struct RecompRspWrite {
     uint32_t address, bytes;
 } RecompRspWrite;
+
 struct RecompRspState {
     uint32_t gpr[32], pc, next_pc, instruction_pc;
     uint16_t v[32][8], vco, vcc;
@@ -87,8 +91,10 @@ void recomp_rsp_ctc2(RecompRspState *, unsigned reg, uint32_t value);
     X(vmadm)                                                                                                           \
     X(vmadn)                                                                                                           \
     X(vmadh)                                                                                                           \
-    X(vadd) X(vsub) X(vabs) X(vaddc) X(vsubc) X(vsar) X(vlt) X(veq) X(vne) X(vge) X(vcl) X(vch) X(vcr) X(vmrg) X(vand) \
-        X(vnand) X(vor) X(vnor) X(vxor) X(vnxor) X(vrcp) X(vrcpl) X(vrcph) X(vmov) X(vrsq) X(vrsql) X(vrsqh)
+    X(vadd)                                                                                                            \
+    X(vsub)                                                                                                            \
+    X(vabs) X(vaddc) X(vsubc) X(vsar) X(vlt) X(veq) X(vne) X(vge) X(vcl) X(vch) X(vcr) X(vmrg) X(vand) X(vnand) X(vor) \
+        X(vnor) X(vxor) X(vnxor) X(vrcp) X(vrcpl) X(vrcph) X(vmov) X(vrsq) X(vrsql) X(vrsqh)
 #define RECOMP_RSP_DECLARE(name) void recomp_rsp_##name(RecompRspState *, unsigned, unsigned, unsigned, unsigned);
 RECOMP_RSP_VECTOR_OPS(RECOMP_RSP_DECLARE)
 #undef RECOMP_RSP_DECLARE

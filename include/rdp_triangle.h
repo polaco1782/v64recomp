@@ -5,9 +5,11 @@
 #include <stdint.h>
 
 enum { RECOMP_RDP_TRIANGLE_WORDS = 44, RECOMP_RDP_TRIANGLE_VERTICES = 12 };
+
 typedef struct RecompRdpVertex {
     float position[4], color[4], uv[2], reciprocal;
 } RecompRdpVertex;
+
 typedef struct RecompRdpTriangle {
     RecompRdpVertex vertices[RECOMP_RDP_TRIANGLE_VERTICES];
     unsigned count, tile;

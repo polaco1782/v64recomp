@@ -25,6 +25,8 @@ struct RecompAudio {
     const RecompAudioTaskProfile *task_profile;
     RecompRspState *rsp;
     unsigned prebuffer_ms, device_period;
+    void (*mix)(Runtime *, void *, int16_t *, unsigned, unsigned);
+    void *mix_opaque;
 };
 
 static uint64_t audio_timer_ns(void) {
@@ -33,14 +35,17 @@ static uint64_t audio_timer_ns(void) {
         abort();
     return (uint64_t)t.tv_sec * UINT64_C(1000000000) + (uint64_t)t.tv_nsec;
 }
+
 static void owner(RecompAudio *a) {
     if (a->owner != SDL_ThreadID())
         recomp_fail("audio accessed outside owner thread", 0);
 }
+
 static void little(uint8_t *p, uint32_t v, unsigned n) {
     for (unsigned i = 0; i < n; i++)
         p[i] = (uint8_t)(v >> (i * 8));
 }
+
 static bool wav_header(RecompAudio *a) {
     if (!a->wav)
         return true;
@@ -61,6 +66,7 @@ static bool wav_header(RecompAudio *a) {
     little(h + 40, (uint32_t)a->stats.frames * 4, 4);
     return !fseek(a->wav, 0, SEEK_SET) && fwrite(h, 1, 44, a->wav) == 44;
 }
+
 static bool open_device_impl(RecompAudio *a, unsigned frequency) {
     if (a->device)
         return true;
@@ -100,6 +106,7 @@ struct AudioOpenRequest {
     unsigned frequency;
     bool okay;
 };
+
 static void open_browser_device(void *opaque) {
     struct AudioOpenRequest *request = opaque;
     request->okay = open_device_impl(request->audio, request->frequency);
@@ -122,10 +129,12 @@ static bool open_device(RecompAudio *a, unsigned frequency) {
     return open_device_impl(a, frequency);
 #endif
 }
+
 static void reset_playback(RecompAudio *a) {
     SDL_PauseAudioDevice(a->device, 1);
     a->stats.playback_running = false;
 }
+
 static bool queue_playback(RecompAudio *a, const int16_t *pcm, unsigned frames) {
     unsigned queued = SDL_GetQueuedAudioSize(a->device), rate = a->stats.frequency;
     if (a->stats.playback_running) {
@@ -167,10 +176,10 @@ static bool queue_playback(RecompAudio *a, const int16_t *pcm, unsigned frames) 
     }
     return okay;
 }
+
 static bool ai_start(Runtime *rt, void *opaque, uint32_t guest, unsigned bytes, unsigned clock, unsigned divisor) {
     RecompAudio *a = opaque;
     owner(a);
-    (void)rt;
     if (!a->enabled)
         return true;
     unsigned rate = clock / divisor;
@@ -184,8 +193,11 @@ static bool ai_start(Runtime *rt, void *opaque, uint32_t guest, unsigned bytes, 
         free(wav);
         return false;
     }
-    for (unsigned i = 0; i < bytes / 2; i++) {
+    for (unsigned i = 0; i < bytes / 2; i++)
         pcm[i] = (int16_t)recomp_load(a->rt, guest + i * 2, 2);
+    if (a->mix)
+        a->mix(rt, a->mix_opaque, pcm, bytes / 4, rate);
+    for (unsigned i = 0; i < bytes / 2; i++) {
         unsigned magnitude = pcm[i] < 0 ? (unsigned)-(int)pcm[i] : (unsigned)pcm[i];
         if (magnitude > a->stats.peak)
             a->stats.peak = magnitude;
@@ -211,6 +223,7 @@ static bool ai_start(Runtime *rt, void *opaque, uint32_t guest, unsigned bytes, 
     free(wav);
     return okay;
 }
+
 static void ai_pause(void *opaque, bool paused) {
     RecompAudio *a = opaque;
     owner(a);
@@ -230,6 +243,8 @@ RecompAudio *recomp_audio_create(Runtime *rt, const RecompAudioConfig *config) {
     a->playback = config->playback;
     a->enabled = config->output_enabled;
     a->task_profile = config->task_profile;
+    a->mix = config->mix;
+    a->mix_opaque = config->mix_opaque;
     a->prebuffer_ms = config->prebuffer_ms ? config->prebuffer_ms : 160;
     a->stats.min_queued_bytes = UINT32_MAX;
     if (config->wav_path) {
@@ -269,6 +284,7 @@ RecompAudio *recomp_audio_create(Runtime *rt, const RecompAudioConfig *config) {
     }
     return a;
 }
+
 void recomp_audio_destroy(RecompAudio *a) {
     if (!a)
         return;
@@ -293,6 +309,7 @@ void recomp_audio_destroy(RecompAudio *a) {
     }
     free(a);
 }
+
 void recomp_audio_set_output_enabled(RecompAudio *a, bool enabled) {
     owner(a);
     if (enabled && a->playback && !a->device) {
@@ -309,6 +326,7 @@ void recomp_audio_set_output_enabled(RecompAudio *a, bool enabled) {
     }
     a->enabled = enabled;
 }
+
 static void execute_compiled(RecompAudio *a, const RecompTask *task) {
     uint32_t list = task->words[12], size = task->words[13];
     bool subframes = a->task_profile->musyx_subframes;
@@ -340,6 +358,7 @@ static void execute_compiled(RecompAudio *a, const RecompTask *task) {
     a->stats.tasks++;
     a->stats.commands += subframes ? size : bytes / 8;
 }
+
 static bool microcode_matches(RecompAudio *a, uint32_t address, unsigned bytes, const char *hex) {
     uint8_t *data = malloc(bytes);
     if (!data)
@@ -356,6 +375,7 @@ static bool microcode_matches(RecompAudio *a, uint32_t address, unsigned bytes, 
     }
     return okay;
 }
+
 bool recomp_audio_submit(RecompAudio *a, const RecompTask *task) {
     owner(a);
     if (task->resumed || task->words[0] != 2 || (task->words[1] & ~RECOMP_TASK_USER_FLAGS))
@@ -379,6 +399,7 @@ bool recomp_audio_submit(RecompAudio *a, const RecompTask *task) {
         recomp_fail("invalid audio task completion", task->guest_address);
     return true;
 }
+
 RecompAudioStats recomp_audio_stats(RecompAudio *a) {
     owner(a);
     RecompAudioStats result = a->stats;

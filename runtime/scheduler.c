@@ -21,6 +21,7 @@
 #include <time.h>
 
 typedef struct NativeQueue NativeQueue;
+
 typedef struct NativeThread {
     struct NativeThread *next;
     Runtime *runtime;
@@ -54,6 +55,7 @@ struct NativeQueue {
 };
 
 enum { PENDING_EVENTS = 256 };
+
 struct RecompScheduler {
     RecompSchedulerConfig config;
     NativeThread *threads, *current;
@@ -63,10 +65,12 @@ struct RecompScheduler {
     bool ready_priority_valid;
     NativeQueue *queues;
     uint64_t order;
+
     struct {
         NativeQueue *queue;
         uint32_t message;
     } events[RECOMP_OS_EVENTS];
+
     atomic_flag pending_lock;
     uint32_t pending[PENDING_EVENTS];
     unsigned pending_first, pending_count;
@@ -88,6 +92,7 @@ static const char *debug_state_name(RecompThreadState state) {
     static const char *const names[] = {"stopped", "ready", "running", "wait_send", "wait_recv", "dead"};
     return names[state];
 }
+
 bool recomp_debug_current_thread(Runtime *rt, int32_t *id, uint32_t *object) {
     if (!guest_thread || guest_thread->runtime != rt)
         return false;
@@ -95,6 +100,7 @@ bool recomp_debug_current_thread(Runtime *rt, int32_t *id, uint32_t *object) {
     *object = guest_thread->object;
     return true;
 }
+
 static void debug_status(Runtime *rt) {
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now))
@@ -136,6 +142,7 @@ static RecompScheduler *scheduler(Runtime *rt) {
         recomp_fail("scheduler accessed outside owner thread", 0);
     return rt->scheduler;
 }
+
 void recomp_on_host(Runtime *rt, void (*callback)(Runtime *, void *), void *userdata) {
     RecompScheduler *s = rt->scheduler;
     if (s && s->owner != &owner_identity)
@@ -821,15 +828,19 @@ void recomp_thread_destroy(Runtime *rt, uint32_t object) {
 void recomp_thread_yield(Runtime *rt) {
     suspend(rt, RECOMP_READY);
 }
+
 int32_t recomp_thread_priority(Runtime *rt, uint32_t object) {
     return thread(rt, object)->priority;
 }
+
 int32_t recomp_thread_id(Runtime *rt, uint32_t object) {
     return thread(rt, object)->id;
 }
+
 RecompThreadState recomp_thread_state(Runtime *rt, uint32_t object) {
     return thread(rt, object)->state;
 }
+
 const MipsContext *recomp_thread_context(Runtime *rt, uint32_t object) {
     return &thread(rt, object)->context;
 }
@@ -888,6 +899,7 @@ void recomp_queue_create(Runtime *rt, uint32_t object, uint32_t messages, int32_
 typedef struct QueueFields {
     uint32_t valid, first, count, messages;
 } QueueFields;
+
 static QueueFields fields(Runtime *rt, NativeQueue *q) {
     QueueFields f = {(uint32_t)recomp_load(rt, q->object + 8, 4), (uint32_t)recomp_load(rt, q->object + 12, 4),
                      (uint32_t)recomp_load(rt, q->object + 16, 4), (uint32_t)recomp_load(rt, q->object + 20, 4)};

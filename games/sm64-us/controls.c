@@ -44,6 +44,7 @@ static bool mouse_enabled;
 typedef struct {
     double x, y, z;
 } Vec3;
+
 static struct {
     uint32_t camera;
     double yaw, pitch, radius;
