@@ -177,6 +177,8 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
         .data_path = data_path,
         .fail = recomp_fail,
         .runtime = rt,
+        .rom_header = rt->rom,
+        .rom_header_size = rt->rom_size < 64 ? rt->rom_size : 64,
 #ifndef __EMSCRIPTEN__
         .texture_editor = texture_editor_enabled,
         .gles_host = &gles_host,

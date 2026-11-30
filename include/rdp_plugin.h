@@ -38,6 +38,9 @@ typedef struct RecompRdpCreateInfo {
     Runtime *runtime;
     bool texture_editor;
     const void *gles_host;
+    /* Optional canonical big-endian ROM header, valid for the create call. */
+    const uint8_t *rom_header;
+    size_t rom_header_size;
 } RecompRdpCreateInfo;
 
 typedef struct RecompRdpPlugin {

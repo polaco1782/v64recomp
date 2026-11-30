@@ -89,7 +89,7 @@ buffers and some UI draws may still use native resolution. 4× is more
 expensive, especially with software Vulkan. Set the value to `1` or leave it
 unset to use native resolution. This variable does not affect GLES or WASM.
 
-## Interface and RT64
+## Interface
 
 [`include/rdp_plugin.h`](../include/rdp_plugin.h) defines the versioned C table
 returned by `recomp_rdp_plugin_v1`. The runtime owns the RSP program and passes
@@ -98,13 +98,35 @@ recompiled microcode or direct DPC DMA. It also owns the VI snapshot and the
 guest interrupts: SP completion is posted first, and DP completion follows
 only for a collected batch with FULL_SYNC and visible RDRAM writes.
 
-An RT64 module should enter at its
-[LLE `Interpreter::processRDPLists`](https://github.com/rt64/rt64/blob/main/src/hle/rt64_interpreter.cpp),
-not its HLE microcode/GBI interpretation. The current Application-level entry
-takes addresses into a memory area; an adapter needs a bounded word-span
-entry (or a bridge at the interpreter level), plus RDRAM writeback/queue
-coherency and VI presentation. RT64 must not take over SP/DP delivery from the
-v64recomp core.
+## RT64 from the v64recomp fork
+
+The optional RT64 plugin uses the
+[polaco1782/rt64 fork](https://github.com/polaco1782/rt64/tree/v64recomp),
+based on `07fb593` plus the `processRecompiledRDP` change in the
+`v64recomp-lle-plugin` branch. Point the script to that patched checkout with
+its submodules initialized:
+
+```sh
+python3 tools/build.py quake-us --release --rt64-source ../rt64-v64
+./build/quake-us-release/bin/quake-us --rdp rt64.so
+```
+
+The script picks up patched checkouts at `third_party/rt64` or `../rt64-v64`
+automatically for all desktop games. For another location, set
+`RECOMP_RT64_SOURCE_DIR` in the shell. Use `--without-rt64` to skip it. For
+direct CMake builds, use `-DRECOMP_BUILD_RT64=ON` and
+`-DRECOMP_RT64_SOURCE_DIR=/path/to/rt64-v64`. The script caches RT64 separately
+from paraLLEl-RDP. No RT64 dependency is fetched for a regular build or for
+WASM. The Linux module uses X11/XWayland and Vulkan.
+
+The fork accepts a bounded batch of raw 32-bit RDP words and dispatches it to
+`Interpreter::processRDPLists`. It never loads HLE RSP microcode or reads a GBI
+display list from a synthetic RDRAM address. In the adapter, a private RT64
+interrupt flag records the completed FULL_SYNC; only v64recomp posts guest
+SP/DP events, after RT64's native framebuffer writeback reaches guest RDRAM.
+RT64 uses the same SDL WASD, mouse and gamepad code as the other modules.
+RT64 diagnostic PPM captures read the native VI source in RDRAM, not the
+enhanced output of the Vulkan swapchain.
 
 ## ROM-free smoke test
 
@@ -114,6 +136,8 @@ SDL_VIDEODRIVER=offscreen RECOMP_GLES2_TEXTURE_EDITOR=0 \
   "$bin/recomp_check_rdp_plugin" test-gles.ppm --rdp gles3.so
 SDL_VIDEODRIVER=offscreen \
   "$bin/recomp_check_rdp_plugin" test-parallel.ppm --rdp parallel-rdp.so
+SDL_VIDEODRIVER=x11 \
+  "$bin/recomp_check_rdp_plugin" test-rt64.ppm --rdp rt64.so
 ```
 
 The test submits a raw RDP list with FULL_SYNC, verifies the color image in

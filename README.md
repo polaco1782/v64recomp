@@ -366,8 +366,9 @@ C-buttons. See the [individual control guides](#controls-that-feel-familiar)
 for the WASD layouts.
 
 On desktop, `--rdp gles3.so` selects the GLES module and `--rdp parallel-rdp.so`
-selects the optional Vulkan module. With no flag, the built-in GLES renderer is
-used. See [RDP plugins](docs/rdp-plugins.md) for build and compatibility details.
+selects paraLLEl-RDP. An optional build from the patched RT64 fork adds
+`--rdp rt64.so`. With no flag, the built-in GLES renderer is used. See
+[RDP plugins](docs/rdp-plugins.md) for build and compatibility details.
 
 ROMs, saves, texture packs and crash dumps stay in ignored `local/`. Editor replacements go in the data directory under `texture-overrides/`. The [cheat menu](docs/cheats.md)
 downloads ROM-specific codes from Mupen64Plus and Project64 and caches them for

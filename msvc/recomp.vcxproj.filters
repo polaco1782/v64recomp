@@ -133,6 +133,9 @@
     <ClCompile Include="$(RecompRoot)backends\renderer_input.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\rt64\plugin.cpp">
+      <Filter>Source Files\backends\rt64</Filter>
+    </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\torch_lights.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
@@ -149,6 +152,9 @@
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\ParallelRDP.cmake">
+      <Filter>Configuration\cmake</Filter>
+    </None>
+    <None Include="$(RecompRoot)cmake\RT64.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\Release.cmake">
@@ -572,6 +578,9 @@
     </Filter>
     <Filter Include="Source Files\backends\parallel_rdp">
       <UniqueIdentifier>{E259EF6D-71B0-5811-8ED5-29D49F9D298A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\backends\rt64">
+      <UniqueIdentifier>{E7250266-A796-51BA-A498-51827E0861D4}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\runtime">
       <UniqueIdentifier>{A3D86264-2A17-570D-952E-83E60C166BA8}</UniqueIdentifier>

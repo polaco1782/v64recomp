@@ -98,30 +98,48 @@ def parallel_rdp_source(build, override, env):
     return source
 
 
-def install_desktop_plugins(game_dir, source_override, env):
-    # The game's own CMake target already puts GLES (and its notices) in bin.
-    # paraLLEl-RDP uses only the public ABI, so one Release module can be
-    # installed next to every game, regardless of that game's Debug/Release mode.
+def install_rdp_component(game_dir, source, name, option, target, env):
+    cache = cached_settings(game_dir)
+    toolchain = [f'-D{key}={cache[key]}' for key in PLUGIN_TOOLCHAIN_KEYS if cache.get(key)]
+    key = hashlib.sha256(json.dumps([str(source), toolchain]).encode()).hexdigest()[:12]
+    plugins = ROOT / 'build' / 'rdp-plugins' / (key if name == 'parallel-rdp' else f'{name}-{key}')
+    plugin_env = dict(env, CMAKE_BUILD_TYPE='Release')
+    plugin_env.pop('V64_BUILD_SUFFIX', None)
+    plugin_env.pop('DESTDIR', None)
+    plugin_env.setdefault('CMAKE_BUILD_PARALLEL_LEVEL', '8')
+    if not (plugins / 'build.ninja').is_file():
+        run_checked(['cmake', '-S', str(ROOT), '-B', str(plugins), '-G', 'Ninja',
+                     '-DCMAKE_BUILD_TYPE=Release', '-DRECOMP_GAME=none', '-DRECOMP_BUILD_GRAPHICS=ON',
+                     '-DRECOMP_BUILD_AUDIO=OFF', '-DRECOMP_GLES2_CHEATS=OFF',
+                     f'-DRECOMP_BUILD_{option}=ON', f'-DRECOMP_{option}_SOURCE_DIR={source}',
+                     *toolchain], env=plugin_env)
+    run_checked(['cmake', '--build', str(plugins), '--target', target], env=plugin_env)
+    run_checked(['cmake', '--install', str(plugins), '--component', name,
+                 '--prefix', str(game_dir / 'bin')], env=plugin_env)
+
+
+def install_desktop_plugins(game_dir, args, env):
+    # GLES is built alongside the game. The other backends use the public ABI;
+    # share their independent Release builds across compatible native games.
     build = ROOT / 'build'
+    rt64 = None
+    if not args.without_rt64:
+        rt64 = args.rt64_source or env.get('RECOMP_RT64_SOURCE_DIR')
+        if not rt64:
+            for candidate in (ROOT / 'third_party' / 'rt64', ROOT.parent / 'rt64-v64'):
+                header = candidate / 'src' / 'hle' / 'rt64_application.h'
+                if header.is_file() and 'processRecompiledRDP' in header.read_text(errors='replace'):
+                    rt64 = candidate
+                    break
+    if args.without_parallel_rdp and not rt64:
+        return
     with plugin_build_lock(build):
-        source = parallel_rdp_source(build, source_override, env)
-        cache = cached_settings(game_dir)
-        toolchain = [f'-D{key}={cache[key]}' for key in PLUGIN_TOOLCHAIN_KEYS if cache.get(key)]
-        key = hashlib.sha256(json.dumps([str(source), toolchain]).encode()).hexdigest()[:12]
-        plugins = build / 'rdp-plugins' / key
-        plugin_env = dict(env, CMAKE_BUILD_TYPE='Release')
-        plugin_env.pop('V64_BUILD_SUFFIX', None)
-        plugin_env.pop('DESTDIR', None)
-        plugin_env.setdefault('CMAKE_BUILD_PARALLEL_LEVEL', '8')
-        if not (plugins / 'build.ninja').is_file():
-            run_checked(['cmake', '-S', str(ROOT), '-B', str(plugins), '-G', 'Ninja',
-                         '-DCMAKE_BUILD_TYPE=Release', '-DRECOMP_GAME=none', '-DRECOMP_BUILD_GRAPHICS=ON',
-                         '-DRECOMP_BUILD_AUDIO=OFF', '-DRECOMP_GLES2_CHEATS=OFF',
-                         '-DRECOMP_BUILD_PARALLEL_RDP=ON', f'-DRECOMP_PARALLEL_RDP_SOURCE_DIR={source}',
-                         *toolchain], env=plugin_env)
-        run_checked(['cmake', '--build', str(plugins), '--target', 'recomp_rdp_parallel_module'], env=plugin_env)
-        run_checked(['cmake', '--install', str(plugins), '--component', 'parallel-rdp',
-                     '--prefix', str(game_dir / 'bin')], env=plugin_env)
+        if not args.without_parallel_rdp:
+            source = parallel_rdp_source(build, args.parallel_rdp_source or env.get('RECOMP_PARALLEL_RDP_SOURCE_DIR'), env)
+            install_rdp_component(game_dir, source, 'parallel-rdp', 'PARALLEL_RDP', 'recomp_rdp_parallel_module', env)
+        if rt64:
+            install_rdp_component(game_dir, Path(rt64).expanduser().resolve(),
+                                  'rt64', 'RT64', 'recomp_rdp_rt64_module', env)
 
 
 def wasm_toolchain(game, mode, env):
@@ -168,7 +186,7 @@ def wasm_toolchain(game, mode, env):
 
 def main():
     presets = json.loads((ROOT / 'CMakePresets.json').read_text())
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Default: desktop Release with both RDP plugins. Browser builds require Emscripten.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Default: desktop Release with GLES and paraLLEl-RDP. Browser builds require Emscripten.')
     parser.add_argument('game', choices=[p['name'] for p in presets['workflowPresets']])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--debug', dest='mode', action='store_const', const='Debug', help='build with diagnostics')
@@ -181,11 +199,16 @@ def main():
     parallel = parser.add_mutually_exclusive_group()
     parallel.add_argument('--without-parallel-rdp', action='store_true', help='skip the Vulkan plugin (offline build)')
     parallel.add_argument('--parallel-rdp-source', metavar='DIR', help='reuse a recursive paraLLEl-RDP checkout')
+    rt64 = parser.add_mutually_exclusive_group()
+    rt64.add_argument('--rt64-source', metavar='DIR', help='also build and install RT64 from the patched fork')
+    rt64.add_argument('--without-rt64', action='store_true', help='skip RT64 even when a patched checkout is available')
     parser.set_defaults(mode='Release', target='desktop')
     args = parser.parse_args()
     variant = ('wasm-' if args.target == 'wasm' else '') + args.mode.lower()
     env = dict(os.environ, V64_BUILD_SUFFIX='-' + variant, CMAKE_BUILD_TYPE=args.mode)
     if args.target == 'wasm':
+        if args.rt64_source:
+            parser.error('--rt64-source is only supported for desktop builds')
         try:
             toolchain = wasm_toolchain(args.game, args.mode, env)
         except ValueError as error:
@@ -198,14 +221,12 @@ def main():
         return error.returncode
     except OSError as error:
         parser.error(str(error))
-    if args.target == 'desktop' and not args.without_parallel_rdp:
+    if args.target == 'desktop':
         try:
-            install_desktop_plugins(ROOT / 'build' / f'{args.game}-{variant}',
-                                    args.parallel_rdp_source or env.get('RECOMP_PARALLEL_RDP_SOURCE_DIR'), env)
+            install_desktop_plugins(ROOT / 'build' / f'{args.game}-{variant}', args, env)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            print(f'paraLLEl-RDP installation failed: {error}\n'
-                  'Retry with --parallel-rdp-source DIR for an existing checkout, '
-                  'or use --without-parallel-rdp to build without the Vulkan plugin.', file=sys.stderr)
+            print(f'RDP plugin installation failed: {error}\n'
+                  'See docs/rdp-plugins.md for source and build options.', file=sys.stderr)
             return 1
     return 0
 

@@ -147,6 +147,9 @@ endif()
 if(TARGET recomp_rdp_parallel_module)
     add_dependencies(${RECOMP_GAME} recomp_rdp_parallel_module)
 endif()
+if(TARGET recomp_rdp_rt64_module)
+    add_dependencies(${RECOMP_GAME} recomp_rdp_rt64_module)
+endif()
 if(EMSCRIPTEN)
     # Unoptimized translated functions can exceed the WebAssembly engine's
     # locals limit after Asyncify. Keep Debug assertions and symbols.
