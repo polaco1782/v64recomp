@@ -124,7 +124,7 @@ typedef struct Program {
 #endif
     bool texture[2];
     unsigned blend_inputs, compare_inputs; /* Bits 0/1 are tile RGB, 2/3 are tile alpha. */
-    GLint inspection, inspection_id, inspection_blend, alpha_tiles;
+    GLint inspection, inspection_id, inspection_blend, inspection_colors, alpha_tiles;
     char equation[256];
 } Program;
 
@@ -255,10 +255,11 @@ struct RecompRDPGles2 {
     GLuint wireframe_program, wireframe_indices;
     GLint wireframe_color;
     uint32_t tmem_source[512]; /* SETTIMG address plus one; zero means unloaded. */
-    Surface panel_labels[VIEW_COUNT], preview_labels[5], equation_label;
+    Surface panel_labels[VIEW_COUNT], preview_labels[5], equation_label, equation_pixel_label, color_combiner_legend;
     char hover_equation[256];
+    char equation_pixel_text[448];
     GLuint inspect_display, last_tiles[2], last_blend_program;
-    GLint inspect_selected, inspect_region, inspect_aim, inspect_edges;
+    GLint inspect_selected, inspect_region, inspect_aim, inspect_edges, inspect_tiles;
     unsigned blend_serial;
     uint64_t depth_epoch;
     RenderView view_mode;
@@ -284,6 +285,7 @@ GLuint recomp_gles2_shader_parts(RecompRDPGles2 *, GLenum, const char *const *, 
 Program *recomp_gles2_combiner(RecompRDPGles2 *);
 SDL_Rect recomp_gles2_display_rect(RecompRDPGles2 *, const Surface *, int width, int height);
 bool recomp_gles2_upload_label(RecompRDPGles2 *, Surface *, char *, SDL_Color);
+bool recomp_gles2_upload_label_alpha(RecompRDPGles2 *, Surface *, char *, SDL_Color, uint8_t background_alpha);
 void recomp_gles2_prepare_blit(RecompRDPGles2 *, GLuint target, SDL_Rect viewport);
 void recomp_gles2_blit_texture(RecompRDPGles2 *, const Surface *, GLuint, GLuint, int, int, int, int, bool);
 GLuint recomp_gles2_color_texture(RecompRDPGles2 *, unsigned width, unsigned height);

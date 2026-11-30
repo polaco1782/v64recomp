@@ -2,7 +2,7 @@
 
 static char view_names[VIEW_COUNT][24] = {
     "Final frame", "Four-panel overview", "Dual-texture inspector", "Color map", "Texture blend", "Wireframe", "TEXEL0",
-    "TEXEL1",      "Dual-texture result", "Blend equation"};
+    "TEXEL1",      "Dual-texture result", "Blend equation", "Color Combiner"};
 
 void recomp_gles2_destroy_views(RecompRDPGles2 *s, Surface *f) {
     DiagnosticViews *views = &f->views;
@@ -20,6 +20,8 @@ void recomp_gles2_destroy_diagnostics(RecompRDPGles2 *s) {
     for (unsigned i = 0; i < 5; i++)
         s->gl.DeleteTextures(1, &s->preview_labels[i].texture);
     s->gl.DeleteTextures(1, &s->equation_label.texture);
+    s->gl.DeleteTextures(1, &s->equation_pixel_label.texture);
+    s->gl.DeleteTextures(1, &s->color_combiner_legend.texture);
     if (s->inspect_display)
         s->gl.DeleteProgram(s->inspect_display);
     for (unsigned i = 0; i < SDL_arraysize(s->panel_labels); i++)
@@ -217,7 +219,8 @@ void recomp_gles2_draw_diagnostic_view(RecompRDPGles2 *s, Surface *image, GLuint
                                                              : &s->view_mode;
     bool split = layout == overview || layout == dual;
     float uv[2];
-    const float *hover = rdp->views.inspect_fbo && blend_hover(s, image, split, uv) ? uv : NULL;
+    bool can_hover = rdp->views.inspect_fbo || s->view_mode == VIEW_COLOR_COMBINER;
+    const float *hover = can_hover && blend_hover(s, image, split, uv) ? uv : NULL;
     for (unsigned i = 0; i < (split ? 4u : 1u); i++) {
         RenderView view = layout[i];
         SDL_Rect r = panel_rect(s, image, width, height, fit, split, i);
@@ -225,16 +228,16 @@ void recomp_gles2_draw_diagnostic_view(RecompRDPGles2 *s, Surface *image, GLuint
             continue;
         Surface *source = view == VIEW_FINAL ? image : rdp;
         if (view >= VIEW_TEXEL0) {
-            if (rdp->views.inspect_fbo) {
+            if (rdp->views.inspect_fbo || view == VIEW_COLOR_COMBINER) {
                 recomp_gles2_prepare_blit(s, target, r);
-                recomp_gles2_blend_overlay(s, rdp, target, r, view, hover);
+                recomp_gles2_blend_overlay(s, rdp, target, r, view, hover, image->texture);
             }
         } else {
             GLuint texture = view == VIEW_FINAL ? image->texture : rdp->views.texture[view - VIEW_COLOR_MAP];
             if (texture) {
                 recomp_gles2_blit_texture(s, source, texture, target, r.x, r.y, r.w, r.h, view == VIEW_FINAL);
                 if (view == VIEW_TEXTURE_BLEND)
-                    recomp_gles2_blend_overlay(s, rdp, target, r, view, hover);
+                    recomp_gles2_blend_overlay(s, rdp, target, r, view, hover, 0);
             }
         }
         Surface *label = &s->panel_labels[view];
@@ -245,5 +248,17 @@ void recomp_gles2_draw_diagnostic_view(RecompRDPGles2 *s, Surface *image, GLuint
         if (r.w >= lw + margin && r.h >= lh + margin)
             recomp_gles2_blit_texture(s, label, label->texture, target, r.x + margin, r.y + r.h - lh - margin, lw, lh,
                                       false);
+        if (view == VIEW_COLOR_COMBINER) {
+            Surface *legend = &s->color_combiner_legend;
+            char caption[] = "Dim: scene | Magenta outline: no texels";
+            if (!legend->texture &&
+                !recomp_gles2_upload_label(s, legend, caption, (SDL_Color){231, 243, 246, 255}))
+                continue;
+            int legend_scale = r.w > 2 * (lw + (int)legend->width + margin) ? 2 : 1;
+            int legend_w = legend_scale * (int)legend->width, legend_h = legend_scale * (int)legend->height;
+            if (r.w >= lw + legend_w + 3 * margin && r.h >= legend_h + margin)
+                recomp_gles2_blit_texture(s, legend, legend->texture, target, r.x + lw + 2 * margin,
+                                          r.y + r.h - legend_h - margin, legend_w, legend_h, false);
+        }
     }
 }

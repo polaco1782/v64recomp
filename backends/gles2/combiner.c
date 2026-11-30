@@ -98,7 +98,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     if (s->view_mode != VIEW_FINAL)
         extra_outputs =
             "layout(location=2) out vec4 colorMap;layout(location=3) out vec4 textureBlend;uniform bool hasTexture;"
-            "uniform bool inspection,inspectionBlend;uniform highp int inspectionID,alphaTiles;";
+            "uniform bool inspectionBlend,inspectionColors;uniform highp int inspection,inspectionID,alphaTiles;";
     const char *coverage_vertex = "in ivec4 edgeY;in ivec3 edgeX,edgeStep;"
                                   "flat out ivec4 cvgY;flat out ivec3 cvgX,cvgStep;";
     const char *coverage_fragment =
@@ -141,7 +141,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         "if(o.w<0.5){if(w.y>0.0){p.y=mod(p.y,w.y*(w.w>0.0?2.0:1.0));"
         "if(w.w>0.0)p.y=min(p.y,w.y*2.0-1.0-p.y);}p.y=clamp(p.y,0.0,d.y-1.0);}"
         "return (p+vec2(0.5))/d.xy;}"
-        "vec4 combine(vec4 t0,vec4 t1,float noise,out float compareAlpha,out vec3 layers){"
+        "vec4 combine(vec4 t0,vec4 t1,float noise,out vec4 cycle0,out vec3 layers){"
         "vec4 combined=vec4(0.0);layers=vec3(0.0);",
         coverage_fragment, extra_outputs,
         s->screen_effects ? "layout(location=1) out vec4 sceneDepth;uniform bool recordDepth,blended;"
@@ -149,13 +149,17 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     if (cycle == 2) {
         pos += snprintf(fs + pos, sizeof(fs) - (size_t)pos, "combined=t0;");
         p->texture[0] = true;
+        if (s->view_mode != VIEW_FINAL) {
+            p->blend_inputs = 1 | 4;
+            snprintf(p->equation, sizeof(p->equation), "Copy RGBA = T0");
+        }
     }
     DiagnosticCycle diagnostic = {0};
     for (unsigned c = cycle == 1 ? 0 : 1; c < 2 && cycle != 2; c++) {
         bool second_cycle = cycle == 1 && c == 1;
         if (second_cycle)
             pos += snprintf(fs + pos, sizeof(fs) - (size_t)pos,
-                            "compareAlpha=combined.a;vec4 previousTexel=t0;t0=t1;t1=previousTexel;");
+                            "cycle0=combined;vec4 previousTexel=t0;t0=t1;t1=previousTexel;");
         unsigned a = c ? (s->mux0 >> 5) & 15 : (s->mux0 >> 20) & 15, b = c ? (s->mux1 >> 24) & 15 : s->mux1 >> 28;
         unsigned m = c ? s->mux0 & 31 : (s->mux0 >> 15) & 31, d = c ? (s->mux1 >> 6) & 7 : (s->mux1 >> 15) & 7;
         unsigned aa = c ? (s->mux1 >> 21) & 7 : (s->mux0 >> 12) & 7, ab = c ? (s->mux1 >> 3) & 7 : (s->mux1 >> 12) & 7;
@@ -194,13 +198,13 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         "sourceUV=clamp(sourceUV,uvBounds.xy,uvBounds.zw);"
         "vec4 t0=textureGrad(tex0,coord(sourceUV,dim0,origin0,wrap0),dx*dim0.zw/dim0.xy,dy*dim0.zw/dim0.xy);"
         "vec4 t1=textureGrad(tex1,coord(sourceUV,dim1,origin1,wrap1),dx*dim1.zw/dim1.xy,dy*dim1.zw/dim1.xy);"
-        "float noise=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5);float compareAlpha;"
-        "vec3 layers;vec4 combined=combine(t0,t1,noise,compareAlpha,layers);";
+        "float noise=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5);"
+        "vec4 cycle0;vec3 layers;vec4 combined=combine(t0,t1,noise,cycle0,layers);";
     // Evaluate the same mux with opaque white texels to isolate its material and vertex colors.
     // Use the textured alpha for both outputs so cutouts retain their silhouettes.
     pos += snprintf(fs + pos, sizeof(fs) - (size_t)pos,
-                    "%sreturn combined;}%sif(compareAlpha<alphatest||combined.a<coverageAlpha)discard;",
-                    cycle == 1 ? "" : "compareAlpha=combined.a;", main_shader);
+                    "%sreturn combined;}%sif(cycle0.a<alphatest||combined.a<coverageAlpha)discard;",
+                    cycle == 1 ? "" : "cycle0=combined;", main_shader);
     if (s->view_mode != VIEW_FINAL)
         pos += recomp_gles2_diagnostic_outputs(fs + pos, sizeof(fs) - (size_t)pos, p);
     snprintf(fs + pos, sizeof(fs) - (size_t)pos,
@@ -242,6 +246,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         p->inspection = s->gl.GetUniformLocation(p->id, "inspection");
         p->inspection_id = s->gl.GetUniformLocation(p->id, "inspectionID");
         p->inspection_blend = s->gl.GetUniformLocation(p->id, "inspectionBlend");
+        p->inspection_colors = s->gl.GetUniformLocation(p->id, "inspectionColors");
         p->alpha_tiles = s->gl.GetUniformLocation(p->id, "alphaTiles");
     }
     if (s->screen_effects) {
