@@ -224,7 +224,7 @@ RAM framebuffer sizes remain native. Higher-resolution surfaces are downsampled
 before CPU readback, without FXAA or display color correction.
 Desktop Debug and Release builds with texture support enable the F8 thumbnail
 editor without a pack. See [GLES texture packs](textures.md#gles3-texture-packs-and-editor)
-for formats and limits. F6 toggles mesh wireframe in Debug and Release. F12 opens the shared
+for formats and limits. F6 toggles the four-panel rendering view in Debug and Release. F12 opens the shared
 [GameShark cheats menu](cheats.md).
 
 F7 expands the view without stretch only when a native camera/visibility hook
@@ -261,7 +261,7 @@ corners disagree about their motion. This avoids tearing at floor lighting
 boundaries in Doom 64.
 Isolated unmatched geometry and HUD rectangles use their current positions. A frame needs matches for at least three quarters
 of the triangles in both frames. Lost correspondence, multiple color targets
-and wireframe select the native image. Clipping and visibility changes can
+and the F6 diagnostic views select the native image. Clipping and visibility changes can
 cause uneven motion or seams. Guest framebuffer reads always use the native
 render. Debug captures show the pose selected for that display tick.
 

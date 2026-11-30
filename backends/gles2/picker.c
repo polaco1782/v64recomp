@@ -109,7 +109,8 @@ void recomp_gles2_pick_batch(RecompRDPGles2 *s, const Program *program) {
     c->next += triangles;
 }
 
-unsigned recomp_gles2_pick_keys(RecompRDPGles2 *s, unsigned id, uint64_t keys[2]) {
+unsigned recomp_gles2_pick_keys(void *context, unsigned id, uint64_t keys[2]) {
+    RecompRDPGles2 *s = context;
     unsigned page = id / page_size;
     if (!page || !s->picker || page >= s->picker->count)
         return 0;
@@ -150,7 +151,7 @@ static void init_outline(RecompRDPGles2 *s) {
 
 /* The scene blit leaves its fitted viewport and fullscreen quad bound. */
 void recomp_gles2_pick_outline(RecompRDPGles2 *s, const Surface *f, unsigned hovered) {
-    if (!f->pick_texture || !s->picker || s->wireframe)
+    if (!f->pick_texture || !s->picker || s->view_mode != VIEW_FINAL)
         return;
     if (!s->picker->outline)
         init_outline(s);

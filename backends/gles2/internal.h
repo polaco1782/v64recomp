@@ -4,12 +4,13 @@
 #ifdef RECOMP_GLES2_CHEATS
 #include "cheat_overlay.h"
 #endif
+#include "diagnostics/diagnostics.h"
 #include "input.h"
 #include "rdp_gles2.h"
 #include "tile.h"
 #ifndef __EMSCRIPTEN__
-#include "editor.h"
-#include "texture_pack.h"
+#include "texture_editor/editor.h"
+#include "rice.h"
 #endif
 #include <SDL.h>
 #include <string.h>
@@ -109,12 +110,20 @@ typedef struct Program {
     uint32_t mux0, mux1, cycle;
     GLuint id;
     GLint prim, env, fog, lod, alpha, coverage_alpha, fogen, perspective, uv_bounds;
-    GLint tile[2][3], record_depth, blended;
+    GLint tile[2][3], record_depth, blended, has_texture;
 #ifndef __EMSCRIPTEN__
     GLint pick_base;
 #endif
     bool texture[2];
+    unsigned blend_inputs, compare_inputs; /* Bits 0/1 are tile RGB, 2/3 are tile alpha. */
+    GLint inspection, inspection_id, inspection_blend, alpha_tiles;
+    char equation[256];
 } Program;
+
+typedef struct CombinerCache {
+    Program programs[256];
+    unsigned count;
+} CombinerCache;
 
 enum { GLES2_TEXTURE_SLOTS = 1024, GLES2_NATIVE_WAYS = 16, GLES2_REPLACEMENT_WAYS = 4 };
 
@@ -125,7 +134,7 @@ typedef struct Texture {
     size_t bytes;
 #ifndef __EMSCRIPTEN__
     Gles2EditorPreview *preview;
-    unsigned image_width, image_height;
+    unsigned tile_width, tile_height;
     uint64_t rice_texels, rice_palette;
     size_t unidentified;
     bool retry_rice;
@@ -138,6 +147,7 @@ typedef struct TextureCache {
 } TextureCache;
 
 typedef struct Surface {
+    DiagnosticViews views;
     uint32_t address;
     unsigned width, height;
     GLuint framebuffer, texture, depth, scene_depth, reflection_texture;
@@ -148,14 +158,14 @@ typedef struct Surface {
     RecompTorchLights lights;
     uint64_t light_serial;
     uint64_t serial;
-    bool valid, has_midpoint, clear_before_wireframe;
+    bool valid, has_midpoint;
 } Surface;
 
 typedef struct DepthSurface {
     uint32_t address;
     unsigned width, height;
-    GLuint buffer;
-    bool clear;
+    GLuint buffer, wire_buffer;
+    bool clear, wire_clear;
 } DepthSurface;
 
 struct RecompRDPGles2 {
@@ -200,8 +210,7 @@ struct RecompRDPGles2 {
     RecompTorchSource torch_source;
     GLint blit_reflections, blit_occlusion;
     bool antialias, mipmaps, hq2x, screen_effects, show_reflections, show_occlusion;
-    Program programs[256];
-    unsigned program_count;
+    CombinerCache combiner_cache[2];
     TextureCache textures;
     uint64_t texture_clock;
     GLuint active_texture[2];
@@ -213,8 +222,10 @@ struct RecompRDPGles2 {
     /* Low nine bits identify the load's starting TMEM word. */
     uint64_t rice_load;
     Gles2RiceWord rice_words[512];
-    bool rice_active;
+    RiceState *rice;
     Gles2TextureEditor *editor;
+    Surface editor_status;
+    char ai_status_text[64];
     struct Gles2Picker *picker;
     uint64_t active_tile_key[2];
     char *texture_overrides, *texture_zip;
@@ -240,7 +251,14 @@ struct RecompRDPGles2 {
     GLuint wireframe_program, wireframe_indices;
     GLint wireframe_color;
     uint32_t tmem_source[512]; /* SETTIMG address plus one; zero means unloaded. */
-    bool wireframe, drawing_rectangle;
+    Surface panel_labels[VIEW_COUNT], preview_labels[5], equation_label;
+    char hover_equation[256];
+    GLuint inspect_display, last_tiles[2], last_blend_program;
+    GLint inspect_selected, inspect_region, inspect_aim;
+    unsigned blend_serial;
+    uint64_t depth_epoch;
+    RenderView view_mode;
+    bool drawing_rectangle;
     Vertex batch[RECOMP_GLES2_BATCH_VERTICES];
     unsigned batch_count;
     uint32_t other_high, other_low, mux0, mux1, fill_color, blend_color;
@@ -260,10 +278,12 @@ struct RecompRDPGles2 {
 GLuint recomp_gles2_shader(RecompRDPGles2 *, GLenum type, const char *source);
 GLuint recomp_gles2_shader_parts(RecompRDPGles2 *, GLenum, const char *const *, GLsizei);
 Program *recomp_gles2_combiner(RecompRDPGles2 *);
-void recomp_gles2_draw_wireframe(RecompRDPGles2 *, const Program *);
-void recomp_gles2_toggle_wireframe(RecompRDPGles2 *);
-void recomp_gles2_begin_wireframe_draw(RecompRDPGles2 *);
-void recomp_gles2_destroy_wireframe(RecompRDPGles2 *);
+SDL_Rect recomp_gles2_display_rect(RecompRDPGles2 *, const Surface *, int width, int height);
+bool recomp_gles2_upload_label(RecompRDPGles2 *, Surface *, char *, SDL_Color);
+void recomp_gles2_prepare_blit(RecompRDPGles2 *, GLuint target, SDL_Rect viewport);
+void recomp_gles2_blit_texture(RecompRDPGles2 *, const Surface *, GLuint, GLuint, int, int, int, int, bool);
+GLuint recomp_gles2_color_texture(RecompRDPGles2 *, unsigned width, unsigned height);
+void recomp_gles2_reset_combiners(RecompRDPGles2 *);
 
 void recomp_gles2_require_owner(RecompRDPGles2 *);
 void recomp_gles2_drawable_size(RecompRDPGles2 *, int *width, int *height);
@@ -295,9 +315,9 @@ void recomp_gles2_pick_clear(RecompRDPGles2 *, const Surface *);
 void recomp_gles2_pick_batch(RecompRDPGles2 *, const Program *);
 void recomp_gles2_pick_destroy(RecompRDPGles2 *);
 void recomp_gles2_pick_outline(RecompRDPGles2 *, const Surface *, unsigned hovered);
-void recomp_gles2_editor_display(RecompRDPGles2 *, bool outlines, unsigned hovered);
-unsigned recomp_gles2_editor_hit(RecompRDPGles2 *, int x, int y);
-unsigned recomp_gles2_pick_keys(RecompRDPGles2 *, unsigned id, uint64_t keys[2]);
+void recomp_gles2_editor_display(void *context, bool outlines, unsigned hovered);
+unsigned recomp_gles2_editor_hit(void *context, int x, int y);
+unsigned recomp_gles2_pick_keys(void *context, unsigned id, uint64_t keys[2]);
 #endif
 
 TextureTransfer recomp_gles2_texture_transfer(unsigned image_width, unsigned image_siz, unsigned tile_siz, uint32_t w0,

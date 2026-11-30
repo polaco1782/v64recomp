@@ -95,7 +95,7 @@ Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *s) {
     Surface *f = s->surface;
     f->serial = i->serial;
     f->has_midpoint = false;
-    if (s->color_siz < 2 || s->wireframe)
+    if (s->color_siz < 2 || s->view_mode != VIEW_FINAL)
         i->ineligible = true;
     if (i->target && i->target != f)
         i->ineligible = true;

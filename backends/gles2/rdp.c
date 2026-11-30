@@ -25,6 +25,8 @@ static void cover_background(RecompRDPGles2 *s, const Program *p, Vertex *vertic
      * against the original depth buffer. */
     s->gl.DepthRangef(1, 1);
     s->gl.DepthMask(GL_FALSE);
+    if (s->view_mode != VIEW_FINAL && s->surface->views.inspect_fbo)
+        recomp_gles2_inspect_batch(s, p);
     if (s->screen_effects)
         s->gl.Uniform1i(p->record_depth, false);
     s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
@@ -37,10 +39,17 @@ static void cover_background(RecompRDPGles2 *s, const Program *p, Vertex *vertic
 static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     if (!s->batch_count)
         return;
-    recomp_gles2_begin_wireframe_draw(s);
+    bool views = s->view_mode != VIEW_FINAL && s->color_siz >= 2;
+    if (views)
+        recomp_gles2_prepare_views(s);
     Surface *mid = s->interpolation ? recomp_gles2_midpoint_target(s) : NULL;
     Program *p = recomp_gles2_combiner(s);
+    unsigned inputs = views ? recomp_gles2_inspection_inputs(s, p) : 0;
+    if (views)
+        recomp_gles2_prepare_inspection(s, inputs);
     s->gl.UseProgram(p->id);
+    if (views)
+        s->gl.Uniform1i(p->has_texture, s->texture_enabled && (p->texture[0] || p->texture[1]));
     s->gl.Uniform4fv(p->uv_bounds, 1, uv_bounds);
     s->gl.Uniform4fv(p->prim, 1, s->prim);
     s->gl.Uniform4fv(p->env, 1, s->env);
@@ -92,16 +101,16 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     /* The liquid floor draws two passes with source-alpha blending. The
      * alpha mux multiplies TEXEL0 by PRIMITIVE, then carries it through the
      * second cycle. Extend coverage only when the base pass is fully opaque. */
-    if (!s->wireframe && !s->drawing_rectangle && !s->depth_test && s->texture_enabled && p->texture[0] &&
-        s->active_texture_opaque[0] && s->prim[3] == 1 && p->cycle == 1 && blender == 0x0010 &&
-        (s->other_low & 0x7ff8) == 0x4240 && (s->mux0 & 0x7e00) == 0x1600 && (s->mux1 & 0x00fc7e3f) == 0x00fc7e38) {
+    if (!s->drawing_rectangle && !s->depth_test && s->texture_enabled && p->texture[0] && s->active_texture_opaque[0] &&
+        s->prim[3] == 1 && p->cycle == 1 && blender == 0x0010 && (s->other_low & 0x7ff8) == 0x4240 &&
+        (s->mux0 & 0x7e00) == 0x1600 && (s->mux1 & 0x00fc7e3f) == 0x00fc7e38) {
         float sx = s->width * 0.5f, sy = s->height * 0.5f;
         cover_edges(s->batch, s->batch_count, sx, sy, 1);
         if (mid)
             cover_edges(recomp_gles2_midpoint_batch(s), s->batch_count, sx, sy, 1);
     }
 #ifndef __EMSCRIPTEN__
-    if (s->surface->pick_texture && !s->wireframe)
+    if (s->surface->pick_texture && s->view_mode == VIEW_FINAL)
         recomp_gles2_pick_batch(s, p);
 #endif
     bool compare_depth = s->depth_test && (s->other_low & 0x10);
@@ -134,7 +143,8 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     }
     /* Without forced blending, the final blender cycle outputs P. When P
      * selects framebuffer memory, keep the old color but still update Z. */
-    if (p->cycle < 2 && !force_blend && (blender >> 12) == 1) {
+    bool keep_color = p->cycle < 2 && !force_blend && (blender >> 12) == 1;
+    if (keep_color) {
         s->gl.Enable(GL_BLEND);
         s->gl.BlendFunc(GL_ZERO, GL_ONE);
     } else if (alpha_blend) {
@@ -167,19 +177,20 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
         s->gl.VertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, pick_offset));
     }
 #endif
-    if (s->wireframe && (!s->drawing_rectangle || s->texture_enabled))
-        recomp_gles2_draw_wireframe(s, p);
-    else
-        s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
+    if (views)
+        recomp_gles2_draw_diagnostics(s, p, inputs, keep_color, alpha_blend);
+    s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
 
     /* G_RM_RA_ZB_OPA_SURF can cover a native pixel whose center misses both
      * sides of a quantized seam. Keep the extra coverage behind every face
      * that already wrote depth. */
-    bool opaque_edges = !s->wireframe && !s->drawing_rectangle && s->rdp_perspective && s->color_siz >= 2 &&
-                        s->depth_test && p->cycle < 2 && blender == 0x0011 && (s->other_low & 0x7fff) == 0x2038;
+    bool opaque_edges = !s->drawing_rectangle && s->rdp_perspective && s->color_siz >= 2 && s->depth_test &&
+                        p->cycle < 2 && blender == 0x0011 && (s->other_low & 0x7fff) == 0x2038;
     if (opaque_edges)
         cover_background(s, p, s->batch);
 
+    if (views)
+        s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
     if (mid) {
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, mid->framebuffer);
         if (!s->drawing_rectangle)
@@ -190,6 +201,10 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
             cover_background(s, p, recomp_gles2_midpoint_batch(s));
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
     }
+    if (write_depth)
+        s->depth_epoch++;
+    if (views && s->surface->views.inspect_fbo)
+        s->surface->views.depth_epoch = s->depth_epoch;
     s->color_dirty = true;
     s->batch_count = 0;
 }
@@ -421,7 +436,9 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
                 return true;
             }
             if (cycle == 3) {
-                recomp_gles2_begin_wireframe_draw(s);
+                bool views = s->view_mode != VIEW_FINAL && s->color_siz >= 2;
+                if (views)
+                    recomp_gles2_prepare_views(s);
                 Surface *mid = s->interpolation ? recomp_gles2_midpoint_target(s) : NULL;
                 uint8_t p[4];
                 if (s->color_siz == 1) {
@@ -437,7 +454,10 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
                 s->gl.Enable(GL_SCISSOR_TEST);
                 s->gl.Scissor((GLint)(x0 * s->render_scale), (GLint)(((int)s->height - (int)y1) * (int)s->render_scale),
                               (GLsizei)((x1 - x0) * s->render_scale), (GLsizei)((y1 - y0) * s->render_scale));
-                s->gl.ClearColor((float)p[0] / 255, (float)p[1] / 255, (float)p[2] / 255, (float)p[3] / 255);
+                const GLfloat fill[] = {(float)p[0] / 255, (float)p[1] / 255, (float)p[2] / 255, (float)p[3] / 255};
+                s->gl.ClearColor(fill[0], fill[1], fill[2], fill[3]);
+                if (views)
+                    recomp_gles2_clear_views(s, fill);
                 clear_color(s, s->surface);
                 if (mid) {
                     s->gl.BindFramebuffer(GL_FRAMEBUFFER, mid->framebuffer);
@@ -579,7 +599,7 @@ static bool rdp_triangle_mesh(RecompRDPGles2 *s, const uint32_t *words, size_t c
         midpoint = recomp_gles2_midpoint_triangle(s, words[0] & 0xffff0000u, first, bias, painter_ordered);
     }
 
-    if (texture_edge && !s->wireframe) {
+    if (texture_edge) {
         cover_edges(s->batch + first, mesh.count, s->width * 0.5f, s->height * 0.5f, 1);
         if (midpoint)
             cover_edges(midpoint, mesh.count, s->width * 0.5f, s->height * 0.5f, 1);

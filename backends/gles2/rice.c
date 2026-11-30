@@ -7,6 +7,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+void rice_destroy(RiceState *state) {
+    if (state) {
+        for (unsigned i = 0; i < 512; ++i)
+            free(state->loads[i].bytes);
+        free(state);
+    }
+}
+
 static void capture_palette(RicePalette *p, unsigned dest, unsigned count, uint64_t serial, const uint8_t *ram,
                             size_t size, uint64_t source) {
     if (dest < 256 || dest >= 512)

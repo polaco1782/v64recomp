@@ -70,13 +70,35 @@ Set `RECOMP_GLES2_TEXTURE_EDITOR=0` to skip observing thumbnails. Passing
 `--texture-editor` or `--texture-pack ZIP` explicitly overrides this setting.
 Click a thumbnail to select it by itself. **Shift-click** another thumbnail to
 add it, or Shift-click a selected one to deselect it. Use the mouse wheel, **Page Up**, or **Page Down** to
-browse pages while keeping the selection. Click **Improve with AI** to send
-each selected native tile to signed-in Codex. The prompt asks Codex
+browse pages while keeping the selection. Click **Improve with AI** for one tile or
+**Improve each** to send each selected native tile to signed-in Codex separately. The prompt asks Codex
 to preserve its pattern, motif placement, repeat spacing, palette, lettering,
 tiling edges and transparency.
 It asks for clean contours and gradients with pixelation artifacts removed.
 The editor installs a PNG exactly **8× the native width and height**. A 32×16 tile
 becomes 256×128, including when you improve it again.
+
+For adjoining sign panels, animation frames, or other related artwork, click
+the first tile, then **Shift-click** the others in sequence. Numbers on the
+thumbnails show the order. Choose **Improve as set** with 2–8 tiles selected.
+**Set layout** tells the AI how the selection fits together. Click it to cycle
+through **Auto**, **Across**, **Down** and **Frames**. Select adjoining pieces
+left to right for Across or top to bottom for Down. Select animation frames in
+playback order for Frames. Auto stacks matching wide strips vertically, places
+matching tall strips side by side and otherwise uses a compact grid.
+
+The AI receives an enlarged reference with the original proportions, exact
+tile bounds and instructions to redraw the artwork in high definition. The
+editor checks each result at native scale for displaced features and changes
+in transparency. It also checks explicit joins for new seams and checks textured
+regions for a simple enlargement. If a check fails, the editor sends the model
+one correction describing the problem. A second failure leaves the pack intact.
+Accepted tiles keep the generated color and detail at 8× with the native alpha
+mask. A set is saved together.
+
+Single and grouped rebuilds use the proxy’s authenticated `/v1/images/create`
+route. The editor resolves it from the usual `/v1/textures/improve` URL or
+accepts the image route directly.
 
 Run `chatgpt_proxy` with `codex` on its `PATH` and signed in to ChatGPT as
 the account running the server. A proxy listening on loopback publishes its
@@ -96,27 +118,28 @@ the file must be owned by your user and private (0600). Never commit it.
 Without explicit settings the editor can discover a local proxy; the game does
 not start Codex directly.
 
-The editor restores the original tile's alpha mask at 8×, even if the
-generated PNG contains background pixels. Check the preview for exact motif and
-UV alignment before adopting an AI replacement. A proxy quota, rate, or busy
-response pauses the pending queue without overwriting the current replacement;
-resume manually after the issue clears.
+A proxy quota, rate, or busy response pauses the queue and preserves the
+current replacement. Resume manually after the issue clears.
 
-Click **Improve with AI** again to add more tiles while Codex works. The queue
-processes one tile at a time, skips tiles already queued, and continues after
-an individual failure. Close the editor to resume playing while the queue
-runs. Reopen it to see progress or add more tiles. Each successful edit is
-saved to the ZIP and the game reloads it automatically.
+You can add more tiles while Codex works. The queue
+processes one job at a time. A set counts as one job, including any corrective generation. Individual edits
+skip tiles already queued. A set requires every selected tile to be available.
+Close the editor to resume playing while the queue runs. The game shows the pending count and estimated local finish time in the
+top-right corner. A paused queue shows its pending count and pause status.
+Reopen the editor to add more tiles. Each successful edit is saved to the ZIP
+and the game reloads it automatically.
 With `--texture-pack`, the edit goes into that ZIP. Without a supplied pack,
 the editor creates `<data>/texture-overrides/textures.zip`. Each tile has its
 own `v64recomp/ai/<hash>.gles.png` entry. **Remove AI version** deletes that
 entry and restores the underlying dropped PNG, pack texture, or native tile.
 
-You can also drop a PNG onto a selected thumbnail. The editor saves it in
+Select one thumbnail and drop a PNG into the editor. The full image stretches
+to fill the native tile in both the gallery and the game. The editor keeps the
+PNG at its supplied resolution and saves it in
 `<data>/texture-overrides/<hash>.gles.png`. Use **Remove replacement** to
 delete a dropped PNG. If a tile has an AI version, remove it before dropping a new PNG onto that tile.
-All replacements must match the original aspect ratio,
-fit the GPU limit (up to 2048 px per side), and be at most 16 MiB on disk.
+Replacement PNGs must fit the GPU limit (up to 2048 px per side) and be at most
+16 MiB on disk. Rice pack images must match the native aspect ratio.
 **F5** refreshes the matches and switches between original and replacement textures.
 
 The loader and editor are built into every desktop GLES build.

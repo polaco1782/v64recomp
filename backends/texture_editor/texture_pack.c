@@ -1,6 +1,5 @@
 #include "texture_pack.h"
 #include "editor_ai.h"
-#include "rice.h"
 #include "runtime.h"
 #include "host.h"
 #include <SDL.h>
@@ -59,7 +58,6 @@ struct Gles2TexturePack {
 #endif
     RiceEntry *entries;
     size_t count;
-    RiceState *rice;
     char *overrides, *zip_path;
     Override *files, **by_key;
     size_t file_count, file_capacity, unidentified;
@@ -165,13 +163,13 @@ static void add_override(Gles2TexturePack *p, const char *name, unsigned zip_ind
     p->files[p->file_count++] = (Override){.id = id, .key = id, .zip_index = zip_index};
 }
 
-static bool index_zip(Gles2TexturePack *p, const char *title) {
+static void index_zip(Gles2TexturePack *p, const char *title) {
     unsigned total = mz_zip_reader_get_num_files(&p->zip);
     if (!total || total > 250000)
-        return false;
+        return;
     Part *parts = calloc(total, sizeof(*parts));
     if (!parts)
-        return false;
+        return;
     unsigned count = 0;
     for (unsigned i = 0; i < total; i++) {
         char path[4096];
@@ -219,7 +217,7 @@ static bool index_zip(Gles2TexturePack *p, const char *title) {
         SDL_free(parts[i].stem);
     free(parts);
     if (!p->count)
-        return false;
+        return;
     qsort(p->entries, p->count, sizeof(*p->entries), by_key);
     size_t kept = 0;
     for (size_t i = 0; i < p->count;) {
@@ -234,7 +232,6 @@ static bool index_zip(Gles2TexturePack *p, const char *title) {
         p->entries[kept++] = best;
     }
     p->count = kept;
-    return true;
 }
 
 static RiceEntry *find_key(Gles2TexturePack *p, const char *key) {
@@ -423,8 +420,7 @@ Gles2TexturePack *gles2_texture_pack_open(const char *path, const char *override
     if (path && *path) {
         p->zip_path = SDL_strdup(path);
         if (open_archive(p, path)) {
-            if (index_zip(p, title ? title : ""))
-                p->rice = calloc(1, sizeof(*p->rice));
+            index_zip(p, title ? title : "");
             fprintf(stderr, "GLES texture ZIP: %zu Rice IDs\n", p->count);
         } else if (getenv("RECOMP_TEXTURE_PACK") || errno != ENOENT)
             fprintf(stderr, "GLES could not open texture ZIP: %s\n", path);
@@ -434,17 +430,11 @@ Gles2TexturePack *gles2_texture_pack_open(const char *path, const char *override
 }
 
 bool gles2_texture_pack_enabled(const Gles2TexturePack *p) {
-    return p && (p->rice || p->file_count);
+    return p && (p->count || p->file_count);
 }
 
 bool gles2_texture_pack_has_rice(const Gles2TexturePack *p) {
-    return p && p->rice;
-}
-
-void gles2_texture_pack_record_load(Gles2TexturePack *p, uint64_t serial, const Tile *tile, uint32_t w0, uint32_t w1,
-                                    unsigned width, unsigned size, const TextureTransfer *dma, const uint8_t *ram,
-                                    size_t len, uint32_t addr) {
-    rice_record_load(p->rice, serial, tile, w0, w1, width, size, dma, ram, len, addr);
+    return p && p->count;
 }
 
 static bool decode_png(const uint8_t *bytes, size_t n, unsigned width, unsigned height, unsigned limit,
@@ -464,10 +454,8 @@ static bool decode_png(const uint8_t *bytes, size_t n, unsigned width, unsigned 
     return true;
 }
 
-bool gles2_texture_decode_png(const uint8_t *bytes, size_t n, unsigned width, unsigned height, unsigned limit,
-                              Gles2PackImage *image) {
-    return decode_png(bytes, n, width, height, width && height ? SDL_min(limit, (unsigned)GLES2_TEXTURE_MAX_SIDE) : 0,
-                      image);
+bool gles2_texture_decode_loose_png(const uint8_t *bytes, size_t n, unsigned limit, Gles2PackImage *image) {
+    return decode_png(bytes, n, 0, 0, SDL_min(limit, (unsigned)GLES2_TEXTURE_MAX_SIDE), image);
 }
 
 bool gles2_texture_decode_ai_png(const uint8_t *bytes, size_t n, Gles2PackImage *image) {
@@ -482,19 +470,19 @@ void gles2_texture_pack_free_image(Gles2PackImage *image) {
 static bool decode_entry(mz_zip_archive *zip, unsigned index, Gles2PackTile key, unsigned limit,
                          Gles2PackImage *image) {
     mz_zip_archive_file_stat stat;
-    if (index == NO_FILE || !mz_zip_reader_file_stat(zip, index, &stat) || !stat.m_uncomp_size ||
-        stat.m_uncomp_size > GLES2_TEXTURE_MAX_PNG_BYTES)
+    if (!key.width || !key.height || index == NO_FILE || !mz_zip_reader_file_stat(zip, index, &stat) ||
+        !stat.m_uncomp_size || stat.m_uncomp_size > GLES2_TEXTURE_MAX_PNG_BYTES)
         return false;
     size_t n = 0;
     void *bytes = mz_zip_reader_extract_to_heap(zip, index, &n, 0);
-    bool ok = gles2_texture_decode_png(bytes, n, key.width, key.height, limit, image);
+    bool ok = decode_png(bytes, n, key.width, key.height, SDL_min(limit, (unsigned)GLES2_TEXTURE_MAX_SIDE), image);
     mz_free(bytes);
     return ok;
 }
 
-static bool decode_local(Gles2TexturePack *p, Gles2PackTile key, unsigned limit, Gles2PackImage *image) {
+static bool decode_local(Gles2TexturePack *p, uint64_t id, unsigned limit, Gles2PackImage *image) {
     char *path = NULL;
-    if (SDL_asprintf(&path, "%s/%016" PRIx64 ".gles.png", p->overrides, key.hash) < 0)
+    if (SDL_asprintf(&path, "%s/%016" PRIx64 ".gles.png", p->overrides, id) < 0)
         return false;
     SDL_RWops *file = SDL_RWFromFile(path, "rb");
     SDL_free(path);
@@ -504,7 +492,7 @@ static bool decode_local(Gles2TexturePack *p, Gles2PackTile key, unsigned limit,
     size_t n = 0;
     void *bytes = size > 0 && size <= GLES2_TEXTURE_MAX_PNG_BYTES ? SDL_LoadFile_RW(file, &n, 0) : NULL;
     SDL_RWclose(file);
-    bool ok = gles2_texture_decode_png(bytes, n, key.width, key.height, limit, image);
+    bool ok = gles2_texture_decode_loose_png(bytes, n, limit, image);
     SDL_free(bytes);
     return ok;
 }
@@ -580,12 +568,8 @@ void gles2_texture_pack_close(Gles2TexturePack *p) {
     if (p->zip_file)
         fclose(p->zip_file);
 #endif
-    if (p->rice)
-        for (unsigned i = 0; i < 512; ++i)
-            free(p->rice->loads[i].bytes);
     gles2_texture_pack_flush_mappings(p);
     SDL_free(p->zip_path);
-    free(p->rice);
     free(p->entries);
     free(p->files);
     free(p->by_key);
@@ -699,18 +683,12 @@ bool gles2_texture_pack_local(const Gles2TexturePack *p, uint64_t hash, size_t *
     return find_override(p, hash, true, source);
 }
 
-Gles2PackStatus gles2_texture_pack_rice(Gles2TexturePack *p, Gles2PackTile key, const Tile *tile, unsigned tlut,
-                                        const Gles2RiceWord words[512], size_t *source) {
-    if (!p->rice)
-        return GLES2_PACK_MISS;
-    char keys[2][22];
-    if (!rice_keys(p->rice, tile, tlut, words, key.width, key.height, keys[0], keys[1]))
-        return GLES2_PACK_INCOMPLETE;
+bool gles2_texture_pack_rice(Gles2TexturePack *p, char keys[2][22], size_t *source) {
     RiceEntry *entry = find_rice(p, keys);
     if (!entry || entry->files.png == NO_FILE)
-        return GLES2_PACK_MISS;
+        return false;
     *source = (size_t)(entry - p->entries);
-    return GLES2_PACK_FOUND;
+    return true;
 }
 
 bool gles2_texture_pack_decode(Gles2TexturePack *p, size_t source, Gles2PackTile key, unsigned limit,
@@ -720,6 +698,5 @@ bool gles2_texture_pack_decode(Gles2TexturePack *p, size_t source, Gles2PackTile
     const Override *file = &p->files[source - p->count];
     if (file->zip_index != NO_FILE)
         return decode_entry(&p->zip, file->zip_index, key, limit, image);
-    key.hash = file->id;
-    return decode_local(p, key, limit, image);
+    return decode_local(p, file->id, limit, image);
 }

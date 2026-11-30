@@ -1,20 +1,27 @@
 #include "internal.h"
+#include <stb_easy_font.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-void recomp_gles2_create_surface(RecompRDPGles2 *s, Surface *f, unsigned width, unsigned height) {
-    f->valid = true;
-    f->width = width;
-    f->height = height;
-    s->gl.GenTextures(1, &f->texture);
-    s->gl.BindTexture(GL_TEXTURE_2D, f->texture);
+GLuint recomp_gles2_color_texture(RecompRDPGles2 *s, unsigned width, unsigned height) {
+    GLuint texture;
+    s->gl.GenTextures(1, &texture);
+    s->gl.BindTexture(GL_TEXTURE_2D, texture);
     s->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return texture;
+}
+
+void recomp_gles2_create_surface(RecompRDPGles2 *s, Surface *f, unsigned width, unsigned height) {
+    f->valid = true;
+    f->width = width;
+    f->height = height;
+    f->texture = recomp_gles2_color_texture(s, width, height);
     s->gl.GenFramebuffers(1, &f->framebuffer);
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, f->framebuffer);
     s->gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f->texture, 0);
@@ -34,6 +41,7 @@ void recomp_gles2_destroy_surface(RecompRDPGles2 *s, Surface *f) {
     if (f->pick_texture)
         s->gl.DeleteTextures(1, &f->pick_texture);
 #endif
+    recomp_gles2_destroy_views(s, f);
     if (s->last_display == f)
         s->last_display = NULL;
     if (f->reflection_texture)
@@ -90,6 +98,8 @@ DepthSurface *recomp_gles2_depth_surface(RecompRDPGles2 *s, unsigned width, unsi
         recomp_fail("GLES2 depth-image cache exhausted", s->depth_address);
     if (available->buffer)
         s->gl.DeleteRenderbuffers(1, &available->buffer);
+    if (available->wire_buffer)
+        s->gl.DeleteRenderbuffers(1, &available->wire_buffer);
     *available = (DepthSurface){.address = s->depth_address, .width = width, .height = height, .clear = true};
     s->gl.GenRenderbuffers(1, &available->buffer);
     s->gl.BindRenderbuffer(GL_RENDERBUFFER, available->buffer);
@@ -149,7 +159,9 @@ void recomp_gles2_bind_surface(RecompRDPGles2 *s) {
                 s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
             }
         }
+        s->depth_epoch++;
         depth->clear = false;
+        depth->wire_clear = true;
     }
 }
 
@@ -182,17 +194,37 @@ void recomp_gles2_store_reflection(RecompRDPGles2 *s, Surface *f) {
     s->gl.ActiveTexture(GL_TEXTURE1);
 }
 
-static void blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint framebuffer, int x, int y, int width,
-                         int height, bool color_correct) {
+void recomp_gles2_prepare_blit(RecompRDPGles2 *s, GLuint framebuffer, SDL_Rect viewport) {
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     s->gl.Disable(GL_SCISSOR_TEST);
     s->gl.Disable(GL_DEPTH_TEST);
     s->gl.Disable(GL_BLEND);
     s->gl.Disable(GL_CULL_FACE);
-    s->gl.Viewport(x, y, width, height);
+    s->gl.Viewport(viewport.x, viewport.y, viewport.w, viewport.h);
+    Vertex q[6] = {0};
+    const float xy[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
+    for (unsigned i = 0; i < 6; i++) {
+        q[i].position[0] = xy[i][0];
+        q[i].position[1] = xy[i][1];
+        q[i].position[3] = 1;
+        q[i].uv[0] = (xy[i][0] + 1) / 2;
+        q[i].uv[1] = (xy[i][1] + 1) / 2;
+    }
+    s->gl.BindBuffer(GL_ARRAY_BUFFER, s->buffer);
+    s->gl.BufferData(GL_ARRAY_BUFFER, sizeof(q), q, GL_STREAM_DRAW);
+    s->gl.EnableVertexAttribArray(0);
+    s->gl.EnableVertexAttribArray(2);
+    s->gl.VertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, position));
+    s->gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, uv));
+    s->textures_dirty = true;
+}
+
+void recomp_gles2_blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint texture, GLuint framebuffer, int x,
+                               int y, int width, int height, bool color_correct) {
+    recomp_gles2_prepare_blit(s, framebuffer, (SDL_Rect){x, y, width, height});
     s->gl.UseProgram(s->blit);
     if (s->screen_effects) {
-        bool show = color_correct && source->scene_depth && !s->wireframe;
+        bool show = color_correct && source->scene_depth;
         s->gl.ActiveTexture(GL_TEXTURE1);
         s->gl.BindTexture(GL_TEXTURE_2D, show ? source->scene_depth : s->white);
         bool level = show && source->reflection_serial;
@@ -221,25 +253,9 @@ static void blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint frameb
     s->gl.Uniform1f(s->blit_aa, color_correct && s->antialias ? 1.0f : 0.0f);
     s->gl.Uniform2f(s->blit_pixel, 1.0f / (float)source->width, 1.0f / (float)source->height);
     s->gl.ActiveTexture(GL_TEXTURE0);
-    s->gl.BindTexture(GL_TEXTURE_2D, source->texture);
+    s->gl.BindTexture(GL_TEXTURE_2D, texture);
     s->gl.Uniform1i(s->gl.GetUniformLocation(s->blit, "image"), 0);
-    Vertex q[6] = {0};
-    const float xy[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}};
-    for (unsigned i = 0; i < 6; i++) {
-        q[i].position[0] = xy[i][0];
-        q[i].position[1] = xy[i][1];
-        q[i].position[3] = 1;
-        q[i].uv[0] = (xy[i][0] + 1) / 2;
-        q[i].uv[1] = (xy[i][1] + 1) / 2;
-    }
-    s->gl.BindBuffer(GL_ARRAY_BUFFER, s->buffer);
-    s->gl.BufferData(GL_ARRAY_BUFFER, sizeof(q), q, GL_STREAM_DRAW);
-    s->gl.EnableVertexAttribArray(0);
-    s->gl.EnableVertexAttribArray(2);
-    s->gl.VertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, position));
-    s->gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, uv));
     s->gl.DrawArrays(GL_TRIANGLES, 0, 6);
-    s->textures_dirty = true;
 }
 
 /* Seed partial I8 draws from RAM. Fill mode repeats the four guest-order
@@ -315,7 +331,8 @@ void recomp_gles2_readback_color(RecompRDPGles2 *s) {
         if (!s->readback.valid)
             recomp_gles2_create_surface(s, &s->readback, width, height);
         /* Resolve at native resolution before packing pixels into guest RAM. */
-        blit_texture(s, s->surface, s->readback.framebuffer, 0, 0, (int)width, (int)height, false);
+        recomp_gles2_blit_texture(s, s->surface, s->surface->texture, s->readback.framebuffer, 0, 0, (int)width,
+                                  (int)height, false);
     }
     s->gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
     s->gl.ReadPixels(0, 0, (GLsizei)width, (GLsizei)height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
@@ -459,12 +476,60 @@ static void fit_aspect(int width, int height, double aspect, int *w, int *h) {
 }
 
 /* GL viewport and mouse picking use the same letterbox and drawable size. */
-static SDL_Rect display_rect(RecompRDPGles2 *s, const Surface *image, int width, int height) {
+SDL_Rect recomp_gles2_display_rect(RecompRDPGles2 *s, const Surface *image, int width, int height) {
     const double aspect =
         image != &s->cpu_image && s->presentation_aspect > 4.0f / 3 ? s->presentation_aspect : 4.0 / 3;
     int w, h;
     fit_aspect(width, height, aspect, &w, &h);
     return (SDL_Rect){(width - w) / 2, (height - h) / 2, w, h};
+}
+
+bool recomp_gles2_upload_label(RecompRDPGles2 *s, Surface *label, char *text, SDL_Color color) {
+    enum { status_padding = 5 };
+
+    int status_height = stb_easy_font_height(text) + 6;
+
+    int width = stb_easy_font_width(text) + 2 * status_padding;
+    SDL_Surface *bitmap = SDL_CreateRGBSurfaceWithFormat(0, width, status_height, 32, SDL_PIXELFORMAT_RGBA32);
+    if (!bitmap)
+        return false;
+
+    SDL_FillRect(bitmap, NULL, SDL_MapRGBA(bitmap->format, 16, 22, 32, 255));
+    Uint32 ink = SDL_MapRGBA(bitmap->format, color.r, color.g, color.b, 255);
+    // stb emits at most 16 quads per character. Allocate only when the label changes.
+    size_t bytes = (strlen(text) + 1) * 16 * 64;
+    void *vertices = malloc(bytes);
+    if (!vertices) {
+        SDL_FreeSurface(bitmap);
+        return false;
+    }
+    int quads = stb_easy_font_print(status_padding, 4, text, NULL, vertices, (int)bytes);
+    for (int i = 0; i < quads; ++i) {
+        float top_left[2], bottom_right[2];
+        memcpy(top_left, (char *)vertices + i * 64, sizeof(top_left));
+        memcpy(bottom_right, (char *)vertices + i * 64 + 32, sizeof(bottom_right));
+        SDL_Rect rect = {(int)top_left[0], status_height - (int)bottom_right[1], (int)(bottom_right[0] - top_left[0]),
+                         (int)(bottom_right[1] - top_left[1])};
+        SDL_FillRect(bitmap, &rect, ink);
+    }
+    free(vertices);
+
+    s->gl.ActiveTexture(GL_TEXTURE0);
+    if (!label->texture) {
+        s->gl.GenTextures(1, &label->texture);
+        s->gl.BindTexture(GL_TEXTURE_2D, label->texture);
+        s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    } else {
+        s->gl.BindTexture(GL_TEXTURE_2D, label->texture);
+    }
+    s->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, bitmap->w, bitmap->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, bitmap->pixels);
+    label->width = (unsigned)bitmap->w;
+    label->height = (unsigned)bitmap->h;
+    SDL_FreeSurface(bitmap);
+    return true;
 }
 
 static void draw_display(RecompRDPGles2 *s, Surface *image) {
@@ -474,19 +539,45 @@ static void draw_display(RecompRDPGles2 *s, Surface *image) {
     s->gl.Clear(GL_COLOR_BUFFER_BIT);
     int width, height;
     recomp_gles2_drawable_size(s, &width, &height);
-    SDL_Rect r = display_rect(s, image, width, height);
+    if (s->view_mode != VIEW_FINAL && image) {
+        recomp_gles2_draw_diagnostic_view(s, image, 0, width, height, true);
+        return;
+    }
+    SDL_Rect r = recomp_gles2_display_rect(s, image, width, height);
     if (image && r.w > 0 && r.h > 0)
-        blit_texture(s, image, 0, r.x, r.y, r.w, r.h, true);
+        recomp_gles2_blit_texture(s, image, image->texture, 0, r.x, r.y, r.w, r.h, true);
 }
 
 #ifndef __EMSCRIPTEN__
+static void draw_ai_status(RecompRDPGles2 *s) {
+    enum { status_margin = 8 };
+
+    char text[sizeof(s->ai_status_text)];
+    if (!gles2_editor_status_text(s->editor, text, sizeof(text)))
+        return;
+    int width, height;
+    recomp_gles2_drawable_size(s, &width, &height);
+    if (strcmp(s->ai_status_text, text)) {
+        if (!recomp_gles2_upload_label(s, &s->editor_status, text, (SDL_Color){73, 219, 179, 255}))
+            return;
+        SDL_strlcpy(s->ai_status_text, text, sizeof(s->ai_status_text));
+    }
+    int badge_height = (int)s->editor_status.height;
+    if (width <= 2 * status_margin || height < badge_height + 2 * status_margin)
+        return;
+    int span = SDL_min((int)s->editor_status.width, width - 2 * status_margin);
+    recomp_gles2_blit_texture(s, &s->editor_status, s->editor_status.texture, 0, width - span - status_margin,
+                              height - badge_height - status_margin, span, badge_height, false);
+}
+
 static void editor_context(RecompRDPGles2 *s) {
     if ((SDL_GL_GetCurrentContext() != s->context || SDL_GL_GetCurrentWindow() != s->window) &&
         SDL_GL_MakeCurrent(s->window, s->context))
         recomp_fail("cannot activate GLES texture picking context", 0);
 }
 
-void recomp_gles2_editor_display(RecompRDPGles2 *s, bool outlines, unsigned hovered) {
+void recomp_gles2_editor_display(void *context, bool outlines, unsigned hovered) {
+    RecompRDPGles2 *s = context;
     editor_context(s);
     draw_display(s, s->last_display);
     if (outlines && s->last_display)
@@ -496,9 +587,10 @@ void recomp_gles2_editor_display(RecompRDPGles2 *s, bool outlines, unsigned hove
     s->textures_dirty = true;
 }
 
-unsigned recomp_gles2_editor_hit(RecompRDPGles2 *s, int x, int y) {
+unsigned recomp_gles2_editor_hit(void *context, int x, int y) {
+    RecompRDPGles2 *s = context;
     Surface *f = s->last_display;
-    if (!f || !f->pick_texture || s->wireframe)
+    if (!f || !f->pick_texture || s->view_mode != VIEW_FINAL)
         return 0;
     editor_context(s);
     int width, height, logical_w, logical_h;
@@ -506,7 +598,7 @@ unsigned recomp_gles2_editor_hit(RecompRDPGles2 *s, int x, int y) {
     SDL_GetWindowSize(s->window, &logical_w, &logical_h);
     if (logical_w <= 0 || logical_h <= 0 || x < 0 || y < 0 || x >= logical_w || y >= logical_h)
         return 0;
-    SDL_Rect r = display_rect(s, f, width, height);
+    SDL_Rect r = recomp_gles2_display_rect(s, f, width, height);
     SDL_Point pos = {(int)((x + 0.5) * width / logical_w), height - 1 - (int)((y + 0.5) * height / logical_h)};
     if (!SDL_PointInRect(&pos, &r))
         return 0;
@@ -529,12 +621,12 @@ bool recomp_rdp_gles2_present(RecompRDPGles2 *s) {
 #endif
     Surface *image = display_image(s);
     Surface *native = image;
-    if (s->wireframe) {
+    if (s->view_mode != VIEW_FINAL) {
         /* Defer clearing the scanned-out target until its next color write.
          * Repeated VI ticks keep the image and split RDP passes accumulate. */
         for (unsigned i = 0; i < 8; i++)
             if (s->surfaces[i].valid && s->surfaces[i].address == s->present_address)
-                s->surfaces[i].clear_before_wireframe = true;
+                s->surfaces[i].views.clear_wire = true;
     } else if (s->interpolation)
         image = recomp_gles2_interpolated_display(s, native);
     s->last_display = image;
@@ -547,6 +639,7 @@ bool recomp_rdp_gles2_present(RecompRDPGles2 *s) {
     if (emscripten_webgl_commit_frame() != EMSCRIPTEN_RESULT_SUCCESS)
         recomp_fail("WebGL frame presentation failed", 0);
 #else
+    draw_ai_status(s);
     SDL_GL_SwapWindow(s->window);
 #endif
     recomp_gles2_bind_surface(s);
@@ -559,13 +652,20 @@ bool recomp_rdp_gles2_capture(RecompRDPGles2 *s, const char *path) {
     recomp_gles2_flush(s);
     Surface *f = s->interpolation && s->last_display ? s->last_display : display_image(s);
     unsigned width = f->width, height = f->height;
-    if (s->color_gamma != 1.0f || s->antialias ||
+    if (s->view_mode != VIEW_FINAL || s->color_gamma != 1.0f || s->antialias ||
         ((f->reflection_serial || s->show_reflections || s->show_occlusion || s->show_torches) && f->scene_depth)) {
         if (s->capture.valid && (s->capture.width != width || s->capture.height != height))
             recomp_gles2_destroy_surface(s, &s->capture);
         if (!s->capture.valid)
             recomp_gles2_create_surface(s, &s->capture, width, height);
-        blit_texture(s, f, s->capture.framebuffer, 0, 0, (int)width, (int)height, true);
+        if (s->view_mode != VIEW_FINAL) {
+            s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->capture.framebuffer);
+            s->gl.Disable(GL_SCISSOR_TEST);
+            s->gl.ClearColor(0, 0, 0, 1);
+            s->gl.Clear(GL_COLOR_BUFFER_BIT);
+            recomp_gles2_draw_diagnostic_view(s, f, s->capture.framebuffer, (int)width, (int)height, false);
+        } else
+            recomp_gles2_blit_texture(s, f, f->texture, s->capture.framebuffer, 0, 0, (int)width, (int)height, true);
     } else
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, f->framebuffer);
     uint8_t *pixels = malloc((size_t)width * height * 4);

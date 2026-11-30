@@ -163,9 +163,32 @@ EOF
 ./build/quake-us-debug/bin/quake-us --input /tmp/quake-input.txt --frames 900
 ```
 
-F6 toggles RDP wireframe in both Debug and Release. Triangles draw their edges,
-and textured HUD and background rectangles draw their outlines. Guest color and
-depth clears still run. Color readback includes the wireframe.
+**F6** advances one view per press in Debug and Release.
+
+| Press | View |
+| --- | --- |
+| 1 | Four panels showing Final frame, Color map, Texture blend, and Wireframe |
+| 2 | Four panels showing TEXEL0, TEXEL1, Dual-texture result, and Blend equation |
+| 3–9 | Fullscreen Color map, Texture blend, Wireframe, TEXEL0, TEXEL1, Dual-texture result, then Blend equation |
+| 10 | Fullscreen final frame |
+
+The final frame includes presentation effects. Color map shows material and vertex
+colors with texture color removed, preserving cutout silhouettes. Texture blend
+shows the unlit texture colors with the game's alpha and LOD weights. Wireframe
+shows triangle edges and rectangle outlines.
+
+Cyan contours mark visible surfaces that use both tiles in a single RDP draw.
+Hover over a contour or its interior in Texture blend to see three matching
+patches and the draw's RGB and alpha equations. On the dual-texture page, pointing
+at any panel selects the same surface in the equation panel. The inspector uses
+the center of the scene while gameplay has the mouse captured. F6 preserves
+gameplay mouse control throughout the cycle.
+
+The dual-texture panels show only qualifying surfaces. A tile used solely for
+alpha appears in grayscale. In the equations, T0 and T1 refer to the sampled
+tiles in either cycle, and prev is the previous cycle's output. Debug captures
+use the selected layout. Guest framebuffer reads use the normal color image.
+
 `RECOMP_DUKE_PERFORMANCE=1` and
 `RECOMP_NIGHTMARE_PERFORMANCE=1` retain those games' timing logs.
 

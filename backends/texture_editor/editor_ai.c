@@ -373,29 +373,38 @@ const char *gles2_archive_store_mappings(const char *zip, const Gles2TileMapping
     return error;
 }
 
-static const char *edit_ai_entry(const char *zip, uint64_t key, const void *png, size_t size) {
-    ArchiveEdit edit = {.data = png, .size = size};
+const char *gles2_ai_remove(const char *zip, uint64_t key) {
+    ArchiveEdit edit = {0};
     snprintf(edit.name, sizeof(edit.name), GLES2_AI_ENTRY, key);
     return edit_archive(zip, &edit, 1);
 }
 
-const char *gles2_ai_remove(const char *zip, uint64_t key) {
-    return edit_ai_entry(zip, key, NULL, 0);
-}
-
-const char *gles2_ai_improve(const uint8_t *rgba, unsigned width, unsigned height, const char *zip, uint64_t key,
-                             SDL_atomic_t *canceled, Gles2PackImage *image) {
-    const char *cancel_error = "Texture request canceled";
+const char *gles2_ai_improve(Gles2AiTile *tiles, unsigned count, const char *zip, Gles2AiLayout layout,
+                             SDL_atomic_t *canceled) {
+    if (!count || count > GLES2_AI_MAX_SET)
+        return "Invalid texture set size";
+    for (unsigned i = 0; i < count; ++i) {
+        Gles2PackImage native = tiles[i].native;
+        if (!native.pixels || !native.width || !native.height ||
+            native.width > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE ||
+            native.height > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE)
+            return "Invalid native texture dimensions";
+    }
     if (SDL_AtomicGet(canceled))
-        return cancel_error;
-    if (!rgba || !width || !height || width > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE ||
-        height > GLES2_TEXTURE_MAX_SIDE / GLES2_AI_SCALE)
-        return "Invalid native texture dimensions";
-
-    Gles2AiPng result = {0};
-    const char *error = gles2_ai_proxy_improve(rgba, width, height, canceled, image, &result);
-    if (!error)
-        error = SDL_AtomicGet(canceled) ? cancel_error : edit_ai_entry(zip, key, result.bytes, result.size);
-    free(result.bytes);
+        return "Texture request canceled";
+    Gles2AiPng results[GLES2_AI_MAX_SET] = {0};
+    const char *error = gles2_ai_proxy_improve(tiles, count, layout, canceled, results);
+    if (!error) {
+        ArchiveEdit edits[GLES2_AI_MAX_SET];
+        for (unsigned i = 0; i < count; ++i) {
+            snprintf(edits[i].name, sizeof(edits[i].name), GLES2_AI_ENTRY, tiles[i].key);
+            edits[i].data = results[i].bytes;
+            edits[i].size = results[i].size;
+        }
+        qsort(edits, count, sizeof(*edits), compare_edits);
+        error = SDL_AtomicGet(canceled) ? "Texture request canceled" : edit_archive(zip, edits, count);
+    }
+    for (unsigned i = 0; i < count; ++i)
+        free(results[i].bytes);
     return error;
 }

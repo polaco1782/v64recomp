@@ -57,29 +57,48 @@ static void texture_use(Program *p, unsigned item, bool rgb_multiplier, bool sec
         p->texture[item - 8] = true;
 }
 
+void recomp_gles2_reset_combiners(RecompRDPGles2 *s) {
+    // Inspector pixels encode indices into the split-view program cache.
+    for (unsigned i = 0; i < 8; i++)
+        recomp_gles2_destroy_inspection(s, &s->surfaces[i].views);
+    for (unsigned mode = 0; mode < 2; mode++) {
+        CombinerCache *cache = &s->combiner_cache[mode];
+        for (unsigned i = 0; i < cache->count; ++i)
+            s->gl.DeleteProgram(cache->programs[i].id);
+        memset(cache->programs, 0, cache->count * sizeof(*cache->programs));
+        cache->count = 0;
+    }
+}
+
 Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
+    CombinerCache *cache = &s->combiner_cache[s->view_mode != VIEW_FINAL];
     uint32_t cycle = (s->other_high >> 20) & 3;
-    for (unsigned i = 0; i < s->program_count; i++)
-        if (s->programs[i].mux0 == s->mux0 && s->programs[i].mux1 == s->mux1 && s->programs[i].cycle == cycle)
-            return &s->programs[i];
-    if (s->program_count == 256)
+    for (unsigned i = 0; i < cache->count; i++)
+        if (cache->programs[i].mux0 == s->mux0 && cache->programs[i].mux1 == s->mux1 &&
+            cache->programs[i].cycle == cycle)
+            return &cache->programs[i];
+    if (cache->count == 256)
         recomp_fail("GLES2 combiner program cache exhausted", s->mux1);
-    Program *p = &s->programs[s->program_count++];
+    Program *p = &cache->programs[cache->count++];
     p->mux0 = s->mux0;
     p->mux1 = s->mux1;
     p->cycle = cycle;
-    const char *pick_vertex = "", *pick_position = "", *pick_fragment = "", *pick_output = "";
+    const char *pick_vertex = "", *pick_position = "", *extra_outputs = "", *pick_output = "";
 #ifndef __EMSCRIPTEN__
-    if (s->editor) {
+    if (s->editor && s->view_mode == VIEW_FINAL) {
         pick_vertex = "in highp float pickOffset;uniform highp int pickBase;flat out highp int triangle;";
         pick_position = "triangle=pickBase+int(pickOffset);";
-        pick_fragment = "flat in highp int triangle;layout(location=2) out highp vec4 pickColor;";
+        extra_outputs = "flat in highp int triangle;layout(location=2) out highp vec4 pickColor;";
         /* Binary coverage for the ID attachment. With blending enabled a fully
          * transparent fragment preserves the previous triangle under it. */
         pick_output = "pickColor=vec4(vec3(ivec3(triangle,triangle>>8,triangle>>16)&255)/255.0,"
                       "combined.a>0.0 ? 1.0 : 0.0);";
     }
 #endif
+    if (s->view_mode != VIEW_FINAL)
+        extra_outputs =
+            "layout(location=2) out vec4 colorMap;layout(location=3) out vec4 textureBlend;uniform bool hasTexture;"
+            "uniform bool inspection,inspectionBlend;uniform highp int inspectionID,alphaTiles;";
     const char *vs[] = {"#version 300 es\n", pick_vertex,
                         "in vec4 position;in vec4 color;in vec2 uv;in float fogv;in float reciprocal;"
                         "out vec4 shade;out vec2 texcoord;out float fogfactor;out float invw;"
@@ -99,26 +118,21 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         "if(o.w<0.5){if(w.y>0.0){p.y=mod(p.y,w.y*(w.w>0.0?2.0:1.0));"
         "if(w.w>0.0)p.y=min(p.y,w.y*2.0-1.0-p.y);}p.y=clamp(p.y,0.0,d.y-1.0);}"
         "return (p+vec2(0.5))/d.xy;}"
-        "void main(){vec2 sourceUV=texcoord;"
-        "if(rdpPerspective>0.5){sourceUV=invw<=0.0?vec2(1023.96875):"
-        "clamp(texcoord/invw*16384.0,vec2(-1024.0),vec2(1023.96875));}"
-        "vec2 dx=dFdx(sourceUV),dy=dFdy(sourceUV);"
-        /* At higher render scales, keep edge fragments within the native rectangle samples. */
-        "sourceUV=clamp(sourceUV,uvBounds.xy,uvBounds.zw);"
-        "vec4 t0=textureGrad(tex0,coord(sourceUV,dim0,origin0,wrap0),dx*dim0.zw/dim0.xy,dy*dim0.zw/dim0.xy);"
-        "vec4 t1=textureGrad(tex1,coord(sourceUV,dim1,origin1,wrap1),dx*dim1.zw/dim1.xy,dy*dim1.zw/dim1.xy);"
-        "float noise=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5);vec4 combined=vec4(0.0);",
-        pick_fragment,
-        s->screen_effects ? "layout(location=1) out vec4 sceneDepth;uniform bool recordDepth,blended;" : "");
+        "vec4 combine(vec4 t0,vec4 t1,float noise,out float compareAlpha,out vec3 layers){"
+        "vec4 combined=vec4(0.0);layers=vec3(0.0);",
+        extra_outputs,
+        s->screen_effects ? "layout(location=1) out vec4 sceneDepth;uniform bool recordDepth,blended;"
+                          : (s->view_mode != VIEW_FINAL ? "layout(location=1) out vec4 sceneDepth;" : ""));
     if (cycle == 2) {
         pos += snprintf(fs + pos, sizeof(fs) - (size_t)pos, "combined=t0;");
         p->texture[0] = true;
     }
+    DiagnosticCycle diagnostic = {0};
     for (unsigned c = cycle == 1 ? 0 : 1; c < 2 && cycle != 2; c++) {
         bool second_cycle = cycle == 1 && c == 1;
         if (second_cycle)
             pos += snprintf(fs + pos, sizeof(fs) - (size_t)pos,
-                            "float compareAlpha=combined.a;vec4 previousTexel=t0;t0=t1;t1=previousTexel;");
+                            "compareAlpha=combined.a;vec4 previousTexel=t0;t0=t1;t1=previousTexel;");
         unsigned a = c ? (s->mux0 >> 5) & 15 : (s->mux0 >> 20) & 15, b = c ? (s->mux1 >> 24) & 15 : s->mux1 >> 28;
         unsigned m = c ? s->mux0 & 31 : (s->mux0 >> 15) & 31, d = c ? (s->mux1 >> 6) & 7 : (s->mux1 >> 15) & 7;
         unsigned aa = c ? (s->mux1 >> 21) & 7 : (s->mux0 >> 12) & 7, ab = c ? (s->mux1 >> 3) & 7 : (s->mux1 >> 12) & 7;
@@ -135,15 +149,39 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
             texture_use(p, ab, false, second_cycle);
             texture_use(p, ac, false, second_cycle);
         }
+        const char *rgb[] = {rgb_source(a, 0), rgb_source(b, 1), rgb_source(m, 2), rgb_source(d, 3)};
+        const char *alpha[] = {alpha_source(aa, false), alpha_source(ab, false), alpha_source(ac, true),
+                               alpha_source(ad, false)};
+        if (s->view_mode != VIEW_FINAL) {
+            unsigned selectors[] = {a, b, m, d};
+            pos += recomp_gles2_diagnostic_cycle(fs + pos, sizeof(fs) - (size_t)pos, p, &diagnostic, c, selectors, rgb,
+                                                 alpha);
+        }
         pos +=
             snprintf(fs + pos, sizeof(fs) - (size_t)pos, "combined=clamp(vec4((%s-%s)*%s+%s,(%s-%s)*%s+%s),0.0,1.0);",
-                     rgb_source(a, 0), rgb_source(b, 1), rgb_source(m, 2), rgb_source(d, 3), alpha_source(aa, false),
-                     alpha_source(ab, false), alpha_source(ac, true), alpha_source(ad, false));
+                     rgb[0], rgb[1], rgb[2], rgb[3], alpha[0], alpha[1], alpha[2], alpha[3]);
     }
+    const char *main_shader =
+        "void main(){vec2 sourceUV=texcoord;"
+        "if(rdpPerspective>0.5){sourceUV=invw<=0.0?vec2(1023.96875):"
+        "clamp(texcoord/invw*16384.0,vec2(-1024.0),vec2(1023.96875));}"
+        "vec2 dx=dFdx(sourceUV),dy=dFdy(sourceUV);"
+        /* At higher render scales, keep edge fragments within the native rectangle samples. */
+        "sourceUV=clamp(sourceUV,uvBounds.xy,uvBounds.zw);"
+        "vec4 t0=textureGrad(tex0,coord(sourceUV,dim0,origin0,wrap0),dx*dim0.zw/dim0.xy,dy*dim0.zw/dim0.xy);"
+        "vec4 t1=textureGrad(tex1,coord(sourceUV,dim1,origin1,wrap1),dx*dim1.zw/dim1.xy,dy*dim1.zw/dim1.xy);"
+        "float noise=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5);float compareAlpha;"
+        "vec3 layers;vec4 combined=combine(t0,t1,noise,compareAlpha,layers);";
+    // Evaluate the same mux with opaque white texels to isolate its material and vertex colors.
+    // Use the textured alpha for both outputs so cutouts retain their silhouettes.
+    pos += snprintf(fs + pos, sizeof(fs) - (size_t)pos,
+                    "%sreturn combined;}%sif(compareAlpha<alphatest||combined.a<coverageAlpha)discard;",
+                    cycle == 1 ? "" : "compareAlpha=combined.a;", main_shader);
+    if (s->view_mode != VIEW_FINAL)
+        pos += recomp_gles2_diagnostic_outputs(fs + pos, sizeof(fs) - (size_t)pos, p);
     snprintf(fs + pos, sizeof(fs) - (size_t)pos,
-             "if(%s<alphatest||combined.a<coverageAlpha)discard;"
              "combined.rgb=mix(combined.rgb,fogc.rgb,clamp(fogfactor*fogen,0.0,1.0));outputColor=combined;%s%s}",
-             cycle == 1 ? "compareAlpha" : "combined.a", pick_output,
+             pick_output,
              s->screen_effects ? "float z=recordDepth ? 1.0+round(gl_FragCoord.z*16777214.0) : 0.0;"
                                  "vec3 bytes=vec3(floor(z/65536.0),mod(floor(z/256.0),256.0),mod(z,256.0));"
                                  "float replace=(!blended || combined.a>=(recordDepth ? 0.95 : 0.05)) ? 1.0 : 0.0;"
@@ -158,7 +196,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     for (unsigned i = 0; i < 5; i++)
         s->gl.BindAttribLocation(p->id, i, attrs[i]);
 #ifndef __EMSCRIPTEN__
-    if (s->editor)
+    if (s->editor && s->view_mode == VIEW_FINAL)
         s->gl.BindAttribLocation(p->id, 5, "pickOffset");
 #endif
     s->gl.LinkProgram(p->id);
@@ -172,12 +210,19 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         fprintf(stderr, "%s\n", log);
         recomp_fail("GLES2 combiner link failed", 0);
     }
+    if (s->view_mode != VIEW_FINAL) {
+        p->has_texture = s->gl.GetUniformLocation(p->id, "hasTexture");
+        p->inspection = s->gl.GetUniformLocation(p->id, "inspection");
+        p->inspection_id = s->gl.GetUniformLocation(p->id, "inspectionID");
+        p->inspection_blend = s->gl.GetUniformLocation(p->id, "inspectionBlend");
+        p->alpha_tiles = s->gl.GetUniformLocation(p->id, "alphaTiles");
+    }
     if (s->screen_effects) {
         p->record_depth = s->gl.GetUniformLocation(p->id, "recordDepth");
         p->blended = s->gl.GetUniformLocation(p->id, "blended");
     }
 #ifndef __EMSCRIPTEN__
-    if (s->editor)
+    if (s->editor && s->view_mode == VIEW_FINAL)
         p->pick_base = s->gl.GetUniformLocation(p->id, "pickBase");
 #endif
     p->prim = s->gl.GetUniformLocation(p->id, "prim");

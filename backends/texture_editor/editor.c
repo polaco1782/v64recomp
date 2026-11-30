@@ -1,4 +1,8 @@
-#include "internal.h"
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "editor.h"
+#include <time.h>
 #include "editor_ai.h"
 #include "texture_pack.h"
 #include "host.h"
@@ -32,27 +36,29 @@ typedef struct Thumbnail {
     uint64_t key, frame, ai_id, loose_id;
     struct Thumbnail *newer, *older, *next_hash;
     unsigned width, height, gallery_index;
-    bool replaced, ai, loose, selected;
+    bool replaced, ai, loose;
+    unsigned selection_order; /* One-based, zero when unselected. */
     uint8_t *original;
     Gles2EditorPreview preview;
 } Thumbnail;
 
 typedef struct AiRequest {
     struct AiRequest *next;
-    uint64_t key;
-    unsigned width, height;
+    unsigned count;
+    Gles2AiLayout layout;
     char *zip;
     SDL_atomic_t canceled, done;
-    Gles2PackImage image;
     const char *error;
-    uint8_t original[];
+    Gles2AiTile tiles[];
 } AiRequest;
 
 struct Gles2TextureEditor {
     char *directory;
     unsigned limit;
+    Gles2AiLayout layout;
     AiRequest *first, *last;
     SDL_Thread *worker;
+    uint64_t ai_started_ns, ai_average_ns;
     unsigned pending;
     bool ai_paused;
     char ai_status[128];
@@ -62,10 +68,11 @@ struct Gles2TextureEditor {
     unsigned count, focus, selected_count, page;
 };
 
-static void sample(Gles2EditorPreview *t, unsigned width, unsigned height, const uint8_t *rgba) {
-    unsigned longest = SDL_max(width, height);
-    t->width = SDL_max(1u, thumb_side * width / longest);
-    t->height = SDL_max(1u, thumb_side * height / longest);
+static void sample(Gles2EditorPreview *t, unsigned tile_width, unsigned tile_height, unsigned width, unsigned height,
+                   const uint8_t *rgba) {
+    unsigned longest = SDL_max(tile_width, tile_height);
+    t->width = SDL_max(1u, thumb_side * tile_width / longest);
+    t->height = SDL_max(1u, thumb_side * tile_height / longest);
     for (unsigned y = 0; y < t->height; ++y)
         for (unsigned x = 0; x < t->width; ++x) {
             size_t offset = ((size_t)(y * height / t->height) * width + x * width / t->width) * 4;
@@ -73,12 +80,13 @@ static void sample(Gles2EditorPreview *t, unsigned width, unsigned height, const
         }
 }
 
-Gles2EditorPreview *gles2_editor_make_preview(unsigned width, unsigned height, const uint8_t *rgba) {
-    if (!width || !height || width > 4096 || height > 4096 || !rgba)
+Gles2EditorPreview *gles2_editor_make_preview(unsigned tile_width, unsigned tile_height, const Gles2PackImage *image) {
+    if (!tile_width || !tile_height || tile_width > 4096 || tile_height > 4096 || !image || !image->pixels ||
+        !image->width || !image->height)
         return NULL;
     Gles2EditorPreview *preview = calloc(1, sizeof(*preview));
     if (preview)
-        sample(preview, width, height, rgba);
+        sample(preview, tile_width, tile_height, image->width, image->height, image->pixels);
     return preview;
 }
 
@@ -98,13 +106,13 @@ static const char *install(const char *source, const char *directory, Thumbnail 
     Gles2PackImage image = {0};
     const char *error = NULL;
     char *target = NULL;
-    if (!gles2_texture_decode_png(bytes, n, t->width, t->height, limit, &image))
-        error = "Select a valid PNG with the original aspect ratio and size within the texture limit";
+    if (!gles2_texture_decode_loose_png(bytes, n, limit, &image))
+        error = "Select a valid PNG within the texture size limit";
     else if (SDL_asprintf(&target, "%s/%016" PRIx64 ".gles.png", directory, t->key) < 0 ||
              !recomp_create_directories(directory) || !recomp_save_image(target, bytes, n))
         error = "Could not save replacement";
     else {
-        sample(&t->preview, image.width, image.height, image.pixels);
+        sample(&t->preview, t->width, t->height, image.width, image.height, image.pixels);
         t->loose_id = t->key;
         t->replaced = t->loose = true;
     }
@@ -176,15 +184,22 @@ static void forget_oldest(Gles2TextureEditor *s) {
     --s->count;
 }
 
+static void free_request(AiRequest *request) {
+    for (unsigned i = 0; i < request->count; ++i) {
+        free(request->tiles[i].native.pixels);
+        gles2_texture_pack_free_image(&request->tiles[i].improved);
+    }
+    SDL_free(request->zip);
+    free(request);
+}
+
 static void pop_request(Gles2TextureEditor *s) {
     AiRequest *request = s->first;
     s->first = request->next;
     if (!s->first)
         s->last = NULL;
     --s->pending;
-    gles2_texture_pack_free_image(&request->image);
-    SDL_free(request->zip);
-    free(request);
+    free_request(request);
 }
 
 void gles2_editor_destroy(Gles2TextureEditor *s) {
@@ -280,7 +295,7 @@ void gles2_editor_observe(Gles2TextureEditor *editor, uint64_t key, unsigned wid
         uint8_t *original = allocate_original(t);
         if (original)
             memcpy(original, rgba, (size_t)width * height * 4);
-        sample(&t->preview, width, height, rgba);
+        sample(&t->preview, t->width, t->height, width, height, rgba);
     }
 }
 
@@ -315,10 +330,10 @@ static const char *remove_replacement(Thumbnail *t, Gles2TextureEditor *editor, 
     Gles2PackImage image;
     Gles2PackTile tile = {t->key, t->width, t->height};
     if (t->replaced && gles2_texture_pack_decode(pack, source, tile, editor->limit, &image)) {
-        sample(&t->preview, image.width, image.height, image.pixels);
+        sample(&t->preview, t->width, t->height, image.width, image.height, image.pixels);
         gles2_texture_pack_free_image(&image);
     } else if (t->original)
-        sample(&t->preview, t->width, t->height, t->original);
+        sample(&t->preview, t->width, t->height, t->width, t->height, t->original);
     else
         t->preview.width = 0;
     gles2_texture_pack_close(pack);
@@ -326,7 +341,11 @@ static const char *remove_replacement(Thumbnail *t, Gles2TextureEditor *editor, 
 }
 
 static const SDL_Rect improve_button = {margin, grid_height + 34, 124, 22};
-static const SDL_Rect remove_button = {margin + 132, grid_height + 34, 144, 22};
+static const SDL_Rect selection_button = {margin + 132, grid_height + 34, 144, 22};
+
+static const SDL_Rect layout_button = {margin + 284, grid_height + 34, 155, 22};
+static const char *const layout_labels[GLES2_AI_LAYOUT_COUNT] = {"Set layout: Auto", "Set layout: Across",
+                                                                 "Set layout: Down", "Set layout: Frames"};
 
 enum SelectionMode { SELECT_ONLY, SELECT_ADD, SELECT_TOGGLE };
 
@@ -335,35 +354,38 @@ static void select_tile(Gles2TextureEditor *s, unsigned index, enum SelectionMod
     s->page = index / page_size * page_size;
     if (mode == SELECT_ONLY) {
         for (unsigned i = 0; i < s->count; ++i)
-            s->items[i]->selected = false;
+            s->items[i]->selection_order = 0;
         s->selected_count = 0;
     }
-    if (mode == SELECT_TOGGLE && t->selected) {
-        t->selected = false;
+    if (mode == SELECT_TOGGLE && t->selection_order) {
+        for (unsigned i = 0; i < s->count; ++i)
+            if (s->items[i]->selection_order > t->selection_order)
+                --s->items[i]->selection_order;
+        t->selection_order = 0;
         --s->selected_count;
         if (s->focus == index && s->selected_count)
             for (unsigned i = 0; i < s->count; ++i)
-                if (s->items[i]->selected) {
+                if (s->items[i]->selection_order) {
                     s->focus = i;
                     break;
                 }
     } else {
-        if (!t->selected)
-            ++s->selected_count;
-        t->selected = true;
+        if (!t->selection_order)
+            t->selection_order = ++s->selected_count;
         s->focus = index;
     }
 }
 
 static bool is_queued(const Gles2TextureEditor *s, uint64_t key) {
     for (const AiRequest *request = s->first; request; request = request->next)
-        if (request->key == key)
-            return true;
+        for (unsigned i = 0; i < request->count; ++i)
+            if (request->tiles[i].key == key)
+                return true;
     return false;
 }
 
 static bool can_queue(const Gles2TextureEditor *s, const Thumbnail *t) {
-    return t->selected && t->original && t->width <= s->limit / GLES2_AI_SCALE &&
+    return t->selection_order && t->original && t->width <= s->limit / GLES2_AI_SCALE &&
            t->height <= s->limit / GLES2_AI_SCALE && !is_queued(s, t->key);
 }
 
@@ -374,28 +396,64 @@ static bool can_improve(const Gles2TextureEditor *s) {
     return false;
 }
 
-static const char *queue_selection(Gles2TextureEditor *s, const char *zip) {
+static const char *set_unavailable(const Gles2TextureEditor *s) {
+    if (s->selected_count < 2 || s->selected_count > GLES2_AI_MAX_SET)
+        return "Select 2 to 8 tiles to improve as a set";
+    for (unsigned i = 0; i < s->count; ++i)
+        if (s->items[i]->selection_order && !can_queue(s, s->items[i]))
+            return "Each tile in the set needs an available native source, supported size and no pending edit";
+    return NULL;
+}
+
+static const char *queue_tiles(Gles2TextureEditor *s, const char *zip, const Thumbnail **ordered, unsigned count) {
+    AiRequest *request = calloc(1, sizeof(*request) + count * sizeof(*request->tiles));
+    if (!request)
+        return "Out of memory queuing textures";
+    request->count = count;
+    request->layout = count > 1 ? s->layout : GLES2_AI_AUTO;
+    request->zip = SDL_strdup(zip);
+    for (unsigned i = 0; i < count; ++i) {
+        const Thumbnail *t = ordered[i];
+        size_t bytes = (size_t)t->width * t->height * 4;
+        Gles2AiTile *tile = &request->tiles[i];
+        tile->key = t->key;
+        tile->native = (Gles2PackImage){.width = t->width, .height = t->height, .pixels = malloc(bytes)};
+        if (!request->zip || !tile->native.pixels) {
+            free_request(request);
+            return "Out of memory queuing textures";
+        }
+        memcpy(tile->native.pixels, t->original, bytes);
+    }
+    if (s->last)
+        s->last->next = request;
+    else
+        s->first = request;
+    s->last = request;
+    ++s->pending;
+    return NULL;
+}
+
+static const char *queue_selection(Gles2TextureEditor *s, const char *zip, bool set) {
+    const Thumbnail *ordered[GLES2_AI_MAX_SET];
+    if (set) {
+        const char *error = set_unavailable(s);
+        if (error)
+            return error;
+        for (unsigned i = 0; i < s->count; ++i) {
+            const Thumbnail *t = s->items[i];
+            if (t->selection_order)
+                ordered[t->selection_order - 1] = t;
+        }
+        return queue_tiles(s, zip, ordered, s->selected_count);
+    }
     unsigned added = 0;
     for (unsigned i = 0; i < s->count; ++i) {
         const Thumbnail *t = s->items[i];
         if (!can_queue(s, t))
             continue;
-        size_t bytes = (size_t)t->width * t->height * 4;
-        AiRequest *request = calloc(1, sizeof(*request) + bytes);
-        if (!request || !(request->zip = SDL_strdup(zip))) {
-            free(request);
-            return "Could not queue all selected tiles: out of memory";
-        }
-        request->key = t->key;
-        request->width = t->width;
-        request->height = t->height;
-        memcpy(request->original, t->original, bytes);
-        if (s->last)
-            s->last->next = request;
-        else
-            s->first = request;
-        s->last = request;
-        ++s->pending;
+        const char *error = queue_tiles(s, zip, &t, 1);
+        if (error)
+            return error;
         ++added;
     }
     return added < s->selected_count ? "Skipped unavailable or already queued tiles" : NULL;
@@ -406,8 +464,8 @@ static const char *queue_selection(Gles2TextureEditor *s, const char *zip) {
  * tile. */
 static int SDLCALL run_ai_request(void *data) {
     AiRequest *request = data;
-    request->error = gles2_ai_improve(request->original, request->width, request->height, request->zip, request->key,
-                                      &request->canceled, &request->image);
+    request->error =
+        gles2_ai_improve(request->tiles, request->count, request->zip, request->layout, &request->canceled);
     SDL_AtomicSet(&request->done, 1);
     return 0;
 }
@@ -417,6 +475,7 @@ static bool update_ai(Gles2TextureEditor *s, bool *changed) {
         return false;
     AiRequest *request = s->first;
     if (!s->worker) {
+        s->ai_started_ns = recomp_monotonic_ns();
         s->worker = SDL_CreateThread(run_ai_request, "gles2-texture-ai", request);
         if (s->worker)
             return false;
@@ -428,16 +487,26 @@ static bool update_ai(Gles2TextureEditor *s, bool *changed) {
         s->worker = NULL;
     }
     if (!request->error) {
-        Thumbnail *t = find(s, request->key);
-        if (t) {
-            sample(&t->preview, request->image.width, request->image.height, request->image.pixels);
-            t->ai_id = t->key;
-            t->ai = t->replaced = true;
+        uint64_t duration = recomp_monotonic_ns() - s->ai_started_ns;
+        s->ai_average_ns = s->ai_average_ns ? (s->ai_average_ns * 3 + duration) / 4 : duration;
+        for (unsigned i = 0; i < request->count; ++i) {
+            const Gles2AiTile *tile = &request->tiles[i];
+            Thumbnail *t = find(s, tile->key);
+            if (t) {
+                sample(&t->preview, t->width, t->height, tile->improved.width, tile->improved.height,
+                       tile->improved.pixels);
+                t->ai_id = t->key;
+                t->ai = t->replaced = true;
+            }
         }
         *changed = true;
     }
-    snprintf(s->ai_status, sizeof(s->ai_status), "%016" PRIx64 ": %s", request->key,
-             request->error ? request->error : "Saved AI replacement to ZIP");
+    if (request->count > 1)
+        snprintf(s->ai_status, sizeof(s->ai_status), "%u-tile set: %s", request->count,
+                 request->error ? request->error : "Saved matched textures to ZIP");
+    else
+        snprintf(s->ai_status, sizeof(s->ai_status), "%016" PRIx64 ": %s", request->tiles[0].key,
+                 request->error ? request->error : "Saved AI replacement to ZIP");
     SDL_Log("GLES2 texture editor: %s", s->ai_status);
     if (gles2_ai_pause_for_error(request->error)) {
         s->ai_paused = true;
@@ -452,6 +521,38 @@ bool gles2_editor_poll_ai(Gles2TextureEditor *s) {
     bool changed = false;
     update_ai(s, &changed);
     return changed;
+}
+
+bool gles2_editor_status_text(const Gles2TextureEditor *s, char *text, size_t size) {
+    if (!s || !s->pending)
+        return false;
+    if (s->ai_paused) {
+        snprintf(text, size, "AI edits: %u pending | Paused", s->pending);
+    } else {
+        const double ns_per_second = 1e9;
+        double typical = s->ai_average_ns ? s->ai_average_ns / ns_per_second : 75.0;
+        double elapsed = s->worker ? (recomp_monotonic_ns() - s->ai_started_ns) / ns_per_second : 0.0;
+        double current = SDL_max(typical - elapsed, SDL_max(typical / 4, 1.0));
+        double seconds_remaining = typical * (s->pending - 1) + current;
+        char clock[8] = {0};
+        struct timespec now;
+        struct tm local;
+        if (timespec_get(&now, TIME_UTC) == TIME_UTC) {
+            time_t finish = now.tv_sec + (time_t)(now.tv_nsec / 1e9 + seconds_remaining);
+#ifdef _WIN32
+            if (!localtime_s(&local, &finish))
+#else
+            if (localtime_r(&finish, &local))
+#endif
+                strftime(clock, sizeof(clock), "%H:%M", &local);
+        }
+        if (*clock)
+            snprintf(text, size, "AI edits: %u pending | ETA ~%s", s->pending, clock);
+        else
+            snprintf(text, size, "AI edits: %u pending | ETA ~%" PRIu64 "m", s->pending,
+                     ((uint64_t)seconds_remaining + 59) / 60);
+    }
+    return true;
 }
 
 static void button(SDL_Renderer *r, const SDL_Rect *rect, const char *label, bool enabled) {
@@ -471,7 +572,8 @@ static void paint(SDL_Renderer *renderer, Gles2TextureEditor *state, const char 
     for (unsigned i = page; i < SDL_min(page + page_size, state->count); i++) {
         const Thumbnail *t = state->items[i];
         SDL_Rect bounds = cell(i - page);
-        color(renderer, t->selected ? 110 : 57, t->selected ? 228 : (t->replaced ? 136 : 60), t->selected ? 255 : 67);
+        color(renderer, t->selection_order ? 110 : 57, t->selection_order ? 228 : (t->replaced ? 136 : 60),
+              t->selection_order ? 255 : 67);
         SDL_RenderFillRect(renderer, &bounds);
         if (!t->preview.width)
             continue;
@@ -495,6 +597,15 @@ static void paint(SDL_Renderer *renderer, Gles2TextureEditor *state, const char 
                 SDL_RenderCopy(renderer, image, NULL, &preview);
             SDL_DestroyTexture(image);
         }
+        if (state->selected_count > 1 && t->selection_order) {
+            char number[16];
+            snprintf(number, sizeof(number), "%u", t->selection_order);
+            SDL_Rect badge = {bounds.x + 2, bounds.y + 2, stb_easy_font_width(number) + 6, 14};
+            color(renderer, 25, 27, 31);
+            SDL_RenderFillRect(renderer, &badge);
+            color(renderer, 255, 255, 255);
+            draw_text(renderer, badge.x + 3, badge.y + 3, number);
+        }
     }
     color(renderer, 211, 222, 233);
     char label[100];
@@ -514,15 +625,30 @@ static void paint(SDL_Renderer *renderer, Gles2TextureEditor *state, const char 
     color(renderer, 110, 228, 255);
     Thumbnail *t = state->selected_count == 1 ? state->items[state->focus] : NULL;
     bool ready = can_improve(state);
-    button(renderer, &improve_button, state->ai_paused ? "Resume AI queue" : "Improve with AI",
+    button(renderer, &improve_button,
+           state->ai_paused            ? "Resume AI queue"
+           : state->selected_count > 1 ? "Improve each"
+                                       : "Improve with AI",
            state->ai_paused || ready);
-    button(renderer, &remove_button, t && t->ai ? "Remove AI version" : "Remove replacement",
-           !state->first && t && (t->ai || t->loose));
+    if (state->selected_count > 1) {
+        button(renderer, &layout_button, layout_labels[state->layout], true);
+        button(renderer, &selection_button, "Improve as set", !set_unavailable(state));
+    } else
+        button(renderer, &selection_button, t && t->ai ? "Remove AI version" : "Remove replacement",
+               !state->first && t && (t->ai || t->loose));
     color(renderer, 110, 228, 255);
     if (state->first) {
-        snprintf(label, sizeof(label), "AI queue%s: %u remaining / %016" PRIx64, state->ai_paused ? " paused" : "",
-                 state->pending, state->first->key);
+        if (state->first->count > 1)
+            snprintf(label, sizeof(label), "AI queue%s: %u remaining / %u-tile set", state->ai_paused ? " paused" : "",
+                     state->pending, state->first->count);
+        else
+            snprintf(label, sizeof(label), "AI queue%s: %u remaining / %016" PRIx64, state->ai_paused ? " paused" : "",
+                     state->pending, state->first->tiles[0].key);
         draw_text(renderer, margin, grid_height + 61, label);
+    } else if (state->selected_count > 1) {
+        const char *reason = set_unavailable(state);
+        draw_text(renderer, margin, grid_height + 61,
+                  reason ? reason : "Improve as set matches the tiles in numbered selection order.");
     } else if (state->selected_count && !ready) {
         snprintf(label, sizeof(label), "Native source unavailable or output exceeds the %u px texture limit",
                  state->limit);
@@ -551,14 +677,12 @@ static void browse_page(Gles2TextureEditor *s, int direction) {
     }
 }
 
-Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
-    Gles2TextureEditor *editor = gpu->editor;
-    SDL_Window *game = gpu->window;
-    const char *zip = gpu->texture_zip;
-    Gles2TexturePack *pack = gpu->texture_pack;
+Gles2EditorResult gles2_editor_run(Gles2TextureEditor *editor, Gles2TexturePack *pack, const char *zip,
+                                   const TextureEditorScene *scene) {
+    SDL_Window *game = scene->window;
     if (editor && !editor->worker)
         gles2_texture_pack_flush_mappings(pack);
-    unsigned max_texture_size = gpu->max_texture_size;
+    unsigned max_texture_size = scene->max_texture_size;
     if (!zip || !editor || !game)
         return GLES2_EDITOR_OPEN_FAILED;
     const Uint32 game_window = SDL_GetWindowID(game);
@@ -606,14 +730,14 @@ Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
     for (unsigned i = 0; i < editor->count; ++i) {
         Thumbnail *t = editor->items[i];
         t->gallery_index = i;
-        t->selected = i == 0;
+        t->selection_order = i == 0 ? 1 : 0;
         editable_sources(t, pack);
     }
     const char *message = NULL;
     unsigned shift = SDL_GetModState() & KMOD_SHIFT;
     bool changed = false, quit = false, closed = false;
     unsigned hovered = 0;
-    recomp_gles2_editor_display(gpu, true, hovered);
+    scene->display(scene->context, true, hovered);
     paint(renderer, editor, message);
     while (!closed) {
         SDL_Event event;
@@ -638,16 +762,16 @@ Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
                                        event.window.event == SDL_WINDOWEVENT_CLOSE)) {
             quit = closed = true;
         } else if (event.type == SDL_MOUSEMOTION && event.motion.windowID == game_window) {
-            unsigned hit = recomp_gles2_editor_hit(gpu, event.motion.x, event.motion.y);
+            unsigned hit = scene->hit(scene->context, event.motion.x, event.motion.y);
             if (hovered != hit) {
                 hovered = hit;
-                recomp_gles2_editor_display(gpu, true, hovered);
+                scene->display(scene->context, true, hovered);
             }
         } else if (event.type == SDL_MOUSEBUTTONDOWN && event.button.windowID == game_window &&
                    event.button.button == SDL_BUTTON_LEFT) {
-            hovered = recomp_gles2_editor_hit(gpu, event.button.x, event.button.y);
+            hovered = scene->hit(scene->context, event.button.x, event.button.y);
             uint64_t keys[2];
-            unsigned tiles = recomp_gles2_pick_keys(gpu, hovered, keys);
+            unsigned tiles = scene->pick_keys(scene->context, hovered, keys);
             if (tiles) {
                 bool secondary = shift && tiles == 2;
                 Thumbnail *t = find(editor, keys[secondary ? 1 : 0]);
@@ -660,7 +784,7 @@ Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
                     message = "This texture is no longer in the gallery";
             } else
                 message = hovered ? "This triangle has no texture" : "No triangle at this point";
-            recomp_gles2_editor_display(gpu, true, hovered);
+            scene->display(scene->context, true, hovered);
             paint(renderer, editor, message);
             SDL_RaiseWindow(window);
         } else if (event.type == SDL_WINDOWEVENT && event.window.windowID == game_window &&
@@ -668,7 +792,7 @@ Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
                     event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
                     event.window.event == SDL_WINDOWEVENT_LEAVE)) {
             hovered = 0;
-            recomp_gles2_editor_display(gpu, true, hovered);
+            scene->display(scene->context, true, hovered);
         } else if (event.type == SDL_KEYDOWN && event.key.windowID == game_window && !event.key.repeat &&
                    (event.key.keysym.scancode == SDL_SCANCODE_ESCAPE || event.key.keysym.scancode == SDL_SCANCODE_F8)) {
             closed = true;
@@ -727,9 +851,16 @@ Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
                 message = NULL;
                 paint(renderer, editor, message);
             } else if (SDL_PointInRect(&point, &improve_button) && can_improve(editor)) {
-                message = queue_selection(editor, zip);
+                message = queue_selection(editor, zip, false);
                 paint(renderer, editor, message);
-            } else if (SDL_PointInRect(&point, &remove_button) && event.button.clicks <= 1 && !editor->first && t &&
+            } else if (SDL_PointInRect(&point, &layout_button) && editor->selected_count > 1) {
+                editor->layout = (Gles2AiLayout)((editor->layout + 1) % GLES2_AI_LAYOUT_COUNT);
+                message = NULL;
+                paint(renderer, editor, message);
+            } else if (SDL_PointInRect(&point, &selection_button) && editor->selected_count > 1) {
+                message = queue_selection(editor, zip, true);
+                paint(renderer, editor, message);
+            } else if (SDL_PointInRect(&point, &selection_button) && event.button.clicks <= 1 && !editor->first && t &&
                        (t->ai || t->loose)) {
                 const char *error = remove_replacement(t, editor, zip);
                 changed |= !error;
@@ -768,7 +899,7 @@ Gles2EditorResult gles2_editor_run(RecompRDPGles2 *gpu) {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     if (!quit) {
-        recomp_gles2_editor_display(gpu, false, 0);
+        scene->display(scene->context, false, 0);
         SDL_RaiseWindow(game);
     }
     return (Gles2EditorResult)((changed ? GLES2_EDITOR_CHANGED : 0) | (quit ? GLES2_EDITOR_QUIT : 0));

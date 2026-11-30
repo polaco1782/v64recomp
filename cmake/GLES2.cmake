@@ -13,13 +13,17 @@ add_library(recomp_rdp_gles2 STATIC
     backends/gles2/rdp.c
     backends/gles2/render_queue.c
     backends/gles2/context.c
-    backends/gles2/controls.c
+    backends/renderer_controls.c
     backends/gles2/framebuffer.c
     backends/gles2/hq2x.c
     backends/gles2/hq2x.h
     backends/gles2/textures.c
+    backends/gles2/diagnostics/diagnostics.h
+    backends/gles2/diagnostics/views.c
+    backends/gles2/diagnostics/combiner.c
+    backends/gles2/diagnostics/blend_inspector.c
     backends/gles2/combiner.c
-    backends/gles2/wireframe.c
+    backends/gles2/diagnostics/wireframe.c
     backends/gles2/internal.h
     backends/gles2/screen_space.h
     backends/gles2/torch_lights.c
@@ -28,6 +32,9 @@ add_library(recomp_rdp_gles2 STATIC
     include/rdp_gles2.h)
 target_link_libraries(recomp_rdp_gles2 PUBLIC recomp_rdp SDL2::SDL2)
 target_compile_definitions(recomp_rdp_gles2 PRIVATE SDL_MAIN_HANDLED)
+target_include_directories(recomp_rdp_gles2 PRIVATE backends)
+target_include_directories(recomp_rdp_gles2 SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
+configure_file("licenses/stb.txt" "${CMAKE_BINARY_DIR}/bin/licenses/stb.txt" COPYONLY)
 
 configure_file("licenses/hq2x.txt" "${CMAKE_BINARY_DIR}/bin/licenses/hq2x.txt" COPYONLY)
 
@@ -44,7 +51,7 @@ if(RECOMP_GLES2_CHEATS)
         "IMGUI_IMPL_API=extern \"C\"" CIMGUI_NO_EXPORT)
     target_include_directories(recomp_imgui SYSTEM PRIVATE "${_imgui}")
     target_link_libraries(recomp_imgui PRIVATE SDL2::SDL2)
-    add_library(recomp_gles2_cheats STATIC backends/cheat_database.c backends/gles2/cheats.c)
+    add_library(recomp_gles2_cheats STATIC backends/cheat_database.c backends/cheat_overlay.c)
     target_compile_definitions(recomp_gles2_cheats PRIVATE SDL_MAIN_HANDLED CIMGUI_NO_EXPORT)
     target_include_directories(recomp_gles2_cheats SYSTEM PRIVATE third_party/cimgui)
     target_link_libraries(recomp_gles2_cheats PRIVATE recomp_runtime recomp_imgui SDL2::SDL2)
@@ -62,26 +69,16 @@ if(RECOMP_GLES2_CHEATS)
     target_compile_definitions(recomp_rdp_gles2 PRIVATE RECOMP_GLES2_CHEATS)
 endif()
 if(NOT EMSCRIPTEN)
-    if(NOT TARGET CURL::libcurl)
-        find_package(CURL 7.85 REQUIRED)
-    endif()
-    add_library(recomp_gles2_miniz STATIC third_party/miniz/miniz.c)
-    target_compile_definitions(recomp_gles2_miniz PRIVATE MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
-    target_sources(recomp_rdp_gles2 PRIVATE backends/gles2/texture_pack.c backends/gles2/rice.c
-        backends/gles2/editor.c backends/gles2/picker.c backends/gles2/editor_ai.c backends/gles2/editor_ai_proxy.c
-        backends/gles2/editor_ai.h backends/gles2/rice.h backends/gles2/tile.h backends/gles2/texture_pack.h backends/gles2/editor.h)
-    target_include_directories(recomp_rdp_gles2 SYSTEM PRIVATE third_party/miniz third_party/stb)
-    target_link_libraries(recomp_rdp_gles2 PRIVATE recomp_gles2_miniz CURL::libcurl)
-    foreach(notice miniz stb)
-        configure_file("${PROJECT_SOURCE_DIR}/licenses/${notice}.txt" "${CMAKE_BINARY_DIR}/bin/licenses/${notice}.txt" COPYONLY)
-    endforeach()
+    add_subdirectory(backends/texture_editor)
+    target_sources(recomp_rdp_gles2 PRIVATE backends/gles2/rice.c backends/gles2/picker.c backends/gles2/rice.h)
+    target_link_libraries(recomp_rdp_gles2 PRIVATE recomp_texture_editor)
 endif()
 if(MSVC)
     target_compile_options(recomp_rdp_gles2 PRIVATE /W4 /fp:strict)
 else()
     target_compile_options(recomp_rdp_gles2 PRIVATE -Wall -Wextra -Werror -g1 -fno-omit-frame-pointer -fno-fast-math -ffp-contract=off)
 endif()
-add_library(recomp_renderer STATIC backends/gles2/renderer.c)
+add_library(recomp_renderer STATIC backends/renderer.c)
 target_link_libraries(recomp_renderer PUBLIC recomp_runtime recomp_rsp recomp_rdp_gles2 SDL2::SDL2)
 if(TARGET recomp_gles2_cheats)
     target_compile_definitions(recomp_renderer PRIVATE RECOMP_GLES2_CHEATS)

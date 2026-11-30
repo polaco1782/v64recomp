@@ -160,7 +160,7 @@ static GLuint replacement_texture(RecompRDPGles2 *s, Gles2PackTile key, size_t s
     Texture *entry = texture_slot(&s->replacements, GLES2_REPLACEMENT_WAYS, source, 0);
     bool resident = entry->id && entry->hash == source;
     if (resident) {
-        if ((uint64_t)entry->image_width * key.height != (uint64_t)entry->image_height * key.width)
+        if ((uint64_t)entry->tile_width * key.height != (uint64_t)entry->tile_height * key.width)
             return 0;
     } else {
         Gles2PackImage image;
@@ -174,11 +174,13 @@ static GLuint replacement_texture(RecompRDPGles2 *s, Gles2PackTile key, size_t s
                          image.pixels);
         if (s->mipmaps)
             s->gl.GenerateMipmap(GL_TEXTURE_2D);
-        entry->image_width = image.width;
-        entry->image_height = image.height;
+        /* A loose PNG may be stretched. Shared pack uploads must still match
+         * the native aspect ratio accepted on their first draw. */
+        entry->tile_width = key.width;
+        entry->tile_height = key.height;
         entry->hash = source;
         if (s->editor)
-            entry->preview = gles2_editor_make_preview(image.width, image.height, image.pixels);
+            entry->preview = gles2_editor_make_preview(key.width, key.height, &image);
         gles2_texture_pack_free_image(&image);
     }
     if (!known)
@@ -207,9 +209,16 @@ static GLuint find_replacement(RecompRDPGles2 *s, Gles2PackTile key, const Tile 
         if (local)
             return local;
     }
-    Gles2PackStatus status = gles2_texture_pack_rice(s->texture_pack, key, tile, tlut, s->rice_words, &source);
-    *incomplete = status == GLES2_PACK_INCOMPLETE;
-    return status == GLES2_PACK_FOUND && source != known ? replacement_texture(s, key, source, false, original) : 0;
+    if (!s->rice)
+        return 0;
+    char keys[2][22];
+    if (!rice_keys(s->rice, tile, tlut, s->rice_words, key.width, key.height, keys[0], keys[1])) {
+        *incomplete = true;
+        return 0;
+    }
+    return gles2_texture_pack_rice(s->texture_pack, keys, &source) && source != known
+               ? replacement_texture(s, key, source, false, original)
+               : 0;
 }
 #endif
 static uint64_t hash_value(uint64_t hash, unsigned value) {
@@ -300,9 +309,9 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
         }
         unidentified = gles2_texture_pack_unidentified(s->texture_pack);
     }
-    const uint64_t rice_texels = s->rice_active ? s->rice_words[t->tmem].load : 0;
+    const uint64_t rice_texels = s->rice ? s->rice_words[t->tmem].load : 0;
     const uint64_t rice_palette =
-        s->rice_active && indexed ? s->rice_words[256 + (t->siz == 0 ? 16 * t->palette : 0)].load : 0;
+        s->rice && indexed ? s->rice_words[256 + (t->siz == 0 ? 16 * t->palette : 0)].load : 0;
 #endif
     // 4 KiB of TMEM holds at most 8192 distinct 4-bit texels. Some rectangles
     // span a much larger repeated address range. Bound enhancement cost there.
@@ -410,7 +419,7 @@ static bool texture_source(RecompRDPGles2 *s, uint64_t offset, size_t bytes, uin
 static void mark_source(RecompRDPGles2 *s, unsigned offset, bool valid, unsigned nibbles) {
     s->tmem_source[offset >> 3] = valid ? (s->image_address & 0x03ffffff) + 1 : 0;
 #ifndef __EMSCRIPTEN__
-    if (s->rice_active) {
+    if (s->rice) {
         Gles2RiceWord *word = &s->rice_words[offset >> 3];
         if (word->load != s->rice_load) {
             word->load = s->rice_load;
@@ -457,10 +466,10 @@ void recomp_gles2_load_tile(RecompRDPGles2 *s, Tile *t, uint32_t w0, uint32_t w1
     unsigned bits = 4u << s->image_siz;
     TextureTransfer dma = recomp_gles2_texture_transfer(s->image_width, s->image_siz, t->siz, w0, w1);
 #ifndef __EMSCRIPTEN__
-    if (s->rice_active) {
+    if (s->rice) {
         s->rice_load = ((s->rice_load & ~UINT64_C(511)) + 512) | t->tmem;
-        gles2_texture_pack_record_load(s->texture_pack, s->rice_load, t, w0, w1, s->image_width, s->image_siz, &dma,
-                                       s->draw_ram, s->rt->rdram_size, s->image_address & 0x03ffffff);
+        rice_record_load(s->rice, s->rice_load, t, w0, w1, s->image_width, s->image_siz, &dma, s->draw_ram,
+                         s->rt->rdram_size, s->image_address & 0x03ffffff);
     }
 #endif
     /* LOADTILE also latches the tile's sampling bounds. Raw RDP video may
@@ -501,7 +510,7 @@ void recomp_gles2_load_tile(RecompRDPGles2 *s, Tile *t, uint32_t w0, uint32_t w1
                 memset(s->tmem_invalid + word * 8, valid ? 0 : 255, 8);
                 s->tmem_source[word] = valid ? (s->image_address & 0x03ffffff) + 1 : 0;
 #ifndef __EMSCRIPTEN__
-                if (s->rice_active)
+                if (s->rice)
                     s->rice_words[word] = (Gles2RiceWord){.load = s->rice_load, .nibbles = valid ? UINT16_MAX : 0};
 #endif
             }
@@ -555,7 +564,9 @@ void recomp_gles2_reload_textures(RecompRDPGles2 *s) {
     }
     gles2_texture_pack_close(s->texture_pack);
     s->texture_pack = gles2_texture_pack_open(s->texture_zip, s->texture_overrides, title);
-    s->rice_active = !s->original_textures && gles2_texture_pack_has_rice(s->texture_pack);
+    rice_destroy(s->rice);
+    s->rice =
+        !s->original_textures && gles2_texture_pack_has_rice(s->texture_pack) ? calloc(1, sizeof(*s->rice)) : NULL;
     s->rice_load = 0;
     memset(s->rice_words, 0, sizeof(s->rice_words));
     recomp_gles2_clear_texture_caches(s);

@@ -92,7 +92,7 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
 #ifndef __EMSCRIPTEN__
             /* GLideN64 hashes TLUT data starting at SETTIMG, independently
              * of the S/T offset used by the actual palette DMA below. */
-            if (s->rice_active && op == 0xf0) {
+            if (s->rice && op == 0xf0) {
                 unsigned colors = dma.width * dma.rows;
                 capture_pages(s, image, (colors < 256 ? colors : 256) * 2);
             }

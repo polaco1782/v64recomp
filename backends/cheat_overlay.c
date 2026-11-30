@@ -1,5 +1,5 @@
 #include "cheat_overlay.h"
-#include "../cheat_database.h"
+#include "cheat_database.h"
 #define CIMGUI_DEFINE_ENUMS_AND_STRUCTS
 #define CIMGUI_USE_SDL2
 #define CIMGUI_USE_OPENGL3

@@ -268,6 +268,7 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
     recomp_gles2_queue_destroy(s);
 #ifndef __EMSCRIPTEN__
     gles2_editor_destroy(s->editor);
+    rice_destroy(s->rice);
     gles2_texture_pack_close(s->texture_pack);
     free(s->texture_overrides);
     SDL_free(s->texture_zip);
@@ -288,19 +289,23 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
             s->gl.DeleteBuffers(1, &s->buffer);
         if (s->white)
             s->gl.DeleteTextures(1, &s->white);
-        recomp_gles2_destroy_wireframe(s);
+        recomp_gles2_destroy_diagnostics(s);
 #ifndef __EMSCRIPTEN__
+        if (s->editor_status.texture)
+            s->gl.DeleteTextures(1, &s->editor_status.texture);
         recomp_gles2_pick_destroy(s);
 #endif
         if (s->blit)
             s->gl.DeleteProgram(s->blit);
-        for (unsigned i = 0; i < s->program_count; i++)
-            s->gl.DeleteProgram(s->programs[i].id);
+        recomp_gles2_reset_combiners(s);
         for (unsigned i = 0; i < 8; i++)
             recomp_gles2_destroy_surface(s, &s->surfaces[i]);
-        for (unsigned i = 0; i < 16; i++)
+        for (unsigned i = 0; i < 16; i++) {
+            if (s->depths[i].wire_buffer)
+                s->gl.DeleteRenderbuffers(1, &s->depths[i].wire_buffer);
             if (s->depths[i].buffer)
                 s->gl.DeleteRenderbuffers(1, &s->depths[i].buffer);
+        }
         if (s->readback.valid) {
             s->gl.DeleteTextures(1, &s->readback.texture);
             s->gl.DeleteFramebuffers(1, &s->readback.framebuffer);

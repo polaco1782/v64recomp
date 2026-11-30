@@ -1,6 +1,5 @@
 #ifndef RECOMP_GLES2_TEXTURE_PACK_H
 #define RECOMP_GLES2_TEXTURE_PACK_H
-#include "tile.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -11,11 +10,6 @@ extern "C" {
 #endif
 
 typedef struct Gles2TexturePack Gles2TexturePack;
-
-typedef struct Gles2RiceWord {
-    uint64_t load;
-    uint16_t nibbles;
-} Gles2RiceWord;
 
 typedef struct Gles2PackImage {
     uint8_t *pixels;
@@ -38,28 +32,21 @@ void gles2_texture_pack_flush_mappings(Gles2TexturePack *pack);
 void gles2_texture_pack_close(Gles2TexturePack *pack);
 bool gles2_texture_pack_enabled(const Gles2TexturePack *pack);
 bool gles2_texture_pack_has_rice(const Gles2TexturePack *pack);
-void gles2_texture_pack_record_load(Gles2TexturePack *pack, uint64_t serial, const Tile *tile, uint32_t w0, uint32_t w1,
-                                    unsigned image_width, unsigned image_size, const TextureTransfer *dma,
-                                    const uint8_t *ram, size_t ram_size, uint32_t address);
 
 typedef struct Gles2PackTile {
     uint64_t hash;
     unsigned width, height;
 } Gles2PackTile;
 
-typedef enum Gles2PackStatus { GLES2_PACK_MISS, GLES2_PACK_INCOMPLETE, GLES2_PACK_FOUND } Gles2PackStatus;
-
 /* Source indices identify Rice images, loose overrides and AI entries until reload. */
 bool gles2_texture_pack_known(const Gles2TexturePack *pack, uint64_t hash, size_t *source);
 void gles2_texture_pack_remember(Gles2TexturePack *pack, uint64_t hash, size_t source);
 bool gles2_texture_pack_local(const Gles2TexturePack *pack, uint64_t hash, size_t *source);
-Gles2PackStatus gles2_texture_pack_rice(Gles2TexturePack *pack, Gles2PackTile key, const Tile *tile, unsigned tlut,
-                                        const Gles2RiceWord words[512], size_t *source);
+bool gles2_texture_pack_rice(Gles2TexturePack *pack, char keys[2][22], size_t *source);
 bool gles2_texture_pack_decode(Gles2TexturePack *pack, size_t source, Gles2PackTile key, unsigned limit,
                                Gles2PackImage *image);
 void gles2_texture_pack_free_image(Gles2PackImage *image);
-bool gles2_texture_decode_png(const uint8_t *bytes, size_t count, unsigned width, unsigned height, unsigned limit,
-                              Gles2PackImage *image);
+bool gles2_texture_decode_loose_png(const uint8_t *bytes, size_t count, unsigned limit, Gles2PackImage *image);
 bool gles2_texture_decode_ai_png(const uint8_t *bytes, size_t count, Gles2PackImage *image);
 
 #ifdef __cplusplus

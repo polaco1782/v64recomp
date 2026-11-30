@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "gles2/internal.h"
 #include <stdio.h>
 
 #ifndef __EMSCRIPTEN__
@@ -23,10 +23,7 @@ void recomp_rdp_gles2_enable_texture_editor(RecompRDPGles2 *s) {
         return;
     }
     /* Programs built before enabling the editor have no triangle ID output. */
-    for (unsigned i = 0; i < s->program_count; ++i)
-        s->gl.DeleteProgram(s->programs[i].id);
-    memset(s->programs, 0, s->program_count * sizeof(*s->programs));
-    s->program_count = 0;
+    recomp_gles2_reset_combiners(s);
     s->textures_dirty = true;
 }
 
@@ -36,7 +33,13 @@ static bool run_texture_editor(RecompRDPGles2 *s) {
     SDL_SetRelativeMouseMode(SDL_FALSE);
     s->mouse_captured = false;
     s->mouse_frame = (RecompMouseFrame){0};
-    Gles2EditorResult result = gles2_editor_run(s);
+    const TextureEditorScene scene = {.context = s,
+                                      .window = s->window,
+                                      .max_texture_size = s->max_texture_size,
+                                      .display = recomp_gles2_editor_display,
+                                      .hit = recomp_gles2_editor_hit,
+                                      .pick_keys = recomp_gles2_pick_keys};
+    Gles2EditorResult result = gles2_editor_run(s->editor, s->texture_pack, s->texture_zip, &scene);
     if (SDL_GL_GetCurrentContext() != s->context && SDL_GL_MakeCurrent(s->window, s->context) != 0)
         recomp_fail("cannot restore GLES2 context after texture editor", 0);
     if (result & GLES2_EDITOR_CHANGED)
@@ -120,10 +123,8 @@ bool recomp_rdp_gles2_poll(RecompRDPGles2 *s) {
                 s->show_reflections = !s->show_reflections;
                 fprintf(stderr, "GLES screen-space reflections: %s\n", s->show_reflections ? "on" : "off");
             }
-            if (key == SDL_SCANCODE_F6) {
-                recomp_gles2_toggle_wireframe(s);
-                fprintf(stderr, "GLES2 render mode: %s\n", s->wireframe ? "RDP mesh wireframe" : "textured");
-            }
+            if (key == SDL_SCANCODE_F6)
+                fprintf(stderr, "GLES2 render mode: %s\n", recomp_gles2_cycle_view(s));
             if (key == SDL_SCANCODE_F4)
                 s->mouse_released = false;
 #ifndef __EMSCRIPTEN__

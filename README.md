@@ -73,8 +73,13 @@ own PNG onto it.
 
 #### Replace a texture with AI
 
-Click **Improve with AI** to send the selected native tiles to your
-`chatgpt_proxy` server, one at a time. The proxy runs signed-in Codex.
+Click **Improve with AI** for one tile or **Improve each** to send several native
+tiles to your `chatgpt_proxy` server one at a time. The proxy runs signed-in Codex.
+For adjoining panels or animation frames, select the first tile and Shift-click the
+others in sequence, then click **Improve as set**. The AI sees all selected tiles
+together. Use **Set layout** to specify adjoining pieces or animation frames.
+The AI redraws the artwork in high definition. The editor checks alignment
+against the native tiles before installing the generated pixels.
 Replacements are **8× the original width and height**.
 Each attempt starts from the native tile and asks Codex to preserve the
 pattern, palette, lettering, tiling edges, and transparency.
@@ -340,7 +345,7 @@ Keep these shortcuts handy while you play:
 | --- | --- |
 | **F7** | Toggle widescreen expansion (GLES3: only with a game-specific aspect hook, in supported scenes). |
 | **F8** | Open the desktop texture editor. |
-| **F6** | Toggle wireframe in Debug or Release. |
+| **F6** | Cycle through the four-panel overview, four-panel dual-texture inspector, each diagnostic fullscreen, and the final frame. |
 | **F5** | Reload texture packs and switch original/replacement textures. |
 | **Keypad + / −** | Adjust FOV in the [supported games](#controls-that-feel-familiar). |
 | **F12** | Open or close GameShark cheats on desktop. Browser builds also have a **Cheats** button below the canvas. |
@@ -478,7 +483,7 @@ when adding a title.
 
 Release retains correctness checks and shared crash reporting without routine
 reports or captures. Debug adds symbols, unoptimized game code, tracing,
-and optional captures. GLES3 retains F6 wireframe in Release. Game code and native adapters use the selected configuration.
+and optional captures. GLES3 also supports the F6 diagnostic views in Release. Game code and native adapters use the selected configuration.
 
 For a pause and in-process repair of missing compiled code or checked
 indirect targets, see [live code repair](docs/live-repair.md).
