@@ -1,4 +1,5 @@
 #include "rdp_plugin.h"
+#include "renderer_input.h"
 #include "aligned_alloc.hpp"
 #include "context.hpp"
 #include "device.hpp"
@@ -49,12 +50,10 @@ struct Backend {
     SDL_Window *window = nullptr;
     SDL_Renderer *display = nullptr;
     SDL_Texture *texture = nullptr;
-    RecompInput *controls = nullptr;
-    RecompRdpInputConfig input_config{};
-    RecompCameraStick camera{};
+    RecompSdlInput *controls = nullptr;
 
     ~Backend() {
-        recomp_input_destroy(controls);
+        recomp_sdl_input_destroy(controls);
         if (texture)
             SDL_DestroyTexture(texture);
         if (display)
@@ -151,7 +150,7 @@ void *create(const RecompRdpCreateInfo *info) {
             if (!s->display)
                 s->display = SDL_CreateRenderer(s->window, -1, SDL_RENDERER_SOFTWARE);
         }
-        s->controls = recomp_input_create();
+        s->controls = recomp_sdl_input_create(s->window);
         if (!s->display || !s->controls) {
             std::fprintf(stderr, "paraLLEl-RDP: SDL presentation setup failed: %s\n", SDL_GetError());
             return nullptr;
@@ -300,61 +299,25 @@ bool capture(void *opaque, const char *path) {
 
 bool input(void *opaque, RecompPad *pad) {
     auto& s = *static_cast<Backend *>(opaque);
-    SDL_Event event;
-    while (SDL_PollEvent(&event)) {
-        if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.scancode == SDL_SCANCODE_F10))
-            return false;
-        if (event.type == SDL_DROPFILE || event.type == SDL_DROPTEXT)
-            SDL_free(event.drop.file);
-        if (event.type == SDL_KEYDOWN && s.input_config.fov_adjust &&
-            (event.key.keysym.scancode == SDL_SCANCODE_KP_PLUS || event.key.keysym.scancode == SDL_SCANCODE_KP_MINUS))
-            s.input_config.fov_adjust(event.key.keysym.scancode == SDL_SCANCODE_KP_PLUS ? 1 : -1);
-    }
-    if (s.input_config.aspect_update)
-        s.input_config.aspect_update(s.input_config.aspect_userdata, 4.0f / 3.0f);
-    *pad = {};
-    pad->connected = true;
-    s.camera = {};
-    if (!(SDL_GetWindowFlags(s.window) & SDL_WINDOW_INPUT_FOCUS))
-        return true;
-    const auto *keys = SDL_GetKeyboardState(nullptr);
-    const auto& cfg = s.input_config;
-    recomp_input_keyboard_stick(pad, keys, cfg.keyboard_c_buttons, cfg.wasd_stick || cfg.mouse_enabled);
-
-    static constexpr struct {
-        SDL_Scancode key;
-        uint16_t button;
-    } standard[] = {
-        {SDL_SCANCODE_X, 0x4000}, {SDL_SCANCODE_Z, 0x2000}, {SDL_SCANCODE_TAB, 0x1000},
-        {SDL_SCANCODE_C, 0x20},   {SDL_SCANCODE_V, 0x10},   {SDL_SCANCODE_I, 8},
-        {SDL_SCANCODE_K, 4},      {SDL_SCANCODE_J, 2},      {SDL_SCANCODE_L, 1},
-    };
-
-    for (const auto& binding : standard)
-        if (keys[binding.key])
-            pad->buttons |= binding.button;
-    if (keys[SDL_SCANCODE_RETURN])
-        pad->buttons |= cfg.menu_confirm ? cfg.menu_confirm : 0x8000;
-    if (cfg.menu_confirm) {
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP])
-            pad->buttons |= 0x0800;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])
-            pad->buttons |= 0x0400;
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])
-            pad->buttons |= 0x0200;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT])
-            pad->buttons |= 0x0100;
-    }
-    recomp_input_poll(s.controls, pad, cfg.gamepad_camera ? &s.camera : nullptr);
+    if (!recomp_sdl_input_events(s.controls, nullptr, nullptr))
+        return false;
+    const auto *config = recomp_sdl_input_config(s.controls);
+    if (config->aspect_update)
+        config->aspect_update(config->aspect_userdata, 4.0f / 3.0f);
+    recomp_sdl_input_read(s.controls, false, pad);
     return true;
 }
 
 void configure_input(void *opaque, const RecompRdpInputConfig *config) {
-    static_cast<Backend *>(opaque)->input_config = *config;
+    recomp_sdl_input_configure(static_cast<Backend *>(opaque)->controls, config);
+}
+
+RecompMouseFrame mouse_frame(void *opaque) {
+    return recomp_sdl_input_mouse_frame(static_cast<Backend *>(opaque)->controls);
 }
 
 RecompCameraStick camera_stick(void *opaque) {
-    return static_cast<Backend *>(opaque)->camera;
+    return recomp_sdl_input_camera_stick(static_cast<Backend *>(opaque)->controls);
 }
 
 const RecompRdpPlugin api = [] {
@@ -373,6 +336,7 @@ const RecompRdpPlugin api = [] {
     table.capture = capture;
     table.input = input;
     table.set_input_config = configure_input;
+    table.mouse_frame = mouse_frame;
     table.camera_stick = camera_stick;
     return table;
 }();

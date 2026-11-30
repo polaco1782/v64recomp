@@ -67,6 +67,7 @@
     <ClCompile Include="$(RecompRoot)backends\rdp_triangle.c" />
     <ClCompile Include="$(RecompRoot)backends\renderer.c" />
     <ClCompile Include="$(RecompRoot)backends\renderer_controls.c" />
+    <ClCompile Include="$(RecompRoot)backends\renderer_input.c" />
     <ClCompile Include="$(RecompRoot)backends\torch_lights.c" />
     <None Include="$(RecompRoot)cmake\GLES2.cmake" />
     <None Include="$(RecompRoot)cmake\Game.cmake" />
@@ -97,6 +98,7 @@
     <ClInclude Include="$(RecompRoot)include\recomp_jpeg.h" />
     <ClInclude Include="$(RecompRoot)include\recomp_live.h" />
     <ClInclude Include="$(RecompRoot)include\renderer.h" />
+    <ClInclude Include="$(RecompRoot)include\renderer_input.h" />
     <ClInclude Include="$(RecompRoot)include\rsp.h" />
     <ClInclude Include="$(RecompRoot)include\runtime.h" />
     <ClInclude Include="$(RecompRoot)include\runtime_debug.h" />

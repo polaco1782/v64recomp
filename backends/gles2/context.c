@@ -238,7 +238,7 @@ RecompRDPGles2 *recomp_rdp_gles2_create(Runtime *rt, const char *title) {
     fprintf(stderr, "%s: scale=%u, FXAA=%s, mipmaps=%s, HQ2x=%s\n", s->gl.GetString(GL_VERSION), s->render_scale,
             s->antialias ? "on" : "off", s->mipmaps ? "on" : "off", s->hq2x ? "on" : "off");
 #endif
-    s->input = recomp_input_create();
+    s->input = recomp_sdl_input_create(s->window);
     if (!s->input)
         recomp_fail("GLES2 controller initialization failed", 0);
 #ifndef __EMSCRIPTEN__
@@ -281,10 +281,7 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
         gles2_cheats_destroy(s->cheats);
 #endif
         recomp_gles2_destroy_surface(s, &s->cpu_image);
-        if (s->mouse_captured)
-            SDL_SetRelativeMouseMode(SDL_FALSE);
-        if (s->input)
-            recomp_input_destroy(s->input);
+        recomp_sdl_input_destroy(s->input);
         if (s->buffer)
             s->gl.DeleteBuffers(1, &s->buffer);
         if (s->white)

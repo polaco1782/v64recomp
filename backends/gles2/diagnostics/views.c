@@ -173,7 +173,7 @@ static SDL_Rect panel_rect(RecompRDPGles2 *s, const Surface *image, int w, int h
 }
 
 static bool blend_hover(RecompRDPGles2 *s, const Surface *image, bool split, float uv[2]) {
-    if (s->mouse_captured) {
+    if (recomp_sdl_input_mouse_captured(s->input)) {
         uv[0] = uv[1] = 0.5f;
         return true;
     }

@@ -23,7 +23,6 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *);
 #ifndef __EMSCRIPTEN__
 void recomp_rdp_gles2_set_texture_path(RecompRDPGles2 *, const char *data_path);
 #endif
-bool recomp_rdp_gles2_poll(RecompRDPGles2 *);
 #ifndef __EMSCRIPTEN__
 void recomp_rdp_gles2_enable_texture_editor(RecompRDPGles2 *);
 uint64_t recomp_rdp_gles2_editor_paused_ns(void);

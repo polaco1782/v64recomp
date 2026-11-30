@@ -130,6 +130,9 @@
     <ClCompile Include="$(RecompRoot)backends\renderer_controls.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\renderer_input.c">
+      <Filter>Source Files\backends</Filter>
+    </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\torch_lights.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
@@ -218,6 +221,9 @@
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="$(RecompRoot)include\renderer.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="$(RecompRoot)include\renderer_input.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="$(RecompRoot)include\rsp.h">

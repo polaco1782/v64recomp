@@ -135,7 +135,7 @@ void recomp_gles2_blend_overlay(RecompRDPGles2 *s, const Surface *f, GLuint targ
     // The caller has prepared the presentation quad and panel viewport.
     s->gl.UseProgram(s->inspect_display);
     s->gl.Uniform1i(s->inspect_selected, view == VIEW_TEXTURE_BLEND ? 0 : view == VIEW_EQUATION ? -2 : -1);
-    s->gl.Uniform1i(s->inspect_aim, hover && s->mouse_captured);
+    s->gl.Uniform1i(s->inspect_aim, hover && recomp_sdl_input_mouse_captured(s->input));
     if (view >= VIEW_TEXEL0) {
         s->gl.ActiveTexture(GL_TEXTURE0);
         s->gl.BindTexture(GL_TEXTURE_2D, v->samples[SDL_min(view - VIEW_TEXEL0, 2)]);

@@ -5,7 +5,7 @@
 #include "cheat_overlay.h"
 #endif
 #include "diagnostics/diagnostics.h"
-#include "input.h"
+#include "renderer_input.h"
 #include "rdp_gles2.h"
 #include "tile.h"
 #ifndef __EMSCRIPTEN__
@@ -190,12 +190,8 @@ struct RecompRDPGles2 {
     SDL_GLContext context;
 #endif
     SDL_threadID owner;
-    RecompInput *input;
-    RecompGles2InputConfig input_config;
-    RecompMouseFrame mouse_frame;
-    RecompCameraStick camera_stick;
-    bool mouse_captured, mouse_released, expanded_aspect;
-    bool menu_confirm_down, menu_confirm_blocked;
+    RecompSdlInput *input;
+    bool expanded_aspect;
     float presentation_aspect;
 
     struct {
