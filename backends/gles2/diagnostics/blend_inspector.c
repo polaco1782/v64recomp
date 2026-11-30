@@ -90,17 +90,18 @@ static void init_overlay(RecompRDPGles2 *s) {
                      "void main(){gl_Position=position;tc=uv;}";
     const char *fs =
         "#version 300 es\nprecision highp float;precision highp int;"
-        "uniform highp sampler2D owners,image;uniform int selected;uniform bool aim;uniform vec4 region;"
+        "uniform highp sampler2D owners,image;uniform int selected;uniform bool aim,edges;uniform vec4 region;"
         "in vec2 tc;out vec4 ink;"
         "int at(vec2 p){if(any(lessThan(p,vec2(0)))||any(greaterThanEqual(p,vec2(1))))return 0;"
         "ivec3 b=ivec3(texture(owners,p).rgb*255.0+0.5);return b.r|(b.g<<8)|(b.b<<16);}"
         "void main(){if(selected<=0){vec2 offset=abs(tc-0.5)/fwidth(tc);"
         "if(aim && min(offset.x,offset.y)<1.0 && max(offset.x,offset.y)>2.0 && max(offset.x,offset.y)<6.0)"
         "{ink=vec4(1);return;}vec2 d=max(fwidth(tc),1.0/vec2(textureSize(owners,0)));int id=at(tc);"
-        "if(id==0){if(selected==0)discard;ink=vec4(0,0,0,1);return;}if(at(tc+vec2(d.x,0))==id&&at(tc-vec2(d.x,0))==id&&"
-        "at(tc+vec2(0,d.y))==id&&at(tc-vec2(0,d.y))==id){if(selected==0)discard;ink=vec4(selected==-2?vec3(0.13,0.24,0."
+        "if(id==0){if(selected==0)discard;ink=vec4(0,0,0,1);return;}if(!edges||(at(tc+vec2(d.x,0))==id&&"
+        "at(tc-vec2(d.x,0))==id&&at(tc+vec2(0,d.y))==id&&at(tc-vec2(0,d.y))==id)){"
+        "if(selected==0)discard;ink=vec4(selected==-2?vec3(0.13,0.24,0."
         "27):texture(image,tc).rgb,1);}"
-        "else ink=vec4(0,1,1,1);}"
+        "else ink=selected==-2?vec4(1,0,1,1):vec4(0,1,1,1);}"
         "else{vec2 p=region.xy+(tc-0.5)*region.zw;"
         "ink=vec4(at(p)==selected?texture(image,p).rgb:vec3(0.06,0.085,0.12),1);}}";
     GLuint v = recomp_gles2_shader(s, GL_VERTEX_SHADER, vs), f = recomp_gles2_shader(s, GL_FRAGMENT_SHADER, fs);
@@ -122,6 +123,7 @@ static void init_overlay(RecompRDPGles2 *s) {
     s->gl.Uniform1i(s->gl.GetUniformLocation(program, "image"), 0);
     s->inspect_selected = s->gl.GetUniformLocation(program, "selected");
     s->inspect_aim = s->gl.GetUniformLocation(program, "aim");
+    s->inspect_edges = s->gl.GetUniformLocation(program, "edges");
     s->inspect_region = s->gl.GetUniformLocation(program, "region");
 }
 
@@ -136,6 +138,7 @@ void recomp_gles2_blend_overlay(RecompRDPGles2 *s, const Surface *f, GLuint targ
     s->gl.UseProgram(s->inspect_display);
     s->gl.Uniform1i(s->inspect_selected, view == VIEW_TEXTURE_BLEND ? 0 : view == VIEW_EQUATION ? -2 : -1);
     s->gl.Uniform1i(s->inspect_aim, hover && recomp_sdl_input_mouse_captured(s->input));
+    s->gl.Uniform1i(s->inspect_edges, view != VIEW_TEXEL0 && view != VIEW_TEXEL1);
     if (view >= VIEW_TEXEL0) {
         s->gl.ActiveTexture(GL_TEXTURE0);
         s->gl.BindTexture(GL_TEXTURE_2D, v->samples[SDL_min(view - VIEW_TEXEL0, 2)]);
