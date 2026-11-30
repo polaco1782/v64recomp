@@ -70,9 +70,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 set_target_properties(recomp_rdp_parallel_module PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 recomp_rdp_module_output(recomp_rdp_parallel_module parallel-rdp)
+install(TARGETS recomp_rdp_parallel_module DESTINATION . COMPONENT parallel-rdp)
 configure_file("${RECOMP_PARALLEL_RDP_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/bin/licenses/parallel-rdp.txt" COPYONLY)
 configure_file("${RECOMP_PARALLEL_RDP_SOURCE_DIR}/Granite/LICENSE" "${CMAKE_BINARY_DIR}/bin/licenses/Granite.txt" COPYONLY)
 
+set(_notices
+    "${CMAKE_BINARY_DIR}/bin/licenses/parallel-rdp.txt"
+    "${CMAKE_BINARY_DIR}/bin/licenses/Granite.txt")
 set(_deps "${RECOMP_PARALLEL_RDP_SOURCE_DIR}/Granite/third_party")
 foreach(_license
         "glslang/LICENSE.txt" "shaderc/LICENSE" "spirv-tools/LICENSE"
@@ -81,4 +85,6 @@ foreach(_license
         "khronos/vulkan-headers/LICENSES/MIT.txt")
     string(REPLACE "/" "-" _notice "${_license}")
     configure_file("${_deps}/${_license}" "${CMAKE_BINARY_DIR}/bin/licenses/${_notice}" COPYONLY)
+    list(APPEND _notices "${CMAKE_BINARY_DIR}/bin/licenses/${_notice}")
 endforeach()
+install(FILES ${_notices} DESTINATION licenses COMPONENT parallel-rdp)

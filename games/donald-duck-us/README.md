@@ -11,7 +11,7 @@ From the repository root, import the cartridge with its local path.
 .venv/bin/python tools/import_rom.py --profile games/donald-duck-us/profile.toml \
     --rom "/path/to/Disney's Donald Duck - Goin' Quackers (U) [!].z64"
 python3 tools/build.py donald-duck-us --release
-./build/donald-duck-us-gles-release/bin/donald-duck-us
+./build/donald-duck-us-release/bin/donald-duck-us
 ```
 
 The default Controller Pak image is `local/saves/donald-duck-us.mpk`.
@@ -28,7 +28,7 @@ and jumping in Gyro's lab. Use an unused save filename for a fresh run.
 
 ```sh
 python3 tools/build.py donald-duck-us --debug
-RECOMP_LIVE_PATCH_DIR=off ./build/donald-duck-us-gles-debug/bin/donald-duck-us \
+RECOMP_LIVE_PATCH_DIR=off ./build/donald-duck-us-debug/bin/donald-duck-us \
     --frames 8800 --input games/donald-duck-us/opening.txt \
     --save /tmp/donald-duck-opening.mpk --capture-every 120
 ```
@@ -40,7 +40,7 @@ Controller Pak and confirmed the loaded slot in the game's menu.
 Use the same Controller Pak to replay the route into Forest Edge.
 
 ```sh
-RECOMP_LIVE_PATCH_DIR=off ./build/donald-duck-us-gles-debug/bin/donald-duck-us \
+RECOMP_LIVE_PATCH_DIR=off ./build/donald-duck-us-debug/bin/donald-duck-us \
     --frames 4320 --input games/donald-duck-us/forest-edge.txt \
     --save /tmp/donald-duck-opening.mpk --capture-every 120
 ```

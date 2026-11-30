@@ -30,7 +30,7 @@ Build and run the desktop Debug configuration:
 
 ```sh
 python3 tools/build.py oot-us-v12 --debug --gles
-./build/oot-us-v12-gles-debug/bin/oot-us-v12
+./build/oot-us-v12-debug/bin/oot-us-v12
 ```
 
 The ROM profile verifies the original RSP boot program, the F3DZEX2 task text

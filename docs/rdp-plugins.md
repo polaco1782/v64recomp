@@ -23,11 +23,30 @@ For a desktop executable with no GLES renderer linked in, configure with
 `--rdp builtin` is unavailable in that build. This option does not affect WASM,
 which always links its GLES renderer and never builds a module.
 
-## Build paraLLEl-RDP (optional)
+## Build and install desktop plugins
 
-A regular native game build produces both the executable and `bin/gles3.so`
-(or `gles3.dll`). To also build the Vulkan module, use the upstream revision the
-adapter was tested against:
+The desktop script puts `gles3.so` and `parallel-rdp.so` (or the corresponding
+`.dll` files) next to every game in `build/<game>-release/bin/` or
+`build/<game>-debug/bin/`. It fetches the pinned paraLLEl-RDP source once, then
+shares the native Vulkan plugin build across games and configurations. No plugin
+is fetched, built or installed for `--wasm`.
+
+```sh
+python3 tools/build.py quake-us --release
+./build/quake-us-release/bin/quake-us --rdp parallel-rdp.so
+```
+
+Use `--parallel-rdp-source DIR` (or `RECOMP_PARALLEL_RDP_SOURCE_DIR`) to reuse a
+recursive checkout. Use `--without-parallel-rdp` to skip Vulkan in an offline
+build. Neither option changes the built-in renderer. The old `--gles` flag still
+works as an alias for `--desktop`, but build directory names no longer contain
+`-gles`. Existing build directories are not moved.
+
+### Manual CMake build
+
+A direct CMake game build produces the game and the GLES module without fetching
+dependencies. To build the Vulkan module manually, use the pinned upstream
+revision:
 
 ```sh
 git clone https://github.com/Themaister/parallel-rdp.git /path/to/parallel-rdp

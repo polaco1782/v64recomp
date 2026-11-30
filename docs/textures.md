@@ -46,9 +46,9 @@ Tiles with incomplete source loads or incompatible images keep their original
 appearance.
 
 ```sh
-./build/banjo-kazooie-us-gles-release/bin/banjo-kazooie-us
+./build/banjo-kazooie-us-release/bin/banjo-kazooie-us
 # Or supply a compatible pack at launch:
-./build/banjo-kazooie-us-gles-release/bin/banjo-kazooie-us --texture-pack /path/to/pack.zip
+./build/banjo-kazooie-us-release/bin/banjo-kazooie-us --texture-pack /path/to/pack.zip
 ```
 
 Press **F8** to pause and open the texture gallery. The most recently drawn

@@ -12,7 +12,7 @@ From the repository root, import your cartridge and build the desktop game.
   --rom '/path/to/Doom 64 (U) [!].z64'
 
 tools/build.py doom64-us --gles --release
-./build/doom64-us-gles-release/bin/doom64-us
+./build/doom64-us-release/bin/doom64-us
 ```
 
 `--debug` selects the diagnostic build. The ROM importer
@@ -56,8 +56,8 @@ and opens the pause menu. To reproduce it in Debug, use a new save filename
 under the build directory.
 
 ```sh
-./build/doom64-us-gles-debug/bin/doom64-us --frames 1750 \
-  --input games/doom64-us/first-level.txt --save build/doom64-us-gles-debug/replay.mpk
+./build/doom64-us-debug/bin/doom64-us --frames 1750 \
+  --input games/doom64-us/first-level.txt --save build/doom64-us-debug/replay.mpk
 ```
 
 Linux GLES Debug and Release builds reached the first level, saved and reloaded

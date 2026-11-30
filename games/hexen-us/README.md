@@ -86,7 +86,7 @@ Build the desktop GLES renderer:
 
 ```sh
 python3 tools/build.py hexen-us --debug --gles
-./build/hexen-us-gles-debug/bin/hexen-us --frames 1200
+./build/hexen-us-debug/bin/hexen-us --frames 1200
 ```
 
 GLES2 compiles the checked F3DEX 1.21 and L3DEX 1.21 RSP programs directly

@@ -5,15 +5,15 @@ Import the 32 MiB NTSC-U cartridge with game ID `NZSE` and SHA-1 `d6133ace5afaa0
 ```sh
 tools/import_rom.py --profile games/mm-us/profile.toml --rom "/path/to/Majora's Mask.z64"
 tools/build.py mm-us --release --gles
-./build/mm-us-gles-release/bin/mm-us
+./build/mm-us-release/bin/mm-us
 ```
 
-For input replay, frame captures and audio recording, build with `--debug` and run `./build/mm-us-gles-debug/bin/mm-us --help`. Flash saves use `local/saves/mm-us.flash` by default.
+For input replay, frame captures and audio recording, build with `--debug` and run `./build/mm-us-debug/bin/mm-us --help`. Flash saves use `local/saves/mm-us.flash` by default.
 
 To exercise file creation with a fresh save, run the Debug replay from the repository root. Choose an unused save filename.
 
 ```sh
-./build/mm-us-gles-debug/bin/mm-us --frames 3200 --input games/mm-us/new-file.txt --save build/mm-us-debug/new-file.flash
+./build/mm-us-debug/bin/mm-us --frames 3200 --input games/mm-us/new-file.txt --save build/mm-us-debug/new-file.flash
 ```
 
 The game loads its main executable and overlays from its DMA table at ROM offset `0x1a500`. Generation checks the decompressed main executable and 617 overlays against their SHA-256 fingerprints. At runtime the original loader performs DMA, Yaz0 decompression and MIPS relocations. The host checks each image before enabling its compiled functions. The entry inventory uses the NTSC-U ELF function starts from [Zelda64RecompSyms](https://github.com/Zelda64Recomp/Zelda64RecompSyms/tree/5815f864c3bc75a582ca9c73496ab455264fdde9), checked against the supplied cartridge. Its symbol file uses the name `mm.us.rev1` for this image.
@@ -26,7 +26,7 @@ Build and run the desktop Debug configuration:
 
 ```sh
 python3 tools/build.py mm-us --debug --gles
-./build/mm-us-gles-debug/bin/mm-us
+./build/mm-us-debug/bin/mm-us
 ```
 
 The ROM profile verifies the original RSP boot program, the F3DZEX2 task text

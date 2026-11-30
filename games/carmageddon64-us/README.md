@@ -13,7 +13,7 @@ From the repository root with the project's Python environment installed:
 .venv/bin/python tools/import_rom.py --profile games/carmageddon64-us/profile.toml \
     --rom '/path/to/Carmageddon 64 (U) [!].z64'
 python3 tools/build.py carmageddon64-us --release
-./build/carmageddon64-us-gles-release/bin/carmageddon64-us
+./build/carmageddon64-us-release/bin/carmageddon64-us
 ```
 
 Use `--debug` with the build helper for the Debug executable. The shared
@@ -43,9 +43,9 @@ KSEG-tagged cartridge offsets, including those used to load race assets.
 
 ```sh
 python3 tools/build.py carmageddon64-us --debug
-./build/carmageddon64-us-gles-debug/bin/carmageddon64-us --frames 3200 \
+./build/carmageddon64-us-debug/bin/carmageddon64-us --frames 3200 \
     --input games/carmageddon64-us/quick-start.txt --capture-every 120 \
-    --save build/carmageddon64-us-gles-debug/replay.mpk
+    --save build/carmageddon64-us-debug/replay.mpk
 ```
 
 Use an unused save filename to reproduce the Controller Pak prompt. The replay

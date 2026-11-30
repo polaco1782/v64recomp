@@ -1,25 +1,127 @@
 #!/usr/bin/env python3
 """Run a game's CMake workflow in a separate tree for each configuration and target."""
 import argparse
+from contextlib import contextmanager
+import errno
+import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 EMSCRIPTEN_TOOLCHAIN = Path('cmake/Modules/Platform/Emscripten.cmake')
 
 
-def cached_toolchain(build_dir):
+PARALLEL_RDP_URL = 'https://github.com/Themaister/parallel-rdp.git'
+PARALLEL_RDP_REV = '1cecd042b2619bc505c12bfdc713808386f2b54d'
+PLUGIN_TOOLCHAIN_KEYS = (
+    'CMAKE_TOOLCHAIN_FILE', 'CMAKE_C_COMPILER', 'CMAKE_CXX_COMPILER',
+    'CMAKE_C_COMPILER_TARGET', 'CMAKE_CXX_COMPILER_TARGET', 'CMAKE_SYSROOT',
+    'CMAKE_OSX_ARCHITECTURES', 'CMAKE_OSX_DEPLOYMENT_TARGET',
+    'VCPKG_TARGET_TRIPLET', 'VCPKG_INSTALLED_DIR',
+)
+
+
+def cached_settings(build_dir):
     cache = build_dir / 'CMakeCache.txt'
-    if cache.is_file():
-        for line in cache.read_text(errors='replace').splitlines():
-            key, _, value = line.partition('=')
-            if key.startswith('CMAKE_TOOLCHAIN_FILE:') and value:
-                return build_dir / value
-    return None
+    if not cache.is_file():
+        return {}
+    settings = {}
+    for line in cache.read_text(errors='replace').splitlines():
+        declaration, separator, value = line.partition('=')
+        name, typed, _ = declaration.partition(':')
+        if separator and typed and not line.startswith(('#', '//')):
+            settings[name] = value
+    return settings
+
+
+def cached_toolchain(build_dir):
+    value = cached_settings(build_dir).get('CMAKE_TOOLCHAIN_FILE')
+    return build_dir / value if value else None
+
+
+@contextmanager
+def plugin_build_lock(build_dir):
+    # Source checkout and the shared Ninja tree must not be written by two
+    # game builds at once. Closing the file also releases the lock after errors.
+    build_dir.mkdir(parents=True, exist_ok=True)
+    with (build_dir / '.rdp-plugins.lock').open('a+b') as lock:
+        if os.name == 'nt':
+            import msvcrt
+            lock.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno != errno.EACCES:
+                        raise
+                    time.sleep(0.25)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def run_checked(cmd, *, env):
+    subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+
+
+def parallel_rdp_source(build, override, env):
+    if override:
+        source = Path(override).expanduser().resolve()
+        if not (source / 'Granite' / 'vulkan').is_dir():
+            raise ValueError(f'{source} is not a recursive paraLLEl-RDP checkout')
+        return source
+
+    source = build / 'deps' / ('parallel-rdp-' + PARALLEL_RDP_REV[:8])
+    if not source.exists():
+        source.parent.mkdir(parents=True, exist_ok=True)
+        print(f'Fetching pinned paraLLEl-RDP {PARALLEL_RDP_REV[:8]}', flush=True)
+        # Publish only complete checkouts, so an interrupted fetch can be retried.
+        with tempfile.TemporaryDirectory(prefix='parallel-rdp-', dir=source.parent) as scratch:
+            checkout = Path(scratch) / 'src'
+            run_checked(['git', 'init', '-q', str(checkout)], env=env)
+            git = ['git', '-C', str(checkout)]
+            run_checked(git + ['remote', 'add', 'origin', PARALLEL_RDP_URL], env=env)
+            run_checked(git + ['fetch', '--depth', '1', 'origin', PARALLEL_RDP_REV], env=env)
+            run_checked(git + ['checkout', '--detach', 'FETCH_HEAD'], env=env)
+            run_checked(git + ['submodule', 'update', '--init', '--recursive', '--depth', '1', '--jobs', '4'], env=env)
+            checkout.rename(source)
+    if not (source / 'Granite' / 'vulkan').is_dir():
+        raise ValueError(f'{source} is incomplete; move it aside and rerun the build')
+    return source
+
+
+def install_desktop_plugins(game_dir, source_override, env):
+    # The game's own CMake target already puts GLES (and its notices) in bin.
+    # paraLLEl-RDP uses only the public ABI, so one Release module can be
+    # installed next to every game, regardless of that game's Debug/Release mode.
+    build = ROOT / 'build'
+    with plugin_build_lock(build):
+        source = parallel_rdp_source(build, source_override, env)
+        cache = cached_settings(game_dir)
+        toolchain = [f'-D{key}={cache[key]}' for key in PLUGIN_TOOLCHAIN_KEYS if cache.get(key)]
+        key = hashlib.sha256(json.dumps([str(source), toolchain]).encode()).hexdigest()[:12]
+        plugins = build / 'rdp-plugins' / key
+        plugin_env = dict(env, CMAKE_BUILD_TYPE='Release')
+        plugin_env.pop('V64_BUILD_SUFFIX', None)
+        plugin_env.pop('DESTDIR', None)
+        plugin_env.setdefault('CMAKE_BUILD_PARALLEL_LEVEL', '8')
+        if not (plugins / 'build.ninja').is_file():
+            run_checked(['cmake', '-S', str(ROOT), '-B', str(plugins), '-G', 'Ninja',
+                         '-DCMAKE_BUILD_TYPE=Release', '-DRECOMP_GAME=none', '-DRECOMP_BUILD_GRAPHICS=ON',
+                         '-DRECOMP_BUILD_AUDIO=OFF', '-DRECOMP_GLES2_CHEATS=OFF',
+                         '-DRECOMP_BUILD_PARALLEL_RDP=ON', f'-DRECOMP_PARALLEL_RDP_SOURCE_DIR={source}',
+                         *toolchain], env=plugin_env)
+        run_checked(['cmake', '--build', str(plugins), '--target', 'recomp_rdp_parallel_module'], env=plugin_env)
+        run_checked(['cmake', '--install', str(plugins), '--component', 'parallel-rdp',
+                     '--prefix', str(game_dir / 'bin')], env=plugin_env)
 
 
 def wasm_toolchain(game, mode, env):
@@ -66,17 +168,22 @@ def wasm_toolchain(game, mode, env):
 
 def main():
     presets = json.loads((ROOT / 'CMakePresets.json').read_text())
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Default: GLES Release. Browser builds require Emscripten.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Default: desktop Release with both RDP plugins. Browser builds require Emscripten.')
     parser.add_argument('game', choices=[p['name'] for p in presets['workflowPresets']])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--debug', dest='mode', action='store_const', const='Debug', help='build with diagnostics')
     mode.add_argument('--release', dest='mode', action='store_const', const='Release', help='build the optimized configuration')
     target = parser.add_mutually_exclusive_group()
-    for name, help_text in [('gles', 'desktop OpenGL ES 3.0'), ('wasm', 'browser WebAssembly with WebGL 2')]:
-        target.add_argument('--' + name, dest='target', action='store_const', const=name, help=help_text)
-    parser.set_defaults(mode='Release', target='gles')
+    target.add_argument('--desktop', '--gles', dest='target', action='store_const', const='desktop',
+                        help='build desktop with RDP plugins (--gles is a compatibility alias)')
+    target.add_argument('--wasm', dest='target', action='store_const', const='wasm',
+                        help='build browser WebAssembly with built-in WebGL 2')
+    parallel = parser.add_mutually_exclusive_group()
+    parallel.add_argument('--without-parallel-rdp', action='store_true', help='skip the Vulkan plugin (offline build)')
+    parallel.add_argument('--parallel-rdp-source', metavar='DIR', help='reuse a recursive paraLLEl-RDP checkout')
+    parser.set_defaults(mode='Release', target='desktop')
     args = parser.parse_args()
-    variant = f'{args.target}-{args.mode.lower()}'
+    variant = ('wasm-' if args.target == 'wasm' else '') + args.mode.lower()
     env = dict(os.environ, V64_BUILD_SUFFIX='-' + variant, CMAKE_BUILD_TYPE=args.mode)
     if args.target == 'wasm':
         try:
@@ -85,7 +192,22 @@ def main():
             parser.error(str(error))
         env['CMAKE_TOOLCHAIN_FILE'] = str(toolchain.resolve())
     print(f'{args.game} {args.mode} ({args.target}) -> build/{args.game}-{variant}', flush=True)
-    return subprocess.run(['cmake', '--workflow', '--preset', args.game], cwd=ROOT, env=env).returncode
+    try:
+        run_checked(['cmake', '--workflow', '--preset', args.game], env=env)
+    except subprocess.CalledProcessError as error:
+        return error.returncode
+    except OSError as error:
+        parser.error(str(error))
+    if args.target == 'desktop' and not args.without_parallel_rdp:
+        try:
+            install_desktop_plugins(ROOT / 'build' / f'{args.game}-{variant}',
+                                    args.parallel_rdp_source or env.get('RECOMP_PARALLEL_RDP_SOURCE_DIR'), env)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f'paraLLEl-RDP installation failed: {error}\n'
+                  'Retry with --parallel-rdp-source DIR for an existing checkout, '
+                  'or use --without-parallel-rdp to build without the Vulkan plugin.', file=sys.stderr)
+            return 1
+    return 0
 
 
 if __name__ == '__main__':

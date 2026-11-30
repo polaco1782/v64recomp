@@ -7,10 +7,10 @@ From the project root, import the pinned ROM using
 
 ```sh
 python3 tools/build.py sm64-us --release
-./build/sm64-us-gles-release/bin/sm64-us
+./build/sm64-us-release/bin/sm64-us
 
 python3 tools/build.py sm64-us --debug
-./build/sm64-us-gles-debug/bin/sm64-us --help
+./build/sm64-us-debug/bin/sm64-us --help
 ```
 
 Shared renderer statistics distinguish displayed frames from host presentations;

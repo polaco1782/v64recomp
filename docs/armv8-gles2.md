@@ -153,7 +153,7 @@ and IMEM DMA verifies each loaded code span.
 
 ```sh
 python3 tools/build.py goldeneye-us --release --gles
-./build/goldeneye-us-gles-release/bin/goldeneye-us
+./build/goldeneye-us-release/bin/goldeneye-us
 ```
 
 ## Image quality
@@ -181,12 +181,12 @@ menus render at 1760x1320. The window starts at 1280x960 and can be resized.
 | `--torch-lights` | F2 | Quake and Ocarina of Time flames add localized light to nearby visible surfaces. |
 | `--torch-shadows` | F1 | Start torch lighting with scene and player shadows. F1 toggles both kinds of shadow. |
 
-Launch Quake with `./build/quake-us-gles-release/bin/quake-us --ssao --ssr --torch-shadows`
+Launch Quake with `./build/quake-us-release/bin/quake-us --ssao --ssr --torch-shadows`
 to compare the effects during gameplay. On WebGL use
 `?ssao=1&ssr=1&torch-shadows=1`. Each option starts its effect enabled.
 Launching with any effect enables the depth attachment and the F3/F9 controls.
 Launching with either torch option enables F1 and F2 in a supported game. To see reflections
-in Conker's opening sequence, launch `./build/conker-us-gles-release/bin/conker-us --ssr`
+in Conker's opening sequence, launch `./build/conker-us-release/bin/conker-us --ssr`
 and watch the wooden floor beneath the N64 logo.
 
 Quake uses the positions of static `flame` and `flame2` models in single-player,

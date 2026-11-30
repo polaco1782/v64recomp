@@ -15,7 +15,7 @@ From the repository root, import your own ROM once:
 .venv/bin/python tools/import_rom.py --profile games/turok-us-v12/profile.toml \
   --rom '/path/to/Turok - Dinosaur Hunter (U) (V1.2).z64'
 python3 tools/build.py turok-us-v12 --release
-./build/turok-us-v12-gles-release/bin/turok-us-v12
+./build/turok-us-v12-release/bin/turok-us-v12
 ```
 
 GLES3 runs the recompiled F3DLX.NoN, F3DEX.NoN and L3DEX 1.00 graphics

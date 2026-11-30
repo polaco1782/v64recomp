@@ -29,7 +29,7 @@ captures live under `build/msvc/twine-us/debug/debug-output/twine-us/` on Window
 
 ```sh
 python3 tools/build.py twine-us --debug --gles
-./build/twine-us-gles-debug/bin/twine-us --frames 2200 --mute --capture-every 150
+./build/twine-us-debug/bin/twine-us --frames 2200 --mute --capture-every 150
 ```
 
 GLES2 compiles the ROM-verified F3DEX 2.08 text and its overlays. The latter

@@ -58,7 +58,7 @@ before launching a game to use the original texels. Texture packs take priority.
 Pass a Rice/GLideN64 PNG ZIP directly to the desktop game. For GoldenEye 007:
 
 ```sh
-./build/goldeneye-us-gles-release/bin/goldeneye-us --texture-pack ~/Downloads/ge007-hd-v2025.12.30-gliden64-png-hd.zip
+./build/goldeneye-us-release/bin/goldeneye-us --texture-pack ~/Downloads/ge007-hd-v2025.12.30-gliden64-png-hd.zip
 ```
 
 **F5** switches between original and replacement textures. Press **F8** to pause
@@ -241,18 +241,21 @@ From the repository root, these commands build Super Mario 64 US:
 
 | Target | Release | Debug |
 | --- | --- | --- |
-| Desktop GLES3 | `python3 tools/build.py sm64-us --release --gles` | `python3 tools/build.py sm64-us --debug --gles` |
+| Desktop (GLES3 + paraLLEl-RDP) | `python3 tools/build.py sm64-us --release` | `python3 tools/build.py sm64-us --debug` |
 | Browser WebAssembly | `python3 tools/build.py sm64-us --release --wasm` | `python3 tools/build.py sm64-us --debug --wasm` |
 
-`python3 tools/build.py sm64-us` defaults to desktop GLES Release. Replace `sm64-us`
-with any [game ID](#games-and-progress) for desktop or browser builds. The browser build
-reuses Emscripten from an existing Wasm configuration or finds an installed SDK.
+`python3 tools/build.py sm64-us` defaults to desktop Release. Replace `sm64-us`
+with any [game ID](#games-and-progress). The script puts both desktop RDP
+plugins next to every game executable; the first build fetches the pinned
+Vulkan backend sources. Use `--without-parallel-rdp` for an offline GLES-only
+build. The browser build uses only built-in WebGL 2 and finds an installed
+Emscripten SDK or reuses one from an existing Wasm configuration.
 
 Run the executable from its build tree, or serve the browser build locally:
 
 ```sh
-./build/sm64-us-gles-release/bin/sm64-us
-./build/sm64-us-gles-debug/bin/sm64-us
+./build/sm64-us-release/bin/sm64-us
+./build/sm64-us-debug/bin/sm64-us
 python3 tools/serve_web.py --directory build/sm64-us-wasm-release/bin
 ```
 
@@ -391,8 +394,8 @@ CPU and graphics RSP code directly.
 For a custom configuration, pass CMake cache flags directly and build that directory:
 
 ```sh
-cmake --preset quake2-us -B build/quake2-us-gles-debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/quake2-us-gles-debug -j 8
+cmake --preset quake2-us -B build/quake2-us-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/quake2-us-debug -j 8
 ```
 
 A plain `cmake --workflow --preset quake2-us` uses
@@ -440,7 +443,7 @@ zeroed before embedding:
 ```sh
 cmake --preset sm64-us -B build/sm64-us-release -DCMAKE_BUILD_TYPE=Release -DRECOMP_EMBED_ROM=ON
 cmake --build build/sm64-us-release -j 4
-./build/sm64-us-gles-release/bin/sm64-us
+./build/sm64-us-release/bin/sm64-us
 ```
 
 The original ROM is required to build, but embedded builds launch without an
@@ -551,7 +554,7 @@ VS Code build/launch entries, the Visual Studio `bad-apple` project, or:
 ```sh
 # Linux
 python3 tools/build.py bad-apple --release
-./build/bad-apple-gles-release/bin/bad-apple
+./build/bad-apple-release/bin/bad-apple
 ```
 
 See the [demo notes](games/bad-apple/README.md) for its source, download behavior,

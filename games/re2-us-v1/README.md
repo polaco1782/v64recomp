@@ -15,9 +15,9 @@ From the repository root:
 .venv/bin/python tools/import_rom.py --profile games/re2-us-v1/profile.toml \
   --rom '/path/to/Resident Evil 2 (U) [!].z64'
 python3 tools/build.py re2-us-v1 --debug
-./build/re2-us-v1-gles-debug/bin/re2-us-v1 --frames 60
+./build/re2-us-v1-debug/bin/re2-us-v1 --frames 60
 python3 tools/build.py re2-us-v1 --release
-./build/re2-us-v1-gles-release/bin/re2-us-v1 --frames 60
+./build/re2-us-v1-release/bin/re2-us-v1 --frames 60
 ```
 
 Use a desktop GLES3 session and a wall-time limit during investigation;
