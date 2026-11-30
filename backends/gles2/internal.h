@@ -262,7 +262,7 @@ struct RecompRDPGles2 {
     Surface panel_labels[VIEW_COUNT], preview_labels[5], equation_label;
     char hover_equation[256];
     GLuint inspect_display, last_tiles[2], last_blend_program;
-    GLint inspect_selected, inspect_region, inspect_aim;
+    GLint inspect_selected, inspect_region, inspect_aim, inspect_edges;
     unsigned blend_serial;
     uint64_t depth_epoch;
     RenderView view_mode;
