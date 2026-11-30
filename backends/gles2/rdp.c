@@ -18,8 +18,34 @@ static unsigned blender_cycle(uint32_t mode, unsigned cycle) {
 
 static void cover_edges(Vertex *vertices, unsigned count, float sx, float sy, float coverage);
 
-static void cover_background(RecompRDPGles2 *s, const Program *p, Vertex *vertices) {
-    cover_edges(vertices, s->batch_count, s->width * 0.5f, s->height * 0.5f, 0.5f);
+static bool opaque_coverage(const RecompRDPGles2 *s, bool depth, bool perspective) {
+    unsigned cycle = (s->other_high >> 20) & 3;
+    return depth && perspective && s->color_siz >= 2 && cycle < 2 && blender_cycle(s->other_low, cycle) == 0x0011 &&
+           (s->other_low & 0x7fff) == 0x2038;
+}
+
+static int32_t signed_field(uint32_t bits, unsigned width) {
+    uint32_t sign = 1u << (width - 1);
+    return (int32_t)(bits & (sign - 1)) - (int32_t)(bits & sign);
+}
+
+static RdpCoverage decode_coverage(const uint32_t *w) {
+    return (RdpCoverage){
+        .y = {signed_field(w[1], 14), signed_field(w[1] >> 16, 14), signed_field(w[0], 14), (w[0] & 0x00800000u) != 0},
+        .x = {signed_field(w[4] >> 1, 27), signed_field(w[6] >> 1, 27), signed_field(w[2] >> 1, 27)},
+        .step = {signed_field(w[5] >> 3, 27), signed_field(w[7] >> 3, 27), signed_field(w[3] >> 3, 27)}};
+}
+
+static void cover_background(RecompRDPGles2 *s, const Program *p, Vertex *vertices, bool native_pose) {
+    /* Use expanded triangles only to invoke the shader around the edge.
+     * The hardware sample mask, not the expansion, decides what is covered
+     * in the native pose. A synthetic midpoint has no original RDP edges. */
+    float guard = native_pose ? 1.25f / (float)s->render_scale : 0.5f;
+    cover_edges(vertices, s->batch_count, s->width * 0.5f, s->height * 0.5f, guard);
+    if (native_pose) {
+        s->gl.Uniform1i(p->coverage_height, s->height * s->render_scale);
+        s->gl.Uniform1i(p->coverage_scale, s->render_scale);
+    }
     s->gl.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(s->batch_count * sizeof(Vertex)), vertices, GL_STREAM_DRAW);
     /* Only fill samples with clear depth. Later geometry still compares
      * against the original depth buffer. */
@@ -34,6 +60,8 @@ static void cover_background(RecompRDPGles2 *s, const Program *p, Vertex *vertic
         s->gl.Uniform1i(p->record_depth, true);
     s->gl.DepthMask(GL_TRUE);
     s->gl.DepthRangef(0, 1);
+    if (native_pose)
+        s->gl.Uniform1i(p->coverage_height, 0);
 }
 
 static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
@@ -171,6 +199,11 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     s->gl.VertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, uv));
     s->gl.VertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, fog));
     s->gl.VertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void *)offsetof(Vertex, reciprocal));
+    for (unsigned i = 6; i <= 8; i++)
+        s->gl.EnableVertexAttribArray(i);
+    s->gl.VertexAttribIPointer(6, 4, GL_INT, sizeof(Vertex), (void *)offsetof(Vertex, coverage.y));
+    s->gl.VertexAttribIPointer(7, 3, GL_INT, sizeof(Vertex), (void *)offsetof(Vertex, coverage.x));
+    s->gl.VertexAttribIPointer(8, 3, GL_INT, sizeof(Vertex), (void *)offsetof(Vertex, coverage.step));
 #ifndef __EMSCRIPTEN__
     if (s->editor) {
         s->gl.EnableVertexAttribArray(5);
@@ -184,10 +217,9 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     /* G_RM_RA_ZB_OPA_SURF can cover a native pixel whose center misses both
      * sides of a quantized seam. Keep the extra coverage behind every face
      * that already wrote depth. */
-    bool opaque_edges = !s->drawing_rectangle && s->rdp_perspective && s->color_siz >= 2 && s->depth_test &&
-                        p->cycle < 2 && blender == 0x0011 && (s->other_low & 0x7fff) == 0x2038;
+    bool opaque_edges = !s->drawing_rectangle && opaque_coverage(s, s->depth_test, s->rdp_perspective);
     if (opaque_edges)
-        cover_background(s, p, s->batch);
+        cover_background(s, p, s->batch, true);
 
     if (views)
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
@@ -198,7 +230,7 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
                              recomp_gles2_midpoint_batch(s), GL_STREAM_DRAW);
         s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
         if (opaque_edges)
-            cover_background(s, p, recomp_gles2_midpoint_batch(s));
+            cover_background(s, p, recomp_gles2_midpoint_batch(s), false);
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
     }
     if (write_depth)
@@ -561,6 +593,7 @@ static bool rdp_triangle_mesh(RecompRDPGles2 *s, const uint32_t *words, size_t c
      * coplanar planes stay visible, independent of render scale/GL depth bits.
      * Updating triangles retain their original depth values. */
     float bias = mesh.depth && (mode & 0xc00) == 0xc00 && !(mode & 0x20) ? mesh.depth_delta : 0;
+    RdpCoverage coverage = opaque_coverage(s, mesh.depth, perspective) ? decode_coverage(words) : (RdpCoverage){0};
     unsigned first = s->batch_count;
     for (unsigned i = 0; i < mesh.count; i++) {
         const RecompRdpVertex *source = &mesh.vertices[i];
@@ -578,6 +611,7 @@ static bool rdp_triangle_mesh(RecompRDPGles2 *s, const uint32_t *words, size_t c
         v->fog = fog_source == 1 ? s->fog_color[3] : source->color[3];
         memcpy(v->uv, source->uv, sizeof(v->uv));
         v->reciprocal = source->reciprocal;
+        v->coverage = coverage;
 #ifndef __EMSCRIPTEN__
         /* Both scanline bands of an RDP triangle belong to the same pick. */
         v->pick_offset = (float)(first / 3);

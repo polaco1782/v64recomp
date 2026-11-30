@@ -311,7 +311,7 @@ stacks and generated functions. See [CPU profiling](profiling.md).
 | Guest scheduling and OS | [`runtime/scheduler.c`](../runtime/scheduler.c), [`runtime/os.c`](../runtime/os.c), [threading](threading.md), [OS emulation](os-emulation.md) |
 | Time, devices and task receipts | [`runtime/time.c`](../runtime/time.c), [`runtime/platform.c`](../runtime/platform.c), [`runtime/tasks.c`](../runtime/tasks.c), [`runtime/video.c`](../runtime/video.c) |
 | Input and saves | [`runtime/io.c`](../runtime/io.c) |
-| Graphics and textures | [`backends/renderer.c`](../backends/renderer.c), [`backends/gles2/textures.c`](../backends/gles2/textures.c), [texture editor](../backends/texture_editor/), [textures](textures.md) |
+| Graphics and textures | [`backends/renderer.c`](../backends/renderer.c), [`backends/gles2/textures.c`](../backends/gles2/textures.c), [texture editor](../backends/gles2/texture_editor/), [textures](textures.md) |
 | Audio synthesis and output | [`backends/audio.c`](../backends/audio.c), [`runtime/rsp.c`](../runtime/rsp.c), [audio](audio.md) |
 | Shared renderer build | [`cmake/GLES2.cmake`](../cmake/GLES2.cmake) |
 | Crash investigation | [`tools/analyze.py crash`](../tools/analysis/inspect_crash.py), [debugging](debugging.md) |

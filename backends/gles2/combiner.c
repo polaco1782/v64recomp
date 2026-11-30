@@ -99,15 +99,38 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         extra_outputs =
             "layout(location=2) out vec4 colorMap;layout(location=3) out vec4 textureBlend;uniform bool hasTexture;"
             "uniform bool inspection,inspectionBlend;uniform highp int inspectionID,alphaTiles;";
-    const char *vs[] = {"#version 300 es\n", pick_vertex,
+    const char *coverage_vertex = "in ivec4 edgeY;in ivec3 edgeX,edgeStep;"
+                                  "flat out ivec4 cvgY;flat out ivec3 cvgX,cvgStep;";
+    const char *coverage_fragment =
+        "flat in ivec4 cvgY;flat in ivec3 cvgX,cvgStep;uniform int coverageHeight,coverageScale;"
+        /* Convert the signed edge accumulator to 1/8-pixel X. Bits below
+         * the stored fraction collapse to a sticky bit, not a float round. */
+        "int snapEdge(int x){int bits=coverageScale==1?27:(coverageScale==2?28:29);"
+        "int sign=1<<(bits-1);x=(x&(sign-1))-(x&sign);return (x>>12)|int((x&4095)!=0);}"
+        "bool rdpCovered(){int x=int(gl_FragCoord.x)*8;"
+        "int y=(coverageHeight-1-int(gl_FragCoord.y))*4;"
+        "int top=cvgY.x*coverageScale,mid=cvgY.y*coverageScale,bot=cvgY.z*coverageScale;"
+        "int base=(cvgY.x&~3)*coverageScale;"
+        "for(int row=0;row<4;row++){int yy=y+row;if(yy<top||yy>=bot)continue;"
+        "int h=snapEdge(cvgX.x*coverageScale+(yy-base)*cvgStep.x);"
+        "int m=yy<mid?snapEdge(cvgX.y*coverageScale+(yy-base)*cvgStep.y):"
+        "snapEdge(cvgX.z*coverageScale+(yy-mid)*cvgStep.z);"
+        "int lo=cvgY.w!=0?h:m,hi=cvgY.w!=0?m:h;"
+        "int a=x+((row&1)*2),b=a+4;"
+        "if((a>=lo&&a<hi)||(b>=lo&&b<hi))return true;}"
+        "return false;}";
+    const char *vs[] = {"#version 300 es\n",
+                        pick_vertex,
+                        coverage_vertex,
                         "in vec4 position;in vec4 color;in vec2 uv;in float fogv;in float reciprocal;"
                         "out vec4 shade;out vec2 texcoord;out float fogfactor;out float invw;"
                         "void main(){gl_Position=position;shade=color;texcoord=uv;fogfactor=fogv;invw=reciprocal;",
-                        pick_position, "}"};
-    char fs[8192];
+                        pick_position,
+                        "cvgY=edgeY;cvgX=edgeX;cvgStep=edgeStep;}"};
+    char fs[12288];
     int pos = snprintf(
         fs, sizeof(fs),
-        "#version 300 es\nprecision highp float;precision highp int;layout(location=0) out vec4 outputColor;%s%s"
+        "#version 300 es\nprecision highp float;precision highp int;layout(location=0) out vec4 outputColor;%s%s%s"
         "in vec4 shade;in vec2 texcoord;in float fogfactor;in float invw;uniform vec4 "
         "prim,env,fogc;uniform "
         "float lod,alphatest,coverageAlpha,fogen,rdpPerspective;"
@@ -120,7 +143,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         "return (p+vec2(0.5))/d.xy;}"
         "vec4 combine(vec4 t0,vec4 t1,float noise,out float compareAlpha,out vec3 layers){"
         "vec4 combined=vec4(0.0);layers=vec3(0.0);",
-        extra_outputs,
+        coverage_fragment, extra_outputs,
         s->screen_effects ? "layout(location=1) out vec4 sceneDepth;uniform bool recordDepth,blended;"
                           : (s->view_mode != VIEW_FINAL ? "layout(location=1) out vec4 sceneDepth;" : ""));
     if (cycle == 2) {
@@ -166,6 +189,7 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
         "if(rdpPerspective>0.5){sourceUV=invw<=0.0?vec2(1023.96875):"
         "clamp(texcoord/invw*16384.0,vec2(-1024.0),vec2(1023.96875));}"
         "vec2 dx=dFdx(sourceUV),dy=dFdy(sourceUV);"
+        "if(coverageHeight>0&&!rdpCovered())discard;"
         /* At higher render scales, keep edge fragments within the native rectangle samples. */
         "sourceUV=clamp(sourceUV,uvBounds.xy,uvBounds.zw);"
         "vec4 t0=textureGrad(tex0,coord(sourceUV,dim0,origin0,wrap0),dx*dim0.zw/dim0.xy,dy*dim0.zw/dim0.xy);"
@@ -199,6 +223,9 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     if (s->editor && s->view_mode == VIEW_FINAL)
         s->gl.BindAttribLocation(p->id, 5, "pickOffset");
 #endif
+    s->gl.BindAttribLocation(p->id, 6, "edgeY");
+    s->gl.BindAttribLocation(p->id, 7, "edgeX");
+    s->gl.BindAttribLocation(p->id, 8, "edgeStep");
     s->gl.LinkProgram(p->id);
     s->gl.DeleteShader(v);
     s->gl.DeleteShader(f);
@@ -231,6 +258,8 @@ Program *recomp_gles2_combiner(RecompRDPGles2 *s) {
     p->lod = s->gl.GetUniformLocation(p->id, "lod");
     p->alpha = s->gl.GetUniformLocation(p->id, "alphatest");
     p->coverage_alpha = s->gl.GetUniformLocation(p->id, "coverageAlpha");
+    p->coverage_height = s->gl.GetUniformLocation(p->id, "coverageHeight");
+    p->coverage_scale = s->gl.GetUniformLocation(p->id, "coverageScale");
     p->fogen = s->gl.GetUniformLocation(p->id, "fogen");
     p->uv_bounds = s->gl.GetUniformLocation(p->id, "uvBounds");
     p->perspective = s->gl.GetUniformLocation(p->id, "rdpPerspective");

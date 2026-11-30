@@ -76,6 +76,30 @@
     <ClInclude Include="$(RecompRoot)backends\gles2\screen_space.h">
       <Filter>Header Files\backends\gles2</Filter>
     </ClInclude>
+    <None Include="$(RecompRoot)backends\gles2\texture_editor\CMakeLists.txt">
+      <Filter>Configuration\backends\gles2\texture_editor</Filter>
+    </None>
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\editor.c">
+      <Filter>Source Files\backends\gles2\texture_editor</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\gles2\texture_editor\editor.h">
+      <Filter>Header Files\backends\gles2\texture_editor</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\editor_ai.c">
+      <Filter>Source Files\backends\gles2\texture_editor</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\gles2\texture_editor\editor_ai.h">
+      <Filter>Header Files\backends\gles2\texture_editor</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\editor_ai_proxy.c">
+      <Filter>Source Files\backends\gles2\texture_editor</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\texture_pack.c">
+      <Filter>Source Files\backends\gles2\texture_editor</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\gles2\texture_editor\texture_pack.h">
+      <Filter>Header Files\backends\gles2\texture_editor</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)backends\gles2\textures.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>
@@ -100,30 +124,6 @@
     <ClCompile Include="$(RecompRoot)backends\renderer_controls.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
-    <None Include="$(RecompRoot)backends\texture_editor\CMakeLists.txt">
-      <Filter>Configuration\backends\texture_editor</Filter>
-    </None>
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\editor.c">
-      <Filter>Source Files\backends\texture_editor</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)backends\texture_editor\editor.h">
-      <Filter>Header Files\backends\texture_editor</Filter>
-    </ClInclude>
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\editor_ai.c">
-      <Filter>Source Files\backends\texture_editor</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)backends\texture_editor\editor_ai.h">
-      <Filter>Header Files\backends\texture_editor</Filter>
-    </ClInclude>
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\editor_ai_proxy.c">
-      <Filter>Source Files\backends\texture_editor</Filter>
-    </ClCompile>
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\texture_pack.c">
-      <Filter>Source Files\backends\texture_editor</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)backends\texture_editor\texture_pack.h">
-      <Filter>Header Files\backends\texture_editor</Filter>
-    </ClInclude>
     <None Include="$(RecompRoot)cmake\GLES2.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
@@ -295,6 +295,9 @@
     <ClInclude Include="$(RecompRoot)third_party\minicoro\minicoro.h">
       <Filter>Header Files\third_party\minicoro</Filter>
     </ClInclude>
+    <ClCompile Include="$(RecompRoot)tools\analysis\check_rdp_coverage.c">
+      <Filter>Source Files\tools\analysis</Filter>
+    </ClCompile>
     <None Include="$(RecompRoot)tools\analysis\diagnose_rom.py">
       <Filter>Source Files\tools\analysis</Filter>
     </None>
@@ -477,8 +480,11 @@
     <Filter Include="Configuration\backends">
       <UniqueIdentifier>{53BCA613-6C3E-5D9B-8E82-F817EA403472}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Configuration\backends\texture_editor">
-      <UniqueIdentifier>{CBBCE6B9-4A0A-530A-9201-234D3502CB0F}</UniqueIdentifier>
+    <Filter Include="Configuration\backends\gles2">
+      <UniqueIdentifier>{56994920-7150-5256-9D7B-252E18F79CC1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Configuration\backends\gles2\texture_editor">
+      <UniqueIdentifier>{31FE76CF-2571-5553-AB51-75B2248CF096}</UniqueIdentifier>
     </Filter>
     <Filter Include="Configuration\cmake">
       <UniqueIdentifier>{E5AD29D0-B01C-5827-9290-D7B25CEF7790}</UniqueIdentifier>
@@ -507,8 +513,8 @@
     <Filter Include="Header Files\backends\gles2\diagnostics">
       <UniqueIdentifier>{0387560F-7D1D-5B87-BD3D-A562EC8362F9}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Header Files\backends\texture_editor">
-      <UniqueIdentifier>{673FC2B1-FB65-563B-BA35-C8FF3D7C4C00}</UniqueIdentifier>
+    <Filter Include="Header Files\backends\gles2\texture_editor">
+      <UniqueIdentifier>{A2E02B8D-FF4C-5EE4-8AA6-0C3F3E01BBF9}</UniqueIdentifier>
     </Filter>
     <Filter Include="Header Files\cmake">
       <UniqueIdentifier>{F591A1D5-BCE9-5FF5-A942-7F8276F6DCEA}</UniqueIdentifier>
@@ -537,8 +543,8 @@
     <Filter Include="Source Files\backends\gles2\diagnostics">
       <UniqueIdentifier>{C9458DE8-B99A-52ED-9509-A18C078B632D}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source Files\backends\texture_editor">
-      <UniqueIdentifier>{B8B63B80-E9E4-5F6A-B2D7-3CFF41A9480E}</UniqueIdentifier>
+    <Filter Include="Source Files\backends\gles2\texture_editor">
+      <UniqueIdentifier>{DAA36258-E2CF-5B9B-BCDC-745690B9AC9E}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\runtime">
       <UniqueIdentifier>{A3D86264-2A17-570D-952E-83E60C166BA8}</UniqueIdentifier>

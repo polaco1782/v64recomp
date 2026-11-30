@@ -26,6 +26,7 @@
 typedef void(GL_APIENTRYP ClearBufferfvProc)(GLenum, GLint, const GLfloat *);
 
 typedef void(GL_APIENTRYP ReadBufferProc)(GLenum);
+typedef void(GL_APIENTRYP VertexAttribIPointerProc)(GLuint, GLint, GLenum, GLsizei, const void *);
 typedef void(GL_APIENTRYP BlitFramebufferProc)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield,
                                                GLenum);
 
@@ -55,6 +56,7 @@ typedef void(GL_APIENTRYP BlitFramebufferProc)(GLint, GLint, GLint, GLint, GLint
     X(DeleteBuffers, PFNGLDELETEBUFFERSPROC)                                                                           \
     X(EnableVertexAttribArray, PFNGLENABLEVERTEXATTRIBARRAYPROC)                                                       \
     X(VertexAttribPointer, PFNGLVERTEXATTRIBPOINTERPROC)                                                               \
+    X(VertexAttribIPointer, VertexAttribIPointerProc)                                                                 \
     X(DrawElements, PFNGLDRAWELEMENTSPROC)                                                                             \
     X(DrawArrays, PFNGLDRAWARRAYSPROC)                                                                                 \
     X(Viewport, PFNGLVIEWPORTPROC)                                                                                     \
@@ -99,11 +101,16 @@ typedef void(GL_APIENTRYP BlitFramebufferProc)(GLint, GLint, GLint, GLint, GLint
 
 enum { RECOMP_GLES2_BATCH_VERTICES = 1536 };
 
+typedef struct RdpCoverage {
+    int32_t y[4], x[3], step[3]; /* YH/YM/YL/flip, then major/upper/lower edge values. */
+} RdpCoverage;
+
 typedef struct Vertex {
     float position[4], color[4], uv[2], fog, reciprocal;
 #ifndef __EMSCRIPTEN__
     float pick_offset;
 #endif
+    RdpCoverage coverage;
 } Vertex;
 
 typedef struct Program {
@@ -111,6 +118,7 @@ typedef struct Program {
     GLuint id;
     GLint prim, env, fog, lod, alpha, coverage_alpha, fogen, perspective, uv_bounds;
     GLint tile[2][3], record_depth, blended, has_texture;
+    GLint coverage_height, coverage_scale;
 #ifndef __EMSCRIPTEN__
     GLint pick_base;
 #endif

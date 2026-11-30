@@ -49,6 +49,14 @@
     <ClCompile Include="$(RecompRoot)backends\gles2\rice.c" />
     <ClInclude Include="$(RecompRoot)backends\gles2\rice.h" />
     <ClInclude Include="$(RecompRoot)backends\gles2\screen_space.h" />
+    <None Include="$(RecompRoot)backends\gles2\texture_editor\CMakeLists.txt" />
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\editor.c" />
+    <ClInclude Include="$(RecompRoot)backends\gles2\texture_editor\editor.h" />
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\editor_ai.c" />
+    <ClInclude Include="$(RecompRoot)backends\gles2\texture_editor\editor_ai.h" />
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\editor_ai_proxy.c" />
+    <ClCompile Include="$(RecompRoot)backends\gles2\texture_editor\texture_pack.c" />
+    <ClInclude Include="$(RecompRoot)backends\gles2\texture_editor\texture_pack.h" />
     <ClCompile Include="$(RecompRoot)backends\gles2\textures.c" />
     <ClInclude Include="$(RecompRoot)backends\gles2\tile.h" />
     <ClCompile Include="$(RecompRoot)backends\gles2\torch_lights.c" />
@@ -57,14 +65,6 @@
     <ClCompile Include="$(RecompRoot)backends\rdp_triangle.c" />
     <ClCompile Include="$(RecompRoot)backends\renderer.c" />
     <ClCompile Include="$(RecompRoot)backends\renderer_controls.c" />
-    <None Include="$(RecompRoot)backends\texture_editor\CMakeLists.txt" />
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\editor.c" />
-    <ClInclude Include="$(RecompRoot)backends\texture_editor\editor.h" />
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\editor_ai.c" />
-    <ClInclude Include="$(RecompRoot)backends\texture_editor\editor_ai.h" />
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\editor_ai_proxy.c" />
-    <ClCompile Include="$(RecompRoot)backends\texture_editor\texture_pack.c" />
-    <ClInclude Include="$(RecompRoot)backends\texture_editor\texture_pack.h" />
     <None Include="$(RecompRoot)cmake\GLES2.cmake" />
     <None Include="$(RecompRoot)cmake\Game.cmake" />
     <None Include="$(RecompRoot)cmake\OptimizeDebug.cmake" />
@@ -122,6 +122,7 @@
     <ClCompile Include="$(RecompRoot)runtime\timing.c" />
     <ClCompile Include="$(RecompRoot)runtime\video.c" />
     <ClInclude Include="$(RecompRoot)third_party\minicoro\minicoro.h" />
+    <ClCompile Include="$(RecompRoot)tools\analysis\check_rdp_coverage.c" />
     <None Include="$(RecompRoot)tools\analysis\diagnose_rom.py" />
     <None Include="$(RecompRoot)tools\analysis\disassemble_function.py" />
     <None Include="$(RecompRoot)tools\analysis\dump_cpu_code.py" />

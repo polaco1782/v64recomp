@@ -163,6 +163,21 @@ EOF
 ./build/quake-us-debug/bin/quake-us --input /tmp/quake-input.txt --frames 900
 ```
 
+For a ROM-free check of RDP edge coverage, build and run the optional desktop
+GLES probe. On Linux with SDL's offscreen driver:
+
+```sh
+cmake -S . -B build/coverage-check -DRECOMP_GAME=none -DRECOMP_BUILD_GRAPHICS=ON
+cmake --build build/coverage-check --target recomp_check_rdp_coverage
+SDL_VIDEODRIVER=offscreen RECOMP_GLES2_SCALE=1 build/coverage-check/recomp_check_rdp_coverage
+```
+
+The probe draws a recorded Duke 64 edge packet with synthetic colors and depth.
+It checks a sample missed by the old expansion, an uncovered neighbor and an
+occluder that must keep its color. Run at scales 2–4 for additional smoke checks.
+The native opaque edge repair uses RDP sample locations only on clear-depth
+pixels; it is not a complete RDP coverage, blender or Z implementation.
+
 **F6** advances one view per press in Debug and Release.
 
 | Press | View |
