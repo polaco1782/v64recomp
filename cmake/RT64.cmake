@@ -6,8 +6,9 @@ if(NOT EXISTS "${_rt64_src}/hle/rt64_application.h" OR
     message(FATAL_ERROR "Set RECOMP_RT64_SOURCE_DIR to a recursive checkout of the patched RT64 fork")
 endif()
 file(STRINGS "${_rt64_src}/hle/rt64_application.h" _rt64_lle REGEX "processRecompiledRDP")
-if(NOT _rt64_lle)
-    message(FATAL_ERROR "RT64 checkout lacks the v64recomp raw-RDP entry point; see docs/rdp-plugins.md")
+file(STRINGS "${_rt64_src}/hle/rt64_state.h" _rt64_native_aspect REGEX "float nativeAspect.*forcePresent")
+if(NOT _rt64_lle OR NOT _rt64_native_aspect)
+    message(FATAL_ERROR "RT64 checkout lacks the v64recomp raw-RDP or VI aspect support; see docs/rdp-plugins.md")
 endif()
 
 enable_language(CXX)

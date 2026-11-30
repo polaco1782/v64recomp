@@ -6,6 +6,7 @@
 #include "hle/rt64_workload_queue.h"
 #include <SDL_syswm.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -19,6 +20,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 constexpr size_t RdramMax = 8u << 20;
 constexpr uint32_t MiDp = 0x20;
+constexpr float StockAspect = 4.0f / 3.0f;
 
 bool active;
 
@@ -40,6 +42,9 @@ struct Backend {
     RecompViRegisters vi{};
     uint32_t vi_base = 0;
     uint64_t elapsed = 0;
+    bool wide = true;
+    float native_aspect = 0.0f, last_present_aspect = 0.0f;
+    int last_present_width = 0, last_present_height = 0;
     std::unique_ptr<RT64::Application> app;
 
     void drain() {
@@ -147,8 +152,19 @@ void *create(const RecompRdpCreateInfo *info) {
         s->app = std::make_unique<RT64::Application>(core, cfg);
         s->app->userConfig.graphicsAPI = RT64::UserConfiguration::GraphicsAPI::Vulkan;
         s->app->userConfig.resolution = RT64::UserConfiguration::Resolution::Manual;
-        s->app->userConfig.resolutionMultiplier = 1.0;
-        s->app->userConfig.refreshRate = RT64::UserConfiguration::RefreshRate::Original;
+        s->app->userConfig.resolutionMultiplier = 4.0;
+        if (const char *requested = std::getenv("RECOMP_RT64_SCALE")) {
+            if (requested[0] < '1' || requested[0] > '8' || requested[1]) {
+                std::fprintf(stderr, "RT64: RECOMP_RT64_SCALE must be an integer from 1 to 8\n");
+                return nullptr;
+            }
+            s->app->userConfig.resolutionMultiplier = requested[0] - '0';
+        }
+        s->app->userConfig.refreshRate = RT64::UserConfiguration::RefreshRate::Manual;
+        s->app->userConfig.refreshRateTarget = 60;
+        // LLE triangles are already projected; expanding their vertices again
+        // would stretch them. Widescreen is applied by the guest aspect hook.
+        s->app->userConfig.aspectRatio = RT64::UserConfiguration::AspectRatio::Original;
         s->app->enhancementConfig.presentation.mode = RT64::EnhancementConfiguration::Presentation::Mode::Console;
         s->app->emulatorConfig.framebuffer.renderToRAM = true;
         if (s->app->setup(thread) != RT64::Application::SetupResult::Success) {
@@ -234,7 +250,14 @@ bool present(void *opaque) {
     s.drain();
     std::memcpy(s.shadow.data(), s.rdram, s.size);
     // Keep SDL events in the common input layer rather than installing RT64's filter.
-    s.app->state->updateScreen(s.app->core.decodeVI(), false);
+    int width, height;
+    SDL_GetWindowSize(s.window, &width, &height);
+    const bool refresh =
+        width != s.last_present_width || height != s.last_present_height || s.native_aspect != s.last_present_aspect;
+    s.last_present_width = width;
+    s.last_present_height = height;
+    s.last_present_aspect = s.native_aspect;
+    s.app->state->updateScreen(s.app->core.decodeVI(), false, s.native_aspect, refresh);
     return false;
 }
 
@@ -279,13 +302,30 @@ bool capture(void *opaque, const char *path) {
     return std::fclose(file) == 0 && ok;
 }
 
+RecompInputEvent input_event(void *opaque, const SDL_Event *event) {
+    auto& s = *static_cast<Backend *>(opaque);
+    if (event->type == SDL_KEYDOWN && event->key.windowID == SDL_GetWindowID(s.window) && !event->key.repeat &&
+        event->key.keysym.scancode == SDL_SCANCODE_F7) {
+        s.wide = !s.wide;
+        std::fprintf(stderr, "RT64 widescreen: %s\n", s.wide ? "on (supported game views)" : "off");
+        return RECOMP_INPUT_CONSUMED;
+    }
+    return RECOMP_INPUT_CONTINUE;
+}
+
 bool input(void *opaque, RecompPad *pad) {
     auto& s = *static_cast<Backend *>(opaque);
-    if (!recomp_sdl_input_events(s.controls, nullptr, nullptr))
+    if (!recomp_sdl_input_events(s.controls, input_event, &s))
         return false;
     const auto *cfg = recomp_sdl_input_config(s.controls);
-    if (cfg->aspect_update)
-        cfg->aspect_update(cfg->aspect_userdata, 4.0f / 3.0f);
+    s.native_aspect = 0.0f;
+    if (cfg->aspect_update) {
+        int width, height;
+        SDL_GetWindowSize(s.window, &width, &height);
+        const float aspect = s.wide && height > 0 ? std::max(StockAspect, float(width) / height) : StockAspect;
+        if (cfg->aspect_update(cfg->aspect_userdata, aspect) && aspect > StockAspect)
+            s.native_aspect = aspect;
+    }
     recomp_sdl_input_read(s.controls, false, pad);
     return true;
 }

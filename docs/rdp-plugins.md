@@ -102,7 +102,7 @@ only for a collected batch with FULL_SYNC and visible RDRAM writes.
 
 The optional RT64 plugin uses the
 [polaco1782/rt64 fork](https://github.com/polaco1782/rt64/tree/v64recomp),
-based on `07fb593` plus the `processRecompiledRDP` change in the
+based on `07fb593` plus the raw-RDP and native-aspect changes in the
 `v64recomp-lle-plugin` branch. Point the script to that patched checkout with
 its submodules initialized:
 
@@ -125,8 +125,18 @@ display list from a synthetic RDRAM address. In the adapter, a private RT64
 interrupt flag records the completed FULL_SYNC; only v64recomp posts guest
 SP/DP events, after RT64's native framebuffer writeback reaches guest RDRAM.
 RT64 uses the same SDL WASD, mouse and gamepad code as the other modules.
-RT64 diagnostic PPM captures read the native VI source in RDRAM, not the
-enhanced output of the Vulkan swapchain.
+It defaults to 4× internal resolution and a 60 Hz presentation target. The
+target is limited by the display, rendering cost and RT64's interpolation
+eligibility; it does not change guest timing. Set `RECOMP_RT64_SCALE=1` (or
+another integer from 1 to 8) to change the internal scale.
+
+Widening the window requests widescreen automatically; F7 toggles it. When a
+game's aspect hook accepts the current view (GoldenEye, Banjo-Kazooie, Ocarina
+of Time and Majora's Mask have hooks), RT64 fits the already-anamorphic guest
+image to a wide viewport. Unsupported scenes and games remain 4:3 instead of
+stretching the picture. Raw LLE triangles cannot restore geometry previously
+clipped by the guest. RT64 diagnostic PPM captures read native VI RDRAM, not
+the enhanced swapchain output.
 
 ## ROM-free smoke test
 
