@@ -64,12 +64,28 @@ still needs a compatible Vulkan driver; see
 [paraLLEl-RDP's requirements](https://github.com/Themaister/parallel-rdp#vulkan-driver-requirements).
 Keep the accompanying files in `bin/licenses/` when redistributing.
 
-The first paraLLEl-RDP backend prioritizes correctness: native scale, blocking
-RDP execution, and an aligned RDRAM mirror with explicit writeback. It uses
+The paraLLEl-RDP backend defaults to native 1× scale. It uses blocking RDP
+execution and an aligned RDRAM mirror with explicit writeback. It uses
 paraLLEl-RDP's VI scanout and copies the resulting image to an SDL texture. This
 costs extra memory transfers and is not the low-latency presentation path.
 Keyboard, gamepad and captures are supported; GLES-specific texture editing,
 cheats, effects, widescreen and captured mouse controls are not implemented here.
+
+### Internal resolution
+
+Try 2× first, or 4× if your GPU can handle the extra work:
+
+```sh
+RECOMP_PARALLEL_RDP_SCALE=2 ./build/quake-us-release/bin/quake-us --rdp parallel-rdp.so
+RECOMP_PARALLEL_RDP_SCALE=4 ./build/quake-us-release/bin/quake-us --rdp parallel-rdp.so
+```
+
+The scale raises the RDP rendering and VI scanout resolution, not just the
+window size. It leaves aspect ratio and the game's VI filters unchanged. The
+native rendering pass still supplies guest-visible RDRAM; smaller off-screen
+buffers and some UI draws may still use native resolution. 4× is more
+expensive, especially with software Vulkan. Set the value to `1` or leave it
+unset to use native resolution. This variable does not affect GLES or WASM.
 
 ## Interface and RT64
 

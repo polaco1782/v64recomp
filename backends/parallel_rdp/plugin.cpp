@@ -92,6 +92,19 @@ void *create(const RecompRdpCreateInfo *info) {
         std::fprintf(stderr, "paraLLEl-RDP requires one active instance and 4 or 8 MiB of RDRAM\n");
         return nullptr;
     }
+    RDP::CommandProcessorFlags flags{};
+    const char *scale = std::getenv("RECOMP_PARALLEL_RDP_SCALE");
+    if (scale && std::strcmp(scale, "1") != 0) {
+        if (std::strcmp(scale, "2") == 0)
+            flags = RDP::COMMAND_PROCESSOR_FLAG_UPSCALING_2X_BIT;
+        else if (std::strcmp(scale, "4") == 0)
+            flags = RDP::COMMAND_PROCESSOR_FLAG_UPSCALING_4X_BIT;
+        else {
+            std::fprintf(stderr, "RECOMP_PARALLEL_RDP_SCALE must be 1, 2 or 4\n");
+            return nullptr;
+        }
+    }
+
     try {
         auto s = std::make_unique<Backend>();
         Granite::Global::init(Granite::Global::MANAGER_FEATURE_FILESYSTEM_BIT);
@@ -118,8 +131,10 @@ void *create(const RecompRdpCreateInfo *info) {
         s->staging.reset(Util::memalign_calloc(alignment, (s->ram_size + alignment - 1) & ~(alignment - 1)));
         if (!s->staging)
             return nullptr;
+        // Keep the native RDP pass for guest-visible RDRAM and texture feedback.
+        // Supersampled readback replaces that pass with a resolved upscaled image.
         s->processor = std::make_unique<RDP::CommandProcessor>(s->device, s->staging.get(), 0, s->ram_size,
-                                                               s->ram_size / 8, RDP::CommandProcessorFlags{});
+                                                               s->ram_size / 8, flags);
         if (!s->processor->device_is_supported()) {
             std::fprintf(stderr, "Vulkan device does not support paraLLEl-RDP\n");
             return nullptr;
