@@ -61,6 +61,12 @@
     <ClCompile Include="$(RecompRoot)backends\gles2\picker.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\gles2\plugin.c">
+      <Filter>Source Files\backends\gles2</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\gles2\plugin_host.h">
+      <Filter>Header Files\backends\gles2</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)backends\gles2\rdp.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>
@@ -106,14 +112,14 @@
     <ClInclude Include="$(RecompRoot)backends\gles2\tile.h">
       <Filter>Header Files\backends\gles2</Filter>
     </ClInclude>
-    <ClCompile Include="$(RecompRoot)backends\gles2\torch_lights.c">
-      <Filter>Source Files\backends\gles2</Filter>
-    </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\input.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\jpeg.c">
       <Filter>Source Files\backends</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\parallel_rdp\plugin.cpp">
+      <Filter>Source Files\backends\parallel_rdp</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\rdp_triangle.c">
       <Filter>Source Files\backends</Filter>
@@ -122,6 +128,9 @@
       <Filter>Source Files\backends</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\renderer_controls.c">
+      <Filter>Source Files\backends</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\torch_lights.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
     <None Include="$(RecompRoot)cmake\GLES2.cmake">
@@ -134,6 +143,9 @@
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\PackUPX.cmake">
+      <Filter>Configuration\cmake</Filter>
+    </None>
+    <None Include="$(RecompRoot)cmake\ParallelRDP.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\Release.cmake">
@@ -185,6 +197,9 @@
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="$(RecompRoot)include\rdp_gles2.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="$(RecompRoot)include\rdp_plugin.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="$(RecompRoot)include\rdp_triangle.h">
@@ -296,6 +311,9 @@
       <Filter>Header Files\third_party\minicoro</Filter>
     </ClInclude>
     <ClCompile Include="$(RecompRoot)tools\analysis\check_rdp_coverage.c">
+      <Filter>Source Files\tools\analysis</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)tools\analysis\check_rdp_plugin.c">
       <Filter>Source Files\tools\analysis</Filter>
     </ClCompile>
     <None Include="$(RecompRoot)tools\analysis\diagnose_rom.py">
@@ -545,6 +563,9 @@
     </Filter>
     <Filter Include="Source Files\backends\gles2\texture_editor">
       <UniqueIdentifier>{DAA36258-E2CF-5B9B-BCDC-745690B9AC9E}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\backends\parallel_rdp">
+      <UniqueIdentifier>{E259EF6D-71B0-5811-8ED5-29D49F9D298A}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\runtime">
       <UniqueIdentifier>{A3D86264-2A17-570D-952E-83E60C166BA8}</UniqueIdentifier>

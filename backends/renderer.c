@@ -1,5 +1,9 @@
 #include "renderer.h"
-#include "rdp_gles2.h"
+#include "rdp_plugin.h"
+#ifndef __EMSCRIPTEN__
+#include "gles2/plugin_host.h"
+#include <SDL.h>
+#endif
 #include "game.h"
 #include "timing.h"
 #include "rsp.h"
@@ -10,37 +14,119 @@
 
 struct RecompRenderer {
     Runtime *rt;
-    RecompRDPGles2 *gpu;
+    const RecompRdpPlugin *rdp;
+    void *gpu;
     uint64_t graphics_tasks;
     const RecompGraphicsMicrocode *microcodes;
     size_t microcode_count;
-    RecompGles2InputConfig input_config;
+    RecompRdpInputConfig input_config;
     RecompRspState rsp;
     RecompTask pending;
     bool registered;
     bool raw_vi;
 };
+
+#ifdef RECOMP_GLES_BUILTIN
+const RecompRdpPlugin *recomp_rdp_builtin_gles(void);
+#endif
 #ifndef __EMSCRIPTEN__
 static bool texture_editor_enabled;
+static const RecompRdpPlugin *selected;
+
+/* Pin the selected module for the process lifetime. The backend may have
+ * installed worker TLS destructors or loaded a graphics driver. Destroy its
+ * instances normally, but don't invalidate those code addresses. */
+bool recomp_renderer_select(const char *path) {
+    if (!strcmp(path, "builtin")) {
+#ifdef RECOMP_GLES_BUILTIN
+        selected = NULL;
+        return true;
+#else
+        fprintf(stderr, "--rdp: this build has no built-in GLES backend\n");
+        return false;
+#endif
+    }
+
+    char *base = NULL;
+    char *sibling = NULL;
+    if (!strchr(path, '/') && !strchr(path, '\\') && !strchr(path, ':')) {
+        base = SDL_GetBasePath();
+        if (!base) {
+            fprintf(stderr, "--rdp: can't locate executable directory: %s\n", SDL_GetError());
+            return false;
+        }
+        size_t bytes = strlen(base) + strlen(path) + 1;
+        sibling = malloc(bytes);
+        if (!sibling) {
+            SDL_free(base);
+            return false;
+        }
+        snprintf(sibling, bytes, "%s%s", base, path);
+        path = sibling;
+    }
+    void *module = SDL_LoadObject(path);
+    if (!module)
+        fprintf(stderr, "--rdp: %s: %s\n", path, SDL_GetError());
+    free(sibling);
+    SDL_free(base);
+    if (!module)
+        return false;
+
+    void *symbol = SDL_LoadFunction(module, RECOMP_RDP_ENTRY_V1);
+    RecompRdpEntry entry = NULL;
+    _Static_assert(sizeof(entry) == sizeof(symbol), "SDL module function pointer layout");
+    memcpy(&entry, &symbol, sizeof(entry));
+    const RecompRdpPlugin *rdp = entry ? entry() : NULL;
+    if (!rdp || rdp->abi != RECOMP_RDP_ABI_V1 || rdp->size < sizeof(*rdp) || !rdp->name || !rdp->create ||
+        !rdp->destroy || !rdp->submit || !rdp->ready || !rdp->collect || !rdp->full_sync || !rdp->set_vi ||
+        !rdp->present) {
+        fprintf(stderr, "--rdp: not a compatible v64recomp RDP plugin (expected ABI %u)\n", RECOMP_RDP_ABI_V1);
+        SDL_UnloadObject(module);
+        return false;
+    }
+    selected = rdp;
+    return true;
+}
+
+#define GLES_SLOT(ret, name, proto, args) .name = name,
+#define GLES_VOID_SLOT(name, proto, args) GLES_SLOT(void, name, proto, args)
+static const RecompGlesHost gles_host = {.size = sizeof(gles_host),
+                                         .runtime_size = sizeof(Runtime),
+                                         .fail = recomp_fail,
+                                         RECOMP_GLES_HOST_RET(GLES_SLOT) RECOMP_GLES_HOST_VOID(GLES_VOID_SLOT)};
+#undef GLES_SLOT
+#undef GLES_VOID_SLOT
 
 void recomp_renderer_enable_texture_editor(bool enabled) {
     texture_editor_enabled = enabled;
 }
 #endif
-uint64_t recomp_renderer_paused_ns(void) {
+
+static const RecompRdpPlugin *selected_rdp(void) {
 #ifndef __EMSCRIPTEN__
-    return recomp_rdp_gles2_editor_paused_ns();
+    if (selected)
+        return selected;
+#endif
+#ifdef RECOMP_GLES_BUILTIN
+    return recomp_rdp_builtin_gles();
 #else
-    return 0;
+    return NULL;
 #endif
 }
 
+uint64_t recomp_renderer_paused_ns(void) {
+    const RecompRdpPlugin *rdp = selected_rdp();
+    return rdp && rdp->editor_paused_ns ? rdp->editor_paused_ns() : 0;
+}
+
 void recomp_renderer_set_level_reflections(RecompRenderer *s, RecompReflectionSource source) {
-    recomp_rdp_gles2_set_level_reflections(s->gpu, source);
+    if (s->rdp->set_level_reflections)
+        s->rdp->set_level_reflections(s->gpu, source);
 }
 
 void recomp_renderer_set_torch_source(RecompRenderer *s, RecompTorchSource source) {
-    recomp_rdp_gles2_set_torch_source(s->gpu, source);
+    if (s->rdp->set_torch_source)
+        s->rdp->set_torch_source(s->gpu, source);
 }
 
 static bool authenticate(Runtime *rt, uint32_t address, uint32_t bytes, const char *expected) {
@@ -64,27 +150,45 @@ static bool authenticate(Runtime *rt, uint32_t address, uint32_t bytes, const ch
 }
 
 RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path, const char *title) {
-#if defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES2_CHEATS)
-    (void)data_path;
-#endif
     RecompRenderer *s = calloc(1, sizeof(*s));
     if (!s)
         return NULL;
     s->rt = rt;
-    s->gpu = recomp_rdp_gles2_create(rt, title);
+    s->rdp = selected_rdp();
+#if !defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES_BUILTIN)
+    if (!s->rdp) {
+#ifdef _WIN32
+        const char *default_module = "gles3.dll";
+#else
+        const char *default_module = "gles3.so";
+#endif
+        if (!recomp_renderer_select(default_module)) {
+            free(s);
+            return NULL;
+        }
+        s->rdp = selected_rdp();
+    }
+#endif
+    const RecompRdpCreateInfo config = {
+        .size = sizeof(config),
+        .rdram = rt->rdram,
+        .rdram_size = rt->rdram_size,
+        .title = title,
+        .data_path = data_path,
+        .fail = recomp_fail,
+        .runtime = rt,
+#ifndef __EMSCRIPTEN__
+        .texture_editor = texture_editor_enabled,
+        .gles_host = &gles_host,
+#endif
+    };
+    s->gpu = s->rdp->create(&config);
     if (!s->gpu) {
+        fprintf(stderr, "Could not initialize %s RDP backend\n", s->rdp->name);
         free(s);
         return NULL;
     }
-#ifdef RECOMP_GLES2_CHEATS
-    recomp_rdp_gles2_enable_cheats(s->gpu, data_path);
-#endif
-#ifndef __EMSCRIPTEN__
-    recomp_rdp_gles2_set_texture_path(s->gpu, data_path);
-    const char *texture_editor = getenv("RECOMP_GLES2_TEXTURE_EDITOR");
-    if (texture_editor_enabled || !texture_editor || strcmp(texture_editor, "0"))
-        recomp_rdp_gles2_enable_texture_editor(s->gpu);
-#endif
+    fprintf(stderr, "RDP backend: %s\n", s->rdp->name);
 #ifdef RECOMP_HAS_RSP_PROGRAM
     recomp_gles2_configure_game(s);
 #endif
@@ -94,13 +198,13 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
 void recomp_renderer_set_graphics_microcodes(RecompRenderer *s, const RecompGraphicsMicrocode *microcodes,
                                              size_t count) {
     if (s->graphics_tasks || !microcodes || !count || count > 32)
-        recomp_fail("invalid GLES2 microcode profile", 0);
+        recomp_fail("invalid graphics microcode profile", 0);
     for (size_t i = 0; i < count; i++) {
         const RecompGraphicsMicrocode *m = &microcodes[i];
         if (!m->name || !m->rsp || !m->code_size || m->code_size > 8192 || !m->data_size || m->data_size > 8192 ||
             !m->data_fingerprint_size || m->data_fingerprint_size > m->data_size || !m->code_sha256 ||
             !m->data_sha256 || strlen(m->code_sha256) != 64 || strlen(m->data_sha256) != 64)
-            recomp_fail("invalid GLES2 microcode identity", (uint32_t)i);
+            recomp_fail("invalid graphics microcode identity", (uint32_t)i);
     }
     s->microcodes = microcodes;
     s->microcode_count = count;
@@ -115,17 +219,17 @@ static const RecompGraphicsMicrocode *identify(RecompRenderer *s, uint32_t code,
             authenticate(s->rt, data, m->data_fingerprint_size, m->data_sha256))
             return m;
     }
-    recomp_fail("GLES2 graphics microcode is not in the game's verified profile", code);
+    recomp_fail("graphics RSP microcode is not in the game's verified profile", code);
 }
 
 static void finish_draw(Runtime *rt, void *opaque) {
     RecompRenderer *s = opaque;
     uint64_t elapsed, cpu;
-    recomp_rdp_gles2_collect(s->gpu, &elapsed, &cpu);
+    s->rdp->collect(s->gpu, &elapsed, &cpu);
     recomp_timing_add(rt, RECOMP_TIMING_GRAPHICS, elapsed, 1);
     if (cpu)
         recomp_timing_add(rt, RECOMP_TIMING_GRAPHICS_CPU, cpu, 1);
-    if (recomp_rdp_gles2_full_sync(s->gpu)) {
+    if (s->rdp->full_sync(s->gpu)) {
         if (!recomp_task_complete(rt, s->pending.token, RECOMP_DP_DONE))
             recomp_fail("invalid native RDP completion", s->pending.guest_address);
     } else {
@@ -137,7 +241,7 @@ static void finish_draw(Runtime *rt, void *opaque) {
 
 static void render_service(Runtime *rt, void *opaque, bool wait) {
     RecompRenderer *s = opaque;
-    if (s->pending.token && recomp_rdp_gles2_ready(s->gpu, wait))
+    if (s->pending.token && s->rdp->ready(s->gpu, wait))
         recomp_on_host(rt, finish_draw, s);
 }
 
@@ -148,7 +252,7 @@ static void wait_draw(RecompRenderer *s) {
 
 bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     if (task->resumed || task->words[0] != 1)
-        recomp_fail("unsupported GLES2 graphics task", task->guest_address);
+        recomp_fail("unsupported RSP graphics task", task->guest_address);
     /* Some SDK task builders leave ucode_size zero; the boot loader still
      * transfers the standard 4 KiB IMEM span. Authenticate that entire span. */
     uint32_t code_size = task->words[5] ? task->words[5] : 0x1000;
@@ -156,7 +260,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     wait_draw(s);
     if (!s->registered) {
         if (!recomp_task_service_add(s->rt, render_service, s))
-            recomp_fail("GLES render service initialization failed", task->guest_address);
+            recomp_fail("RDP render service initialization failed", task->guest_address);
         s->registered = true;
         recomp_rsp_init(&s->rsp, s->rt->rdram, s->rt->rdram_size, microcode->rsp);
     }
@@ -172,7 +276,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
                 s->rsp.error_word, (unsigned long long)s->rsp.instructions);
         recomp_fail(s->rsp.error, s->rsp.error_address);
     }
-    recomp_rdp_gles2_submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
+    s->rdp->submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
     s->pending = *task;
     if (!recomp_task_complete(s->rt, task->token, RECOMP_SP_DONE))
         recomp_fail("invalid native RSP completion", task->guest_address);
@@ -191,10 +295,13 @@ bool recomp_renderer_present(RecompRenderer *s) {
     if (!s->raw_vi) {
         RecompViState vi = recomp_vi_state(s->rt);
         RecompViRegisters registers;
-        if (vi.framebuffer && recomp_vi_registers(s->rt, &registers) && (registers.status & 3) >= 2)
-            recomp_rdp_gles2_set_framebuffer(s->gpu, recomp_ram_address(s->rt, vi.framebuffer, 1), registers.status);
+        bool programmed = recomp_vi_registers(s->rt, &registers);
+        uint32_t base = programmed && (registers.status & 3) >= 2 && vi.framebuffer
+                            ? recomp_ram_address(s->rt, vi.framebuffer, 1)
+                            : 0;
+        s->rdp->set_vi(s->gpu, programmed ? &registers : NULL, base);
     }
-    if (recomp_rdp_gles2_present(s->gpu))
+    if (s->rdp->present(s->gpu))
         recomp_timing_add(s->rt, RECOMP_TIMING_INTERPOLATED, 0, 1);
     uint64_t now = recomp_game_monotonic();
     recomp_timing_add(s->rt, RECOMP_TIMING_PRESENT, now - start, 1);
@@ -204,12 +311,15 @@ bool recomp_renderer_present(RecompRenderer *s) {
 
 bool recomp_renderer_input(RecompRenderer *s, RecompPad *pad) {
     wait_draw(s);
-    return recomp_rdp_gles2_input(s->gpu, pad);
+    if (s->rdp->input)
+        return s->rdp->input(s->gpu, pad);
+    *pad = (RecompPad){0};
+    return true;
 }
 
 bool recomp_renderer_capture(RecompRenderer *s, const char *path) {
     wait_draw(s);
-    return recomp_rdp_gles2_capture(s->gpu, path);
+    return s->rdp->capture && s->rdp->capture(s->gpu, path);
 }
 
 void recomp_renderer_destroy(RecompRenderer *s) {
@@ -218,19 +328,21 @@ void recomp_renderer_destroy(RecompRenderer *s) {
         if (s->registered)
             recomp_task_service_remove(s->rt, s);
         recomp_rsp_destroy(&s->rsp);
-        recomp_rdp_gles2_destroy(s->gpu);
+        s->rdp->destroy(s->gpu);
         free(s);
     }
 }
 
 void recomp_renderer_set_ram_scanout(RecompRenderer *s) {
     wait_draw(s);
-    recomp_rdp_gles2_set_ram_scanout(s->gpu);
+    if (s->rdp->set_ram_scanout)
+        s->rdp->set_ram_scanout(s->gpu);
 }
 
 void recomp_renderer_set_framebuffer_sizes(RecompRenderer *s, const RecompFramebufferSize *sizes, size_t count) {
     wait_draw(s);
-    recomp_rdp_gles2_set_framebuffer_sizes(s->gpu, sizes, count);
+    if (s->rdp->set_framebuffer_sizes)
+        s->rdp->set_framebuffer_sizes(s->gpu, sizes, count);
 }
 
 bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end, const RecompViRegisters *vi,
@@ -247,76 +359,84 @@ bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end,
         recomp_fail("raw RDP command allocation failed", start);
     for (size_t i = 0; i < count; i++)
         words[i] = recomp_load32(s->rt, 0x80000000u | (start + (uint32_t)i * 4));
-    recomp_rdp_gles2_submit(s->gpu, words, count, true);
+    s->rdp->submit(s->gpu, words, count, true);
     /* The raw DPC caller consumes FULLSYNC and the color image on return. */
     uint64_t elapsed, cpu;
-    recomp_rdp_gles2_collect(s->gpu, &elapsed, &cpu);
+    s->rdp->collect(s->gpu, &elapsed, &cpu);
     recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS, elapsed, 1);
     if (cpu)
         recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS_CPU, cpu, 1);
     free(words);
-    recomp_rdp_gles2_set_framebuffer(s->gpu, recomp_ram_address(s->rt, framebuffer, 1), vi->status);
+    s->rdp->set_vi(s->gpu, vi, recomp_ram_address(s->rt, framebuffer, 1));
     s->raw_vi = true;
     s->graphics_tasks++;
-    return recomp_rdp_gles2_full_sync(s->gpu);
+    return s->rdp->full_sync(s->gpu);
 }
 
 void recomp_renderer_mouse_mode(RecompRenderer *s, bool enabled, bool gameplay) {
     wait_draw(s);
     s->input_config.mouse_enabled = enabled;
     s->input_config.mouse_gameplay = gameplay;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 RecompMouseFrame recomp_renderer_mouse_frame(RecompRenderer *s) {
     wait_draw(s);
-    return recomp_rdp_gles2_mouse_frame(s->gpu);
+    return s->rdp->mouse_frame ? s->rdp->mouse_frame(s->gpu) : (RecompMouseFrame){0};
 }
 
 void recomp_renderer_separate_mouse_actions(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.separate_mouse_actions = enabled;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_menu_confirm(RecompRenderer *s, uint16_t buttons) {
     wait_draw(s);
     s->input_config.menu_confirm = buttons;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_keyboard_c_buttons(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.keyboard_c_buttons = enabled;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_wasd_stick(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.wasd_stick = enabled;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_gamepad_camera_mode(RecompRenderer *s, bool enabled) {
     wait_draw(s);
     s->input_config.gamepad_camera = enabled;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 RecompCameraStick recomp_renderer_camera_stick(RecompRenderer *s) {
     wait_draw(s);
-    return recomp_rdp_gles2_camera_stick(s->gpu);
+    return s->rdp->camera_stick ? s->rdp->camera_stick(s->gpu) : (RecompCameraStick){0};
 }
 
 void recomp_renderer_set_fov_hook(RecompRenderer *s, void (*adjust)(int)) {
     wait_draw(s);
     s->input_config.fov_adjust = adjust;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_set_aspect_hook(RecompRenderer *s, bool (*update)(void *, float), void *userdata) {
     wait_draw(s);
     s->input_config.aspect_update = update;
     s->input_config.aspect_userdata = userdata;
-    recomp_rdp_gles2_set_input_config(s->gpu, &s->input_config);
+    if (s->rdp->set_input_config)
+        s->rdp->set_input_config(s->gpu, &s->input_config);
 }

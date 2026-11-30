@@ -30,7 +30,10 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *, const RecompFramebu
 void recomp_renderer_set_ram_scanout(RecompRenderer *);
 void recomp_gles2_configure_game(RecompRenderer *renderer);
 RecompRenderer *recomp_renderer_create_named(Runtime *, const char *data_path, const char *window_title);
+#ifndef __EMSCRIPTEN__
+bool recomp_renderer_select(const char *module_path);
 void recomp_renderer_enable_texture_editor(bool enabled);
+#endif
 
 // RGB is reflected radiance. Alpha is the receiver depth in 1/(1-window Z) units,
 // zero for uncovered pixels. The returned image stays valid until the next submission.

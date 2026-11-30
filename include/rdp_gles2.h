@@ -1,20 +1,13 @@
 #ifndef RECOMP_RDP_GLES2_H
 #define RECOMP_RDP_GLES2_H
-#include "torch_lights.h"
+#include "rdp_plugin.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 typedef struct RecompRDPGles2 RecompRDPGles2;
 
-typedef struct RecompGles2InputConfig {
-    bool mouse_enabled, mouse_gameplay, keyboard_c_buttons, gamepad_camera;
-    bool separate_mouse_actions, wasd_stick;
-    uint16_t menu_confirm;
-    void (*fov_adjust)(int);
-    bool (*aspect_update)(void *, float);
-    void *aspect_userdata;
-} RecompGles2InputConfig;
+typedef RecompRdpInputConfig RecompGles2InputConfig;
 
 /* RDP renderer for native OpenGL ES 3.0 and browser WebGL 2.
  * Native SDL requests EGL on Linux/X11. All calls belong

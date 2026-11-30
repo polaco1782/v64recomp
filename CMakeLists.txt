@@ -133,9 +133,20 @@ if(RECOMP_BUILD_AUDIO)
     endif()
 endif()
 
-option(RECOMP_BUILD_GRAPHICS "Build the GLES renderer" ${RECOMP_RENDER_DEFAULT})
+function(recomp_rdp_module_output target name)
+    set_target_properties(${target} PROPERTIES
+        PREFIX "" OUTPUT_NAME "${name}"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endfunction()
+
+option(RECOMP_BUILD_GRAPHICS "Build the RDP frontend and GLES backend" ${RECOMP_RENDER_DEFAULT})
 if(RECOMP_BUILD_GRAPHICS)
     include(cmake/GLES2.cmake)
+    option(RECOMP_BUILD_PARALLEL_RDP "Build the optional desktop Vulkan paraLLEl-RDP plugin" OFF)
+    if(RECOMP_BUILD_PARALLEL_RDP AND NOT EMSCRIPTEN)
+        include(cmake/ParallelRDP.cmake)
+    endif()
 endif()
 
 foreach(target recomp_runtime recomp_jpeg recomp_audio recomp_renderer recomp_rsp recomp_rdp recomp_rdp_gles2)

@@ -125,7 +125,7 @@ static void directory(const char *path) {
 
 int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #ifndef __EMSCRIPTEN__
-    const char *texture_pack = NULL;
+    const char *texture_pack = NULL, *rdp = NULL;
     bool texture_editor = false;
 #endif
     const char *profile_directory = NULL;
@@ -140,6 +140,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             printf("usage: %s [--rom FILE] [--data DIR] [--save FILE] [--crash-dir DIR] [--frames N] [--mute] "
                    "\n"
 #ifndef __EMSCRIPTEN__
+                   "  --rdp LIB              Choose an RDP plugin (or builtin, if available)\n"
                    "  --texture-pack ZIP     Load a Rice/GLideN64 PNG archive\n"
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
@@ -244,6 +245,8 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
         }
 #endif
 #ifndef __EMSCRIPTEN__
+        else if (!strcmp(arg, "--rdp"))
+            rdp = value;
         else if (!strcmp(arg, "--texture-pack")) {
 #ifdef _WIN32
             struct _stat64 source;
@@ -292,6 +295,10 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             return -1;
         }
     }
+#ifndef __EMSCRIPTEN__
+    if (rdp && !recomp_renderer_select(rdp))
+        return -1;
+#endif
     directory(o->data);
     directory(o->crash_dir);
     char parent[4096];

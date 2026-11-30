@@ -165,6 +165,10 @@ void recomp_gles2_bind_surface(RecompRDPGles2 *s) {
     }
 }
 
+void recomp_rdp_gles2_set_torch_source(RecompRDPGles2 *s, RecompTorchSource source) {
+    s->torch_source = source;
+}
+
 void recomp_rdp_gles2_set_level_reflections(RecompRDPGles2 *s, RecompReflectionSource source) {
     s->reflection_source = source;
 }

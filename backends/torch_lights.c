@@ -1,9 +1,6 @@
-#include "internal.h"
+#include "torch_lights.h"
 #include <math.h>
-
-void recomp_rdp_gles2_set_torch_source(RecompRDPGles2 *s, RecompTorchSource source) {
-    s->torch_source = source;
-}
+#include <string.h>
 
 static float matrix_element(Runtime *rt, uint32_t address, unsigned index) {
     return (int16_t)recomp_load16(rt, address + 2 * index) + recomp_load16(rt, address + 32 + 2 * index) / 65536.0f;

@@ -141,6 +141,12 @@ endif()
 recomp_optimize_release_target(${RECOMP_GAME})
 recomp_optimize_release_cpu(${RECOMP_CPU_SOURCES})
 target_link_libraries(${RECOMP_GAME} PRIVATE recomp_renderer recomp_audio)
+if(TARGET recomp_rdp_gles_module)
+    add_dependencies(${RECOMP_GAME} recomp_rdp_gles_module)
+endif()
+if(TARGET recomp_rdp_parallel_module)
+    add_dependencies(${RECOMP_GAME} recomp_rdp_parallel_module)
+endif()
 if(EMSCRIPTEN)
     # Unoptimized translated functions can exceed the WebAssembly engine's
     # locals limit after Asyncify. Keep Debug assertions and symbols.
