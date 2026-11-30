@@ -484,7 +484,8 @@ SDL_Rect recomp_gles2_display_rect(RecompRDPGles2 *s, const Surface *image, int 
     return (SDL_Rect){(width - w) / 2, (height - h) / 2, w, h};
 }
 
-bool recomp_gles2_upload_label(RecompRDPGles2 *s, Surface *label, char *text, SDL_Color color) {
+bool recomp_gles2_upload_label_alpha(RecompRDPGles2 *s, Surface *label, char *text, SDL_Color color,
+                                      uint8_t background_alpha) {
     enum { status_padding = 5 };
 
     int status_height = stb_easy_font_height(text) + 6;
@@ -494,7 +495,7 @@ bool recomp_gles2_upload_label(RecompRDPGles2 *s, Surface *label, char *text, SD
     if (!bitmap)
         return false;
 
-    SDL_FillRect(bitmap, NULL, SDL_MapRGBA(bitmap->format, 16, 22, 32, 255));
+    SDL_FillRect(bitmap, NULL, SDL_MapRGBA(bitmap->format, 16, 22, 32, background_alpha));
     Uint32 ink = SDL_MapRGBA(bitmap->format, color.r, color.g, color.b, 255);
     // stb emits at most 16 quads per character. Allocate only when the label changes.
     size_t bytes = (strlen(text) + 1) * 16 * 64;
@@ -530,6 +531,10 @@ bool recomp_gles2_upload_label(RecompRDPGles2 *s, Surface *label, char *text, SD
     label->height = (unsigned)bitmap->h;
     SDL_FreeSurface(bitmap);
     return true;
+}
+
+bool recomp_gles2_upload_label(RecompRDPGles2 *s, Surface *label, char *text, SDL_Color color) {
+    return recomp_gles2_upload_label_alpha(s, label, text, color, 255);
 }
 
 static void draw_display(RecompRDPGles2 *s, Surface *image) {

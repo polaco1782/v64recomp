@@ -185,24 +185,37 @@ pixels; it is not a complete RDP coverage, blender or Z implementation.
 | 1 | Four panels showing Final frame, Color map, Texture blend, and Wireframe |
 | 2 | Four panels showing TEXEL0, TEXEL1, Dual-texture result, and Blend equation |
 | 3–9 | Fullscreen Color map, Texture blend, Wireframe, TEXEL0, TEXEL1, Dual-texture result, then Blend equation |
-| 10 | Fullscreen final frame |
+| 10 | Fullscreen Color Combiner |
+| 11 | Fullscreen final frame |
 
 The final frame includes presentation effects. Color map shows material and vertex
 colors with texture color removed, preserving cutout silhouettes. Texture blend
 shows the unlit texture colors with the game's alpha and LOD weights. Wireframe
 shows triangle edges and rectangle outlines.
 
-Cyan contours mark visible surfaces that use both tiles in a single RDP draw.
+Cyan contours in Texture blend and Dual-texture result mark visible surfaces
+that use both tiles in a single RDP draw. Blend equation uses magenta contours
+and shows combiner RGB before fog and framebuffer blending.
 Hover over a contour or its interior in Texture blend to see three matching
 patches and the draw's RGB and alpha equations. On the dual-texture page, pointing
 at any panel selects the same surface in the equation panel. The inspector uses
 the center of the scene while gameplay has the mouse captured. F6 preserves
-gameplay mouse control throughout the cycle.
+gameplay mouse control throughout the cycle. The Blend equation overlay sits
+next to the sample and shows the active combiner cycles and RGBA values (0–255).
+It does not modify the game's textures or framebuffer.
 
-The dual-texture panels show only qualifying surfaces. A tile used solely for
-alpha appears in grayscale. In the equations, T0 and T1 refer to the sampled
-tiles in either cycle, and prev is the previous cycle's output. Debug captures
-use the selected layout. Guest framebuffer reads use the normal color image.
+TEXEL0 and TEXEL1 show each tile wherever the draw uses it, including single-tile
+draws. An unused tile is black and an alpha-only tile appears in grayscale.
+Dual-texture result continues to show only draws that use both tiles. Blend
+equation also shows draws with just one tile. In the equations, T0 and T1 refer
+to the sampled tiles in either cycle, and prev is the previous cycle's output.
+Debug captures use the selected layout. Guest framebuffer reads use the normal color image.
+
+Color Combiner isolates draws whose combiner uses no texels. It shows the
+combiner's RGB output before fog or framebuffer blending, outlined in magenta
+over the dimmed game image. Aim at a highlighted draw to see its equation,
+the PRIM, SHADE and ENV inputs it uses, and the final RGBA. Fill and copy
+commands are not highlighted; copy textures still appear in TEXEL0.
 
 `RECOMP_DUKE_PERFORMANCE=1` and
 `RECOMP_NIGHTMARE_PERFORMANCE=1` retain those games' timing logs.

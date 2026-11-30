@@ -92,17 +92,18 @@ static unsigned channel_equation(char *line, size_t size, const char *operands[4
 
 int recomp_gles2_diagnostic_cycle(char *fs, size_t size, Program *p, DiagnosticCycle *state, unsigned cycle,
                                   const unsigned selectors[4], const char *rgb[4], const char *alpha[4]) {
-    if (p->cycle == 1) {
+    if (p->cycle < 2) {
         char rgb_line[64], alpha_line[64];
         DiagnosticCycle previous = *state;
-        state->rgb = channel_equation(rgb_line, sizeof(rgb_line), rgb, cycle == 1, previous);
-        state->alpha = channel_equation(alpha_line, sizeof(alpha_line), alpha, cycle == 1, previous);
-        if (cycle == 0)
+        bool second = p->cycle == 1 && cycle == 1;
+        state->rgb = channel_equation(rgb_line, sizeof(rgb_line), rgb, second, previous);
+        state->alpha = channel_equation(alpha_line, sizeof(alpha_line), alpha, second, previous);
+        if (!second)
             p->compare_inputs = state->alpha;
         p->blend_inputs = state->rgb | state->alpha;
         size_t used = strlen(p->equation);
-        snprintf(p->equation + used, sizeof(p->equation) - used, "%sC%u RGB = %s\nC%u A = %s", used ? "\n" : "", cycle,
-                 rgb_line, cycle, alpha_line);
+        snprintf(p->equation + used, sizeof(p->equation) - used, "%sC%u RGB = %s\nC%u A = %s", used ? "\n" : "",
+                 (unsigned)second, rgb_line, (unsigned)second, alpha_line);
     }
     unsigned a = selectors[0], b = selectors[1], m = selectors[2], d = selectors[3], previous = state->layers;
     const char *offset = texture_rgb_source(d, 3, previous, false, rgb[3]);
@@ -120,17 +121,24 @@ int recomp_gles2_diagnostic_cycle(char *fs, size_t size, Program *p, DiagnosticC
 int recomp_gles2_diagnostic_outputs(char *fs, size_t size, const Program *p) {
     // Single-tile draws have no inter-tile mix. Two-tile draws use the
     // texture terms from both cycles, including the second-cycle texel swap.
+    // The equation preview uses the full combiner RGB, before fog and framebuffer blending.
     const char *texture_rgb = p->texture[0] && p->texture[1] ? "layers" : p->texture[0] ? "t0.rgb" : "t1.rgb";
     return snprintf(fs, size,
                     "vec3 result=%s;"
-                    "if(inspection){float visible=(!inspectionBlend || (hasTexture && combined.a>0.0))?1.0:0.0;"
+                    "if(inspection!=0){"
+                    "float visible=(!inspectionBlend || ((hasTexture||inspectionColors) && combined.a>0.0))?1.0:0.0;"
+                    "if(inspection==2){outputColor=vec4(combined.rgb,visible);"
+                    "sceneDepth=vec4(inspectionColors?vec3(prim.a,shade.a,env.a):cycle0.rgb,visible);"
+                    "colorMap=vec4(cycle0.a,combined.a,0.0,visible);return;}"
+                    "if(inspectionColors){outputColor=vec4(prim.rgb,visible);sceneDepth=vec4(shade.rgb,visible);"
+                    "colorMap=vec4(env.rgb,visible);}else{"
                     "outputColor=vec4((alphaTiles&1)!=0?vec3(t0.a):t0.rgb,visible);"
                     "sceneDepth=vec4((alphaTiles&2)!=0?vec3(t1.a):t1.rgb,visible);"
-                    "colorMap=vec4(result,visible);"
+                    "colorMap=vec4(result,visible);}"
                     "textureBlend=vec4(vec3(ivec3(inspectionID,inspectionID>>8,inspectionID>>16)&255)/255.0,"
                     "visible);return;}"
-                    "float unusedAlpha;vec3 unusedLayers;"
-                    "vec3 material=combine(vec4(1.0),vec4(1.0),noise,unusedAlpha,unusedLayers).rgb;"
+                    "vec4 unusedCycle0;vec3 unusedLayers;"
+                    "vec3 material=combine(vec4(1.0),vec4(1.0),noise,unusedCycle0,unusedLayers).rgb;"
                     "colorMap=vec4(material,combined.a);textureBlend=hasTexture?vec4(result,combined.a):vec4(0.0);",
                     texture_rgb);
 }

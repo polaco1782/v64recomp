@@ -9,6 +9,7 @@ struct Program;
 struct Surface;
 
 enum { COLOR_MAP, TEXTURE_BLEND, WIREFRAME, DIAGNOSTIC_TEXTURES };
+enum { EQUATION_FINAL_RGB, EQUATION_CYCLE0_RGB, EQUATION_ALPHA, EQUATION_TEXTURES };
 
 typedef enum {
     VIEW_FINAL,
@@ -21,12 +22,14 @@ typedef enum {
     VIEW_TEXEL1,
     VIEW_DUAL_RESULT,
     VIEW_EQUATION,
+    VIEW_COLOR_COMBINER,
     VIEW_COUNT
 } RenderView;
 
 typedef struct DiagnosticViews {
     GLuint framebuffer, wire_framebuffer, texture[DIAGNOSTIC_TEXTURES], depth;
     GLuint inspect_fbo, samples[4], inspect_z, source_z;
+    GLuint equation_fbo, equation_samples[EQUATION_TEXTURES], equation_z;
     uint64_t depth_epoch;
     bool clear_wire;
 } DiagnosticViews;
@@ -53,7 +56,7 @@ void recomp_gles2_destroy_inspection(RecompRDPGles2 *, DiagnosticViews *);
 void recomp_gles2_inspection_material(RecompRDPGles2 *, const struct Program *, unsigned inputs, bool blended);
 void recomp_gles2_inspect_batch(RecompRDPGles2 *, const struct Program *);
 void recomp_gles2_blend_overlay(RecompRDPGles2 *, const struct Surface *, GLuint target, SDL_Rect panel,
-                                RenderView view, const float *hover);
+                                RenderView view, const float *hover, GLuint scene);
 void recomp_gles2_destroy_views(RecompRDPGles2 *, struct Surface *);
 void recomp_gles2_destroy_diagnostics(RecompRDPGles2 *);
 void recomp_gles2_destroy_wireframe(RecompRDPGles2 *);
