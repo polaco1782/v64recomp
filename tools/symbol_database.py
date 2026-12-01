@@ -37,7 +37,7 @@ def normalize_native(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid native signature')
     if set(record) - {'handler', 'body_size', 'sha256', 'expected_words', 'notes', 'address_offsets', 'jal_callees',
-                      'local_jump_targets', 'jal_body'}:
+                      'local_jump_targets', 'jal_body', 'callee_function', 'allow_boot_callees'}:
         raise RecompError('unknown native signature fields')
     handler = record.get('handler')
     if not isinstance(handler, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', handler):
@@ -72,10 +72,19 @@ def normalize_native(record: dict) -> dict:
         if not isinstance(callees, list) or not callees or len(callees) > size // 4:
             raise RecompError('native JAL callees must be a nonempty list within the body')
         result['jal_callees'] = [name(callee, 'native JAL callee') for callee in callees]
+    if 'allow_boot_callees' in record:
+        if record['allow_boot_callees'] is not True or 'jal_callees' not in result:
+            raise RecompError('boot callees require a checked native JAL list')
+        result['allow_boot_callees'] = True
+    if 'callee_function' in record:
+        index = record['callee_function']
+        if type(index) is not int or not 0 <= index < len(result.get('jal_callees', [])):
+            raise RecompError('native callee function must index a checked JAL target')
+        result['callee_function'] = index
     if 'address_offsets' in record:
         offsets = record['address_offsets']
-        if not isinstance(offsets, list) or len(offsets) not in (2, 4):
-            raise RecompError('native address requires one or two HI16/LO16 instruction pairs')
+        if not isinstance(offsets, list) or not offsets or len(offsets) % 2:
+            raise RecompError('native address requires complete HI16/LO16 instruction pairs')
         for offset in offsets:
             integer(offset, 'native address instruction offset')
             if offset % 4 or offset >= size:
@@ -93,7 +102,7 @@ def normalize_native(record: dict) -> dict:
 def normalize_inline_load(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid inline load signature')
-    if 'address_offsets' in record or 'jal_callees' in record or 'local_jump_targets' in record or 'jal_body' in record:
+    if 'address_offsets' in record or 'jal_callees' in record or 'local_jump_targets' in record or 'jal_body' in record or 'callee_function' in record or 'allow_boot_callees' in record:
         raise RecompError('inline load cannot bind a native address argument or callees')
     body = normalize_native({k: v for k, v in record.items() if k != 'sites'})
     sites = record.get('sites')
@@ -221,7 +230,8 @@ def reorganize(database: dict) -> dict:
             natives[key] = record
             identity = (record['body_size'], record['sha256'])
             owner = (symbol, record['handler'], tuple(record.get('address_offsets', [])),
-                     tuple(record.get('jal_callees', [])), tuple(record.get('local_jump_targets', [])), record.get('jal_body'))
+                     tuple(record.get('jal_callees', [])), tuple(record.get('local_jump_targets', [])), record.get('jal_body'),
+                     record.get('callee_function'), record.get('allow_boot_callees', False))
             if identity in native_owners and native_owners[identity] != owner:
                 raise RecompError('conflicting native bindings for a complete body')
             prefix = tuple(record['expected_words'])

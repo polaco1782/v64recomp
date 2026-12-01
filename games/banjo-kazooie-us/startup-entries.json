@@ -4836,6 +4836,63 @@
       "section": ".core2",
       "sha256": "f9e77de3221db6174e0d87d3101de46b81de1684d1061988be35c3c3951e8a9b",
       "vram": 2150772000
+    },
+    {
+      "evidence": ".BGS producer 0x8038f6a4 loads a0=0x8038f470 at 0x8038f77c/80 and calls spawn queue helper 0x802c3e10 at 0x8038f7a0. The helper stores the callback at record +0 and argument count 3 at +0x18. The drain loads t9 from +0 at 0x802c3b08 and calls it at 0x802c3b14 with a0/a1/a2 from +4/+8/+0xc. The 43-instruction callback ends with jr ra and its delay slot at 0x8038f514/18.",
+      "origin": "checked-root",
+      "section": ".BGS",
+      "sha256": "e061b393f16e87afb96d60e535f8ccc85e55aa356bc1ee00db224402d3b4f887",
+      "vram": 2151216240
+    },
+    {
+      "evidence": "Overlay record 7 at 0x8036e370 holds this callback at +0xc (0x8036e37c). Setup loads it at 0x8032304c and stores it to 0x8038335c at 0x80323068. Caller 0x80322edc loads that slot at 0x80322ef8, checks for null and calls v0 at 0x80322f04. The leaf is jr ra with a nop delay slot, after the preceding return delay slot at 0x80322d2c and before the next entry at 0x80322d38.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "c9a8ca2d28befbaa699fcc998f377ce841c3d208f5f2511aec7895e49a4efa45",
+      "vram": 2150772016
+    },
+    {
+      "evidence": "Overlay ID 3 record field +0x10 at 0x8036e320 holds 0x80322920. Setup loads the field at 0x80323050 and stores it to 0x80383360 at 0x8032306c. The caller loads that slot at 0x80322e68, checks for null and calls v0 at 0x80322e7c. The 16-byte leaf spills a0 and a1, returns through ra at 0x80322928 and spills a2 in the delay slot.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "f9e77de3221db6174e0d87d3101de46b81de1684d1061988be35c3c3951e8a9b",
+      "vram": 2150770976
+    },
+    {
+      "body_sha256": "097a172fde6af62185102c436f13d976b2dd90edcc4e57702b1032771194047b",
+      "body_size": 48,
+      "evidence": "Overlay ID 3 release slot 0x8036e31c holds 0x80322930. Setup copies it to 0x8038335c at 0x8032304c and 0x80323068. The caller loads that slot at 0x80322ef8, checks for null and calls v0 at 0x80322f04. JALs at 0x80322938, 0x80322940 and 0x80322948 match the checked .MMM entries 0x8038953c, 0x80389cd8 and 0x8038a994. The callback restores ra and sp and returns at 0x80322958 with a nop delay slot.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "eeb075da96ab8d9a28e1cf0551c5fc2706e34d93d77d24c9b016c9f70446d5a1",
+      "vram": 2150770992
+    },
+    {
+      "body_sha256": "fc8e11312a241c2639f4c307274aac78092e0d56902decc847559b7da0441d27",
+      "body_size": 48,
+      "evidence": "Overlay ID 3 init slot 0x8036e314 supplies the callback copied to 0x80383354 at 0x80323044/60 and called at 0x80322f44. JALs at 0x80322968/70/78 match the checked .MMM entries 0x80389544, 0x80389ce0 and 0x8038a9b4. The callback restores ra and sp and returns at 0x80322988 with a nop delay slot.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "948f4c5d5ddaca8c1ca92160f376a157fb9b7af633677298ce42232b3f6c38f8",
+      "vram": 2150771040
+    },
+    {
+      "body_sha256": "f0459bd8d08913b8f973947588e3ea4d5570fa31d6fa61792051d0006da70396",
+      "body_size": 48,
+      "evidence": "Overlay ID 3 update slot 0x8036e318 holds 0x80322990. Setup copies it to 0x80383358 at 0x80323048/64. The caller loads that slot at 0x803230cc, checks for null and calls v0 at 0x803230e0. JALs at 0x80322998, 0x803229a0 and 0x803229a8 match the checked .MMM entries 0x8038966c, 0x80389fc0 and 0x8038aa44. The callback restores ra and sp and returns at 0x803229b8 with a nop delay slot.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "a534ca6b7adb2d60c66d69102d3c5fd63c78cf013e81544a2ea77364c2f8e496",
+      "vram": 2150771088
+    },
+    {
+      "body_sha256": "cd88e1b41d9b209b2e6703de4035455151061fb01baedeebdafe391182eba275",
+      "body_size": 32,
+      "evidence": "Overlay ID 3 record field +0x14 at 0x8036e324 holds this callback. Setup copies it to 0x80383364 at 0x80323054/74. The caller loads the slot at 0x8032309c and calls v0 at 0x803230b0 after a null check. The JAL at 0x803229c8 matches the checked .MMM entry 0x80389df4. The callback restores ra and sp and returns at 0x803229d8 with a nop delay slot.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "0462b4d78318f3a16f867da526269c91ac4fe6b87b581367fabfe510aef83196",
+      "vram": 2150771136
     }
   ],
   "format_version": 1,

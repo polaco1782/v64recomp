@@ -137,19 +137,30 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
                         targets = jump_targets(words, address, 3)
                         if len(targets) != len(signature['jal_callees']):
                             raise RecompError(f'wrong number of JAL callees for {signature["symbol"]}')
-                        required_calls[key] = list(zip(targets, signature['jal_callees']))
+                        required_calls[key] = (list(zip(targets, signature['jal_callees'])), signature.get('allow_boot_callees', False))
+                        if 'callee_function' in signature:
+                            found[key]['callee_function'] = targets[signature['callee_function']]
                 position = rom.find(prefix, position + 4, end)
 
-    def matches_callee(key, symbol):
+    def matches_callee(key, symbol, allow_boot):
+        address = key[1]
+        if allow_boot and key not in found:
+            # A linked boot service can be called from a later-loaded segment.
+            # An overlapping mapping could dispatch to a different body.
+            owners = [r['name'] for r in profile['discovery']['regions']
+                      if r['vram'] <= address < r['vram'] + r['size']]
+            if len(owners) != 1 or owners[0] not in profile.get('game', {}).get('boot_sections', []):
+                return False
+            key = (owners[0], address)
         callee = found.get(key)
         return (callee is not None and callee['symbol'] == symbol
                 and custom_handlers.get(key, callee['handler']) == callee['handler'])
 
     # A byte-identical copy in another virtual segment can jump elsewhere.
-    # Require checked targets in the same mapped section for these signatures.
+    # Recheck callers until every dependent target also satisfies its own guards.
     while required_calls:
-        rejected = [key for key, calls in required_calls.items()
-                    if any(not matches_callee((key[0], target), symbol) for target, symbol in calls)]
+        rejected = [key for key, (calls, allow_boot) in required_calls.items()
+                    if any(not matches_callee((key[0], target), symbol, allow_boot) for target, symbol in calls)]
         if not rejected:
             break
         for key in rejected:

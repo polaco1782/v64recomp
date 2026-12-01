@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime_debug.h"
+#include "os/platform_internal.h"
 #include <errno.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -52,6 +53,33 @@ void recomp_debug_log(const char *category, const char *format, ...) {
     fputc('\n', stderr);
     funlockfile(stderr);
     errno = saved_errno;
+}
+
+/* Snapshot hardware on the owner thread. In particular, recomp_ai_state()
+ * polls devices and could deliver an interrupt just by printing statistics. */
+void recomp_debug_present(Runtime *rt) {
+    RecompDebugStats *s = &rt->stats;
+    if (!s->every || ++s->presentations % s->every)
+        return;
+    RecompAiState ai = rt->platform ? rt->platform->ai : (RecompAiState){0};
+    RecompTaskStats tasks = rt->tasks ? recomp_task_stats(rt) : (RecompTaskStats){0};
+    RecompIOStats io = rt->io ? recomp_io_stats(rt) : (RecompIOStats){0};
+    recomp_debug_log("stats",
+                     "present=%" PRIu64 " vi=%" PRIu64 " ai=%" PRIu64 " ai_done=%" PRIu64 " ai_full=%" PRIu64
+                     " ai_events=%" PRIu64 " ai_bytes=%" PRIu64 " dl=%" PRIu64 " audio_tasks=%" PRIu64 " tasks=%" PRIu64
+                     " sp=%" PRIu64 " dp=%" PRIu64 " yielded=%" PRIu64 " rejected_completions=%" PRIu64
+                     " raw_dp=%" PRIu64 " rdp_words32=%" PRIu64 " rsp_instructions=%" PRIu64 " mips=%" PRIu64
+                     " calls=%" PRIu64 " os_calls=%" PRIu64 " dispatches=%" PRIu64 " checkpoints=%" PRIu64
+                     " sends=%" PRIu64 " receives=%" PRIu64 " timers=%" PRIu64 " pi_dma=%" PRIu64 " pi_bytes=%" PRIu64
+                     " si_events=%" PRIu64 " pad_reads=%" PRIu64 " pad_queries=%" PRIu64 " eeprom_reads=%" PRIu64
+                     " eeprom_writes=%" PRIu64 " pak_reads=%" PRIu64 " pak_writes=%" PRIu64 " save_failures=%" PRIu64,
+                     s->presentations, rt->platform ? rt->platform->vi.retraces : UINT64_C(0), ai.submissions,
+                     ai.completed, ai.rejected, ai.events, s->ai_bytes, s->display_lists, s->audio_tasks,
+                     tasks.submissions, tasks.sp_events, tasks.dp_events, tasks.yielded, tasks.rejected_completions,
+                     s->raw_dp_buffers, s->rdp_words, s->rsp_instructions, s->mips, s->calls, s->os_calls,
+                     s->dispatches, s->checkpoints, s->sends, s->receives, s->timers, s->pi_transfers, s->pi_bytes,
+                     io.si_events, io.reads_completed, io.queries_completed, io.eeprom_reads, io.eeprom_writes,
+                     io.pak_reads, io.pak_writes, io.persistence_failures);
 }
 
 void recomp_debug_trace_call(uint32_t address) {

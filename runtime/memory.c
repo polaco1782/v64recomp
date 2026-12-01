@@ -29,9 +29,6 @@ extern char **environ;
 #include <stdlib.h>
 #include <string.h>
 
-/* Opt in when diagnosing native memory-copy calls. */
-#define LOG_NATIVE_MEMORY_CALLS 0
-
 static _Thread_local RecompFailureHandler failure_handler;
 static _Thread_local void *failure_userdata;
 static _Thread_local bool reporting_failure, failed_ram_range;
@@ -553,29 +550,6 @@ void recomp_unmap_pages(Runtime *rt) {
     memset(rt->page_mappings, 0, sizeof(rt->page_mappings));
 }
 
-void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t stack = (uint32_t)ctx->gpr[29];
-    if (recomp_load(rt, stack + 20, 4) != UINT32_MAX)
-        recomp_fail("ASID page mapping unsupported", ctx->pc);
-    recomp_map_pages(rt, (uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], (uint32_t)ctx->gpr[7],
-                     (uint32_t)recomp_load(rt, stack + 16, 4));
-}
-
-void recomp_os_unmap_tlb(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t index = (uint32_t)ctx->gpr[4];
-    if (index >= 32)
-        recomp_fail("invalid native TLB index", index);
-    rt->page_mappings[index] = (RecompPageMapping){0};
-}
-
-void recomp_os_unmap_tlb_all(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)ctx;
-    recomp_unmap_pages(rt);
-}
-
 uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
 #ifdef RECOMP_DEBUG
     if (!(bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8))
@@ -717,7 +691,7 @@ static size_t memory_span(uint32_t address, size_t bytes, bool backward) {
     return span < bytes ? span : bytes;
 }
 
-static void copy_guest(Runtime *rt, uint32_t dest, uint32_t src, uint32_t bytes, bool backward) {
+void recomp_copy_ram(Runtime *rt, uint32_t dest, uint32_t src, uint32_t bytes, bool backward) {
     if (!bytes)
         return;
     if ((uint64_t)dest + bytes > UINT64_C(0x100000000) || (uint64_t)src + bytes > UINT64_C(0x100000000))
@@ -782,7 +756,7 @@ static void copy_guest(Runtime *rt, uint32_t dest, uint32_t src, uint32_t bytes,
     }
 }
 
-static void fill_guest(Runtime *rt, uint32_t dest, uint8_t value, uint32_t bytes) {
+void recomp_fill_ram(Runtime *rt, uint32_t dest, uint8_t value, uint32_t bytes) {
     if ((uint64_t)dest + bytes > UINT64_C(0x100000000))
         fail_ram("memory fill span overflows", dest, bytes);
     while (bytes) {
@@ -799,79 +773,6 @@ static void fill_guest(Runtime *rt, uint32_t dest, uint8_t value, uint32_t bytes
             rt->rdram[(p + i) ^ 3] = value;
         dest += (uint32_t)span;
         bytes -= (uint32_t)span;
-    }
-}
-
-void recomp_os_memcpy(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t dest = (uint32_t)ctx->gpr[4];
-    copy_guest(rt, dest, (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], false);
-    mips_set(ctx, 2, mips_s32(dest));
-
-    if (LOG_NATIVE_MEMORY_CALLS)
-        fprintf(stderr, "recomp_os_memcpy called: dest=0x%08x, src=0x%08x, bytes=%u\n", dest, (uint32_t)ctx->gpr[5],
-                (uint32_t)ctx->gpr[6]);
-}
-
-void recomp_os_bcopy(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t src = (uint32_t)ctx->gpr[4], dest = (uint32_t)ctx->gpr[5], bytes = (uint32_t)ctx->gpr[6];
-    /* Verified SDK variants return the original destination in v0, even though
-     * the public bcopy interface is void. Their overlap check uses signed GPRs. */
-    if (src != dest)
-        copy_guest(rt, dest, src, bytes, mips_i32(dest) >= mips_i32(src) && mips_i32(dest) < mips_i32(src) + bytes);
-    mips_set(ctx, 2, mips_s32(dest));
-}
-
-void recomp_os_memset(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t dest = (uint32_t)ctx->gpr[4];
-    fill_guest(rt, dest, (uint8_t)ctx->gpr[5], (uint32_t)ctx->gpr[6]);
-    mips_set(ctx, 2, mips_s32(dest));
-}
-
-void recomp_os_bzero(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    if (mips_i32(ctx->gpr[5]) > 0)
-        fill_guest(rt, (uint32_t)ctx->gpr[4], 0, (uint32_t)ctx->gpr[5]);
-}
-
-void recomp_os_bcmp(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t a = (uint32_t)ctx->gpr[4], b = (uint32_t)ctx->gpr[5];
-    for (int64_t i = 0, bytes = mips_i32(ctx->gpr[6]); i < bytes; i++) {
-        uint64_t value = recomp_load(rt, a + (uint32_t)i, 1);
-        if (value != recomp_load(rt, b + (uint32_t)i, 1)) {
-            mips_set(ctx, 2, 1);
-            return;
-        }
-    }
-    mips_set(ctx, 2, 0);
-}
-
-void recomp_os_strlen(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t start = (uint32_t)ctx->gpr[4], address = start;
-    while (recomp_load(rt, address, 1))
-        address++;
-    mips_set(ctx, 2, mips_s32(address - start));
-}
-
-void recomp_os_strchr(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t address = (uint32_t)ctx->gpr[4];
-    uint8_t wanted = (uint8_t)ctx->gpr[5];
-    for (;;) {
-        uint8_t value = (uint8_t)recomp_load(rt, address, 1);
-        if (value == wanted) {
-            mips_set(ctx, 2, mips_s32(address));
-            return;
-        }
-        if (!value) {
-            mips_set(ctx, 2, 0);
-            return;
-        }
-        address++;
     }
 }
 

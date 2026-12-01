@@ -328,7 +328,7 @@ unsigned recomp_gles2_pick_keys(void *context, unsigned id, uint64_t keys[2]);
 
 TextureTransfer recomp_gles2_texture_transfer(unsigned image_width, unsigned image_siz, unsigned tile_siz, uint32_t w0,
                                               uint32_t w1);
-size_t recomp_gles2_command_words(uint32_t w0, size_t available);
+size_t recomp_gles2_command_words(uint32_t w0);
 void recomp_gles2_record_color(RecompRDPGles2 *, uint32_t address, size_t bytes);
 void recomp_gles2_queue_destroy(RecompRDPGles2 *);
 

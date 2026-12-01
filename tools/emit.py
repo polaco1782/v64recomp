@@ -617,6 +617,9 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
     def location(pc: int, indent: str = '    ') -> str:
         return f"{indent}RECOMP_TRACE(ctx, UINT32_C(0x{pc:08x}));"
 
+    def instruction_entry(pc: int, indent: str = '    ') -> str:
+        return f"{indent}RECOMP_INSTRUCTION(runtime, ctx, UINT32_C(0x{pc:08x}));"
+
     def emit_body(instruction: Instruction, indent: str = '    ',
                   ram_offset: str | None = None) -> list[str]:
         relocated = instruction.pc in function.get('relocation_pcs', [])
@@ -647,7 +650,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                          function['name'], function['section'], instruction.pc, instruction.assembly, statement,
                          verbose=True)
         return [f'{indent}/* {instruction.pc:08x}: {instruction.assembly} */',
-                location(instruction.pc, indent), *([indent + statement] if statement else [])]
+                instruction_entry(instruction.pc, indent), *([indent + statement] if statement else [])]
 
     def fallthrough(address: int, indent: str = '    ') -> str:
         return f'{indent}recomp_fail("fell off generated function", UINT32_C(0x{address:08x}));'
@@ -752,7 +755,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
 
         slot = instructions[index + 1]
         lines.append(f"    /* {i.pc:08x}: {i.assembly} */")
-        lines.append(location(i.pc))
+        lines.append(instruction_entry(i.pc))
         lines.append('    {')
         if i.opcode in LINK_BRANCHES:
             known = constant_condition(i)

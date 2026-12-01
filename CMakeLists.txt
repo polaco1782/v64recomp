@@ -73,9 +73,11 @@ if(RECOMP_SOFTFLOAT)
     include(cmake/SoftFloat.cmake)
 endif()
 find_package(Threads REQUIRED)
-add_library(recomp_runtime STATIC runtime/hash.c runtime/host.c runtime/memory.c runtime/dispatch.c runtime/live_patch.c runtime/fpu.c runtime/scheduler.c
-    runtime/os.c runtime/bootstrap.c runtime/time.c runtime/platform.c runtime/tasks.c runtime/io.c runtime/video.c runtime/profiler.c
-    runtime/cheats.c runtime/timing.c runtime/fov_control.c)
+add_library(recomp_runtime STATIC
+    runtime/hash.c runtime/host.c runtime/memory.c runtime/dispatch.c runtime/live_patch.c runtime/fpu.c
+    runtime/bootstrap.c runtime/profiler.c runtime/cheats.c runtime/timing.c runtime/fov_control.c
+    runtime/os/kernel.c runtime/os/scheduler.c runtime/os/memory.c runtime/os/time.c runtime/os/platform.c
+    runtime/os/ai.c runtime/os/vi.c runtime/os/pi.c runtime/os/io.c runtime/os/tasks.c)
 target_link_libraries(recomp_runtime PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 if(NOT EMSCRIPTEN)
     add_executable(recomp_check_si EXCLUDE_FROM_ALL tools/analysis/check_si.c)
@@ -97,7 +99,7 @@ else()
 endif()
 target_include_directories(recomp_runtime PUBLIC include)
 target_include_directories(recomp_runtime PRIVATE third_party/minicoro)
-target_sources(recomp_runtime PRIVATE include/recomp.h include/runtime.h include/host.h
+target_sources(recomp_runtime PRIVATE include/recomp.h include/recomp_os.h include/runtime.h include/host.h
     include/runtime_debug.h include/profiler.h include/cheats.h include/timing.h third_party/minicoro/minicoro.h)
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     target_compile_definitions(recomp_runtime PUBLIC RECOMP_DEBUG)

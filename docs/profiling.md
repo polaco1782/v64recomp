@@ -252,7 +252,7 @@ Route hot symbols to the corresponding code:
 | `recomp_s<section>_<address>` | Generated game functions; section and guest entry address are encoded in the name |
 | `ram_address`, `recomp_load*`, `recomp_store*` | Shared memory helpers in `runtime/memory.c` |
 | `mips_fp_*` | Floating-point helpers in `runtime/fpu.c` |
-| `sync_guest`, `save_context`, `recomp_scheduler_run` | Guest scheduling/context serialization in `runtime/scheduler.c` |
+| `sync_guest`, `save_context`, `recomp_scheduler_run` | Guest scheduling/context serialization in `runtime/os/scheduler.c` |
 | `recomp_gles2_…`, GLES driver symbols | Renderer/driver CPU work |
 | Audio synthesis functions | Compiled RSP synthesis and audio backend work |
 

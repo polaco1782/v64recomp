@@ -1,5 +1,4 @@
-#include "runtime.h"
-#include "runtime_debug.h"
+#include "abi.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 
@@ -263,6 +262,7 @@ static void poll_sp_on_host(Runtime *rt, void *unused) {
     poll_tasks(rt);
 }
 
+// Poll for SP completion and return -1 if an active task still prevents the pre-NMI reset.
 void recomp_os_after_pre_nmi(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* Each compiled bootstrap starts at IMEM offset zero. The SDK can
@@ -285,6 +285,7 @@ static void wait_sp_load_on_host(Runtime *rt, void *opaque) {
         recomp_fail("SP task did not halt before load", object);
 }
 
+// Validate the guest task descriptor and its buffers, then prepare the task for SP execution.
 void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompTasks *t = tasks(rt);
@@ -362,6 +363,7 @@ static void submit_on_host(Runtime *rt, void *opaque) {
         recomp_fail("backend rejected SP task", r->task.guest_address);
 }
 
+// Submit the loaded SP task to its backend and track its completion.
 void recomp_os_sp_task_start_go(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompTasks *t = tasks(rt);
@@ -393,6 +395,8 @@ void recomp_os_sp_task_start_go(Runtime *rt, MipsContext *ctx) {
     t->active = r;
     t->has_loaded = false;
     t->stats.submissions++;
+    RECOMP_STAT_ADD(rt, display_lists, r->task.words[0] == 1);
+    RECOMP_STAT_ADD(rt, audio_tasks, r->task.words[0] == 2);
     t->stats.pending_records++;
     recomp_on_host(rt, submit_on_host, r);
 }
@@ -426,11 +430,13 @@ static void yield_on_host(Runtime *rt, void *opaque) {
         recomp_fail("backend rejected SP yield", ctx->pc);
 }
 
+// Request a graphics task yield if the SP is still executing it.
 void recomp_os_sp_task_yield(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_on_host(rt, yield_on_host, ctx);
 }
 
+// Report whether the SP task yielded and update the guest task flags after a yield request.
 void recomp_os_sp_task_yielded(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompTasks *t = tasks(rt);
@@ -444,4 +450,80 @@ void recomp_os_sp_task_yielded(Runtime *rt, MipsContext *ctx) {
         recomp_store(rt, object + 4, (flags | (t->last_yielded ? 1u : 0u)) & ~2u, 4);
     }
     mips_set(ctx, 2, t->last_yielded ? 1 : 0);
+}
+
+// Report that RDP command fetch is idle when the guest polls.
+void recomp_os_dp_device_busy(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* DPC_STATUS_DMA_BUSY covers command fetch. Both submission paths take
+     * ownership of all command words before the guest can poll again. */
+    (void)rt;
+    result(ctx, 0);
+}
+
+// Report that SP DMA and I/O are idle when the guest polls.
+void recomp_os_sp_device_busy(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* SP DMA_BUSY, DMA_FULL and IO_FULL all clear before generated RSP
+     * execution gives control back to the CPU. A pending SP event is separate. */
+    (void)rt;
+    result(ctx, 0);
+}
+
+typedef struct DpBuffer {
+    uint32_t physical, size;
+} DpBuffer;
+
+static void submit_dp_on_host(Runtime *rt, void *opaque) {
+    const DpBuffer *buffer = opaque;
+    bool full_sync = rt->submit_dp_buffer(rt->dp_renderer, buffer->physical, buffer->size);
+    /* The renderer drains earlier draws before this list. Publish their
+     * task completions before the standalone list's full-sync interrupt. */
+    if (rt->poll_tasks)
+        rt->poll_tasks(rt);
+    if (full_sync && !recomp_event_post(rt, 9))
+        recomp_fail("raw RDP completion queue exhausted", buffer->physical);
+}
+
+// Submit the guest's aligned RDP command span and post a DP event if the renderer reports a full sync.
+void recomp_os_dp_set_next_buffer(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* The SDK adds the low word of its o32 u64 length to the translated
+     * start. DPC_START and DPC_END address eight-byte RDP words. */
+    uint32_t physical = recomp_ram_address(rt, arg(ctx, 0), 1);
+    uint32_t bytes = arg(ctx, 3);
+    if (bytes > UINT32_MAX - physical)
+        recomp_fail("wrapped raw RDP command span", physical);
+    uint32_t start = physical & ~UINT32_C(7);
+    uint32_t end = (physical + bytes) & ~UINT32_C(7);
+    if (end != start) {
+        DpBuffer buffer = {recomp_physical_address(rt, start, end - start), end - start};
+        if (!rt->submit_dp_buffer)
+            recomp_fail("raw RDP requires a renderer", start);
+        recomp_on_host(rt, submit_dp_on_host, &buffer);
+    }
+    result(ctx, 0);
+}
+
+// Accept a guest RDP status write without changing the renderer's execution state.
+void recomp_os_dp_set_status(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* Native task submission owns RDP execution; hardware freeze/flush and
+     * performance-counter requests do not leave a pending MMIO operation. */
+    (void)rt;
+    (void)ctx;
+}
+
+// Return zero for the emulated RDP status register.
+void recomp_os_dp_get_status(Runtime *rt, MipsContext *ctx) {
+    (void)rt;
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, 0);
+}
+
+// Write zero to all four RDP performance counters in the caller's buffer.
+void recomp_os_dp_get_counters(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    for (unsigned i = 0; i < 4; i++)
+        recomp_store(rt, arg(ctx, 0) + i * 4, 0, 4);
 }

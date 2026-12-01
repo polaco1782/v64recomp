@@ -93,8 +93,10 @@ editor checks each result at native scale for displaced features and changes
 in transparency. It also checks explicit joins for new seams and checks textured
 regions for a simple enlargement. If a check fails, the editor sends the model
 one correction describing the problem. A second failure leaves the pack intact.
-Accepted tiles keep the generated color and detail at 8× with the native alpha
-mask. A set is saved together.
+Accepted tiles keep the generated color and detail at 8×. Along silhouettes
+and cutouts, the editor keeps the redraw’s high-resolution transparency so
+curves and diagonals can be smooth. Uniform regions keep their original
+opacity. A set is saved together.
 
 Single and grouped rebuilds use the proxy’s authenticated `/v1/images/create`
 route. The editor resolves it from the usual `/v1/textures/improve` URL or

@@ -5,6 +5,7 @@
 #include <SDL.h>
 #endif
 #include "game.h"
+#include "runtime_debug.h"
 #include "timing.h"
 #include "rsp.h"
 #include "hash.h"
@@ -282,6 +283,8 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
                 s->rsp.error_word, (unsigned long long)s->rsp.instructions);
         recomp_fail(s->rsp.error, s->rsp.error_address);
     }
+    RECOMP_STAT_ADD(s->rt, rsp_instructions, s->rsp.instructions);
+    RECOMP_STAT_ADD(s->rt, rdp_words, s->rsp.rdp_count);
     s->rdp->submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
     s->pending = *task;
     if (!recomp_task_complete(s->rt, task->token, RECOMP_SP_DONE))
@@ -315,6 +318,9 @@ bool recomp_renderer_present(RecompRenderer *s) {
     uint64_t now = recomp_game_monotonic();
     recomp_timing_add(s->rt, RECOMP_TIMING_PRESENT, now - start, 1);
     recomp_timing_add(s->rt, RECOMP_TIMING_DISPLAY, 0, 1);
+#ifdef RECOMP_DEBUG
+    recomp_debug_present(s->rt);
+#endif
     return true;
 }
 
@@ -367,6 +373,8 @@ static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes) {
         recomp_fail("raw RDP command allocation failed", physical);
     for (size_t i = 0; i < count; i++)
         words[i] = recomp_load32(s->rt, 0x80000000u | (physical + (uint32_t)i * 4));
+    RECOMP_STAT_ADD(s->rt, raw_dp_buffers, 1);
+    RECOMP_STAT_ADD(s->rt, rdp_words, count);
     s->rdp->submit(s->gpu, words, count, true);
     /* The raw DPC caller consumes FULLSYNC and the color image on return. */
     uint64_t elapsed, cpu;

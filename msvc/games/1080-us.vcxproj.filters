@@ -10,6 +10,9 @@
     <None Include="$(RecompRoot)games\1080-us\discover_symbols.py">
       <Filter>Source Files</Filter>
     </None>
+    <None Include="$(RecompRoot)games\1080-us\fire-802e8c30-symbols.json">
+      <Filter>Configuration</Filter>
+    </None>
     <None Include="$(RecompRoot)games\1080-us\fire-symbols.json">
       <Filter>Configuration</Filter>
     </None>

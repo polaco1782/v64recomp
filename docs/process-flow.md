@@ -308,9 +308,9 @@ stacks and generated functions. See [CPU profiling](profiling.md).
 | Optional executable compression | [`cmake/PackUPX.cmake`](../cmake/PackUPX.cmake) |
 | Runtime entry and boot | `games/<game>/main.c`, [`runtime/game.c`](../runtime/game.c), [`runtime/bootstrap.c`](../runtime/bootstrap.c) |
 | Dispatch, guest memory and FPU | [`runtime/dispatch.c`](../runtime/dispatch.c), [`runtime/memory.c`](../runtime/memory.c), [`runtime/fpu.c`](../runtime/fpu.c) |
-| Guest scheduling and OS | [`runtime/scheduler.c`](../runtime/scheduler.c), [`runtime/os.c`](../runtime/os.c), [threading](threading.md), [OS emulation](os-emulation.md) |
-| Time, devices and task receipts | [`runtime/time.c`](../runtime/time.c), [`runtime/platform.c`](../runtime/platform.c), [`runtime/tasks.c`](../runtime/tasks.c), [`runtime/video.c`](../runtime/video.c) |
-| Input and saves | [`runtime/io.c`](../runtime/io.c) |
+| Guest scheduling and OS | [`runtime/os/scheduler.c`](../runtime/os/scheduler.c), [`runtime/os/kernel.c`](../runtime/os/kernel.c), [threading](threading.md), [OS emulation](os-emulation.md) |
+| Time, devices and task receipts | [`runtime/os/time.c`](../runtime/os/time.c), [`runtime/os/platform.c`](../runtime/os/platform.c), [`runtime/os/tasks.c`](../runtime/os/tasks.c), [`runtime/os/vi.c`](../runtime/os/vi.c) |
+| Input and saves | [`runtime/os/io.c`](../runtime/os/io.c) |
 | Graphics and textures | [`backends/renderer.c`](../backends/renderer.c), [`backends/gles2/textures.c`](../backends/gles2/textures.c), [texture editor](../backends/gles2/texture_editor/), [textures](textures.md) |
 | Audio synthesis and output | [`backends/audio.c`](../backends/audio.c), [`runtime/rsp.c`](../runtime/rsp.c), [audio](audio.md) |
 | Shared renderer build | [`cmake/GLES2.cmake`](../cmake/GLES2.cmake) |

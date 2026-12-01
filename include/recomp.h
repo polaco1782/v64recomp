@@ -73,6 +73,16 @@ typedef struct RecompCodeRegion {
     uint32_t vram, size;
 } RecompCodeRegion;
 
+#ifdef RECOMP_DEBUG
+/* Owner-thread totals for this runtime, including work on guest fibers. */
+typedef struct RecompDebugStats {
+    uint64_t mips, calls, os_calls, presentations;
+    uint64_t display_lists, audio_tasks, rsp_instructions, raw_dp_buffers, rdp_words;
+    uint64_t pi_transfers, pi_bytes, ai_bytes, dispatches, checkpoints, sends, receives, timers;
+    uint32_t every;
+} RecompDebugStats;
+#endif
+
 struct Runtime {
     /* Keep frequently accessed fields first for compact native member offsets. */
     uint8_t *rdram;
@@ -129,14 +139,19 @@ struct Runtime {
     /* Shared crash history; guest execution is serialized by the scheduler. */
     uint32_t recent_calls[128];
     unsigned recent_call_next, recent_call_count;
+    RecompDebugStats stats;
 #endif
 };
 
 /* Record the guest PC for Debug diagnostics. */
 #ifdef RECOMP_DEBUG
 #define RECOMP_TRACE(context, address) ((context)->pc = (address))
+#define RECOMP_STAT_ADD(rt, field, n) ((void)((rt)->stats.field += (n)))
+#define RECOMP_INSTRUCTION(rt, ctx, addr) (RECOMP_STAT_ADD(rt, mips, 1), RECOMP_TRACE(ctx, addr))
 #else
 #define RECOMP_TRACE(context, address) ((void)0)
+#define RECOMP_STAT_ADD(rt, field, n) ((void)0)
+#define RECOMP_INSTRUCTION(rt, ctx, addr) ((void)0)
 #endif
 
 bool recomp_runtime_init(Runtime *, size_t, const RecompFunctionEntry *, size_t, const bool *, size_t);
@@ -177,6 +192,7 @@ void recomp_debug_trace_call(uint32_t address);
 #endif
 static inline void recomp_record_call(Runtime *rt, uint32_t address) {
 #ifdef RECOMP_DEBUG
+    RECOMP_STAT_ADD(rt, calls, 1);
     if (recomp_debug_trace_calls)
         recomp_debug_trace_call(address);
     rt->recent_calls[rt->recent_call_next] = address;
@@ -451,6 +467,8 @@ static inline void recomp_store64(Runtime *rt, uint32_t address, uint64_t value)
     recomp_store(rt, address, value, 8);
 }
 
+void recomp_copy_ram(Runtime *, uint32_t dest, uint32_t src, uint32_t bytes, bool backward);
+void recomp_fill_ram(Runtime *, uint32_t dest, uint8_t value, uint32_t bytes);
 void recomp_copy_to_ram(Runtime *, uint32_t, const uint8_t *, size_t);
 uint32_t recomp_ram_address(Runtime *, uint32_t, size_t);
 /* Hardware/RSP bus addresses bypass CPU virtual page aliases. */

@@ -353,12 +353,13 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             s->other_low = w1;
             s->textures_dirty = true;
             return true;
-        case 0xed:
-            s->scissor[0] = ((w0 >> 12) & 4095) / 4;
-            s->scissor[1] = (w0 & 4095) / 4;
-            s->scissor[2] = ((w1 >> 12) & 4095) / 4;
-            s->scissor[3] = (w1 & 4095) / 4;
-            return s->scissor[2] >= s->scissor[0] && s->scissor[3] >= s->scissor[1];
+        case 0xed: {
+            unsigned scissor[] = {((w0 >> 12) & 4095) / 4, (w0 & 4095) / 4, ((w1 >> 12) & 4095) / 4, (w1 & 4095) / 4};
+            if (scissor[2] < scissor[0] || scissor[3] < scissor[1])
+                return false;
+            memcpy(s->scissor, scissor, sizeof(scissor));
+            return true;
+        }
         case 0xf5: {
             Tile *t = &s->tiles[(w1 >> 24) & 7];
             t->fmt = (w0 >> 21) & 7;
@@ -390,11 +391,13 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             recomp_gles2_load_tile(s, &s->tiles[(w1 >> 24) & 7], w0, w1, op == 0xf3, op == 0xf0);
             return true;
         case 0xfd:
+            if (((w0 >> 21) & 7) == 1)
+                return false;
             s->image_fmt = (w0 >> 21) & 7;
             s->image_siz = (w0 >> 19) & 3;
             s->image_width = (w0 & 4095) + 1;
             s->image_address = w1;
-            return s->image_fmt != 1;
+            return true;
         case 0xfc:
             s->mux0 = w0 & 0xffffff;
             s->mux1 = w1;
@@ -511,7 +514,6 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
         case 0xec:
             return true; /* Key/convert constants are unused by SM64 RGBA/IA materials. */
         default:
-            fprintf(stderr, "GLES2 unsupported graphics command %02x at %08x (%08x %08x)\n", op, 0, w0, w1);
             return false;
     }
 }
@@ -647,13 +649,10 @@ static void draw_begin(RecompRDPGles2 *s) {
     recomp_gles2_bind_surface(s);
 }
 
-size_t recomp_gles2_command_words(uint32_t w0, size_t available) {
+size_t recomp_gles2_command_words(uint32_t w0) {
     w0 |= 0xc0000000u;
     unsigned op = w0 >> 24;
-    size_t n = op >= 0xc8 && op <= 0xcf ? recomp_rdp_triangle_words(w0) : (op == 0xe4 || op == 0xe5 ? 4 : 2);
-    if (n > available)
-        recomp_fail("truncated RDP command", w0);
-    return n;
+    return op >= 0xc8 && op <= 0xcf ? recomp_rdp_triangle_words(w0) : (op == 0xe4 || op == 0xe5 ? 4 : 2);
 }
 
 void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size, const uint32_t *words, size_t count) {
@@ -666,15 +665,20 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
         recomp_gles2_begin_interpolation(s);
     draw_begin(s);
     for (size_t offset = 0; offset < count;) {
-        size_t length = recomp_gles2_command_words(words[offset], count - offset);
-        uint32_t w0 = words[offset] | 0xc0000000u, w1 = words[offset + 1];
+        uint32_t w0 = words[offset] | 0xc0000000u;
+        size_t length = recomp_gles2_command_words(w0);
+        if (length > count - offset) {
+            fprintf(stderr, "GLES: skipping truncated RDP command %08x at word %zu\n", w0, offset);
+            break;
+        }
+        uint32_t w1 = words[offset + 1];
         unsigned op = w0 >> 24;
+        bool accepted = true;
         if (op >= 0xc8 && op <= 0xcf) {
             uint32_t packet[RECOMP_RDP_TRIANGLE_WORDS];
             memcpy(packet, words + offset, length * sizeof(*packet));
             packet[0] = w0;
-            if (!rdp_triangle_mesh(s, packet, length))
-                recomp_fail("invalid RDP triangle coefficients", (uint32_t)offset * 4);
+            accepted = rdp_triangle_mesh(s, packet, length);
         } else {
             /* RSP kernels often re-emit the current mode before geometry. A
              * redundant write must not split a batch with identical state. */
@@ -682,11 +686,11 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
                              (op == 0xfc && s->mux0 == (w0 & 0xffffff) && s->mux1 == w1);
             if (op == 0xe4 || op == 0xe5) {
                 texture_rectangle(s, w0, w1, words[offset + 2], words[offset + 3], op == 0xe5);
-            } else if (!redundant && !consume_rdp(s, w0, w1)) {
-                fprintf(stderr, "RDP command %08x %08x at word %zu\n", w0, w1, offset);
-                recomp_fail("unsupported RDP command", (uint32_t)offset * 4);
-            }
+            } else if (!redundant)
+                accepted = consume_rdp(s, w0, w1);
         }
+        if (!accepted)
+            fprintf(stderr, "GLES: skipping unsupported RDP command %08x %08x at word %zu\n", w0, w1, offset);
         offset += length;
     }
     recomp_gles2_flush(s);

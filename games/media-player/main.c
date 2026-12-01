@@ -1,4 +1,5 @@
 #include "codec.h"
+#include "runtime_debug.h"
 #include <SDL.h>
 #include <stdlib.h>
 #include <stb_easy_font.h>
@@ -122,6 +123,9 @@ static void draw(Player *p) {
     SDL_SetRenderDrawColor(p->renderer, 143, 157, 178, 255);
     text(p->renderer, 32, 338, 1, p->muted ? "M  Unmute     Esc  Exit" : "M  Mute       Esc  Exit");
     SDL_RenderPresent(p->renderer);
+#ifdef RECOMP_DEBUG
+    recomp_debug_present(&p->codec.rt);
+#endif
 }
 
 static void clear_audio(Player *p) {

@@ -29,6 +29,9 @@ builds audio lists; native DSP synthesis runs on the main stack. All guest CPU
 samples now belong to the main OS thread in `top -H` and perf; generated function
 names still identify the guest code being sampled.
 
+The guest active-thread list ends at the SDK thread-tail sentinel, whose
+priority is −1. An empty active list points directly to that sentinel.
+
 Blocking queue operations and stopped threads suspend their fiber without losing
 the translated C call stack. Destroying a parked thread discards its suspended
 stack without resuming its guest code. Generated checkpoints still provide safe

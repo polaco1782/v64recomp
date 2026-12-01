@@ -141,8 +141,8 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
         key = (f['section'], f['vram'])
         if key in hooks:
             raise RecompError(f"duplicate hook: {hook['symbol']}")
-        if 'address_offsets' in hook:
-            offsets = hook['address_offsets']
+        if 'address_offsets' in hook or 'callee_function' in hook:
+            offsets = hook.get('address_offsets', [])
             arguments = [native_address_argument(rom, f, offsets[i:i + 2]) for i in range(0, len(offsets), 2)]
             if 'callee_address' in hook:
                 target_pc, pair = hook['callee_address']
@@ -150,7 +150,14 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
                 if callee is None:
                     raise RecompError(f'undiscovered native callee at {target_pc:#x}')
                 arguments.append(native_address_argument(rom, callee, pair))
-            address_hooks[key] = (hook['handler'], arguments)
+            callee_key = None
+            if 'callee_function' in hook:
+                target_pc = hook['callee_function']
+                child = resolve_function(registry, f['section'], target_pc)
+                if child is None:
+                    raise RecompError(f'undiscovered native callee at {target_pc:#x}')
+                callee_key = (child['section'], target_pc)
+            address_hooks[key] = (hook['handler'], arguments, callee_key)
             hooks[key] = cname(f)
         else:
             hooks[key] = hook['handler']
@@ -187,6 +194,14 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
             if key not in seen:
                 selected.append(matches[0])
                 seen.add(key)
+        # A selected native wrapper can delegate to another generated binding.
+        for f in selected:
+            key = (f['section'], f['vram'])
+            if key in address_hooks:
+                callee_key = address_hooks[key][2]
+                if callee_key is not None and callee_key not in seen:
+                    selected.append(registry[callee_key])
+                    seen.add(callee_key)
     selected_keys = {(f['section'], f['vram']) for f in selected}
     # Wrappers retain the original translated body. Both fixed and dynamic calls
     # route through a generated thunk; the handler receives the unwrapped body.
@@ -328,8 +343,12 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
                           f'    if (recomp_live_boundary(runtime, ctx, UINT32_C(0x{f["vram"]:08x}))) return;\n'
                           f'    recomp_fail({json.dumps(boundaries[key])}, UINT32_C(0x{f["vram"]:08x}));\n}}')
         elif key in address_hooks:
-            handler, arguments = address_hooks[key]
-            parameters = ', '.join(['uint32_t'] * len(arguments))
+            handler, arguments, callee_key = address_hooks[key]
+            types = ['uint32_t'] * len(arguments)
+            if callee_key is not None:
+                arguments = [*arguments, bindings[callee_key]]
+                types.append('RecompFunction')
+            parameters = ', '.join(types)
             header.append(f'void {handler}(Runtime *, MipsContext *, {parameters});')
             source.append(f'void {symbol}(Runtime *runtime, MipsContext *ctx) {{\n'
                           f'    {handler}(runtime, ctx, {", ".join(arguments)});\n}}')

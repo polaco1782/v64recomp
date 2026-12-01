@@ -73,7 +73,7 @@ scheduler poll can let an audio task read stale sample data; Quake's streamed
 ADPCM samples exposed this ordering bug. DMA completion messages are posted after
 the copy, before the submitting guest resumes.
 
-`runtime/platform.c` owns the two-entry AI FIFO and exact clock/divisor timing.
+`runtime/os/ai.c` owns the two-entry AI FIFO and exact clock/divisor timing.
 Length reports the active buffer; a full FIFO rejects admission with -1. Queued
 transfers start at the previous buffer's exact end, retaining fractional timing.
 Consumed buffers post AI events, with bounded transport retries and the SDK's

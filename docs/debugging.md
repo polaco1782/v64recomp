@@ -105,6 +105,25 @@ Controller Pak initialization reports the absent accessory.
 Once per second while the scheduler runs, status lines show thread states, VI
 retraces/framebuffer, input reads, and EEPROM counters.
 
+The Debug console prints one cumulative `[stats]` line every 60 presentations.
+Use `--stats-every 10` for a shorter interval or `--stats-every 0` to silence
+these summaries. The counters start at boot and include work before the first
+presentation.
+
+- `mips` counts translated guest CPU instructions as their generated host code
+  executes, including nops and executed delay slots. Native hook bodies and
+  annulled slots contribute zero. `rsp_instructions` counts completed RSP runs
+  separately. `os_calls` counts entries to shared native OS handlers, including
+  calls outside the sampled logs.
+- `vi` counts emulated retraces. `ai` counts accepted audio DMAs, alongside
+  completions, FIFO-full rejections, posted events, and submitted bytes.
+- `dl` counts submitted graphics OSTasks, including resumes. The summary also
+  shows audio and total OSTasks, SP/DP task events, standalone RDP submissions
+  (`raw_dp`), and 32-bit command words sent to the renderer.
+- The remaining totals cover recorded guest function calls, scheduler dispatches
+  and checkpoints, successful queue sends and receives, timer firings, PI DMA
+  transfers and bytes, SI events, controller operations, and save I/O.
+
 Frequent events print their first eight occurrences and then powers of two per
 call site and host thread; OS entries include the cumulative call count. Set
 `RECOMP_DEBUG_FULL=1` to print every sampled event. Save operations and thread
@@ -137,6 +156,7 @@ scripted validation modes have been removed. Use F12 for the shared cheat menu.
 
 | Option | Behavior |
 | --- | --- |
+| `--stats-every N` | Print cumulative statistics every N presentations (default 60, 0 disables). |
 | `--trace-calls` | Trace guest calls in core dispatch for every title. Recent-call crash history is always retained in Debug. |
 | `--input FILE` | Controller-zero replay after host input mapping. Decimal rows: frame, N64 buttons, stick X, stick Y. Frames start at 0 for every game; blank lines and `#` comment lines are allowed. |
 | `--capture-every N` | Capture every N presentations to `build/<game>-debug/debug-output/<game>/frame-NNNNNN.ppm`; 0 disables capture. |

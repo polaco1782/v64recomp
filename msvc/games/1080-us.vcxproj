@@ -27,6 +27,7 @@
     <None Include="$(RecompRoot)games\1080-us\CMakeLists.txt" />
     <ClInclude Include="$(RecompRoot)games\1080-us\audio.h" />
     <None Include="$(RecompRoot)games\1080-us\discover_symbols.py" />
+    <None Include="$(RecompRoot)games\1080-us\fire-802e8c30-symbols.json" />
     <None Include="$(RecompRoot)games\1080-us\fire-symbols.json" />
     <None Include="$(RecompRoot)games\1080-us\game-select-symbols.json" />
     <None Include="$(RecompRoot)games\1080-us\game-symbols.json" />

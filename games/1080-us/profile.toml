@@ -96,7 +96,7 @@ rom_sha1 = "79cd1166c365e5809dec9b62e6d40d6032d5db3a"
 rom_size = 0x1000000
 ram_size = 0x400000
 entry_symbol = "entry_point"
-code_sections = [".kernel", ".bootup", ".bootup_rodata", ".n64proc", ".gui", ".titproc", ".titproc_rodata", ".game", ".game_rodata", ".snoweffects", ".heli", ".heli_rodata", ".mgrproc", ".mgrproc_rodata", ".genproc", ".genproc_rodata", ".game_select", ".game_select_rodata", ".snoweffects_select", ".nameent", ".fire"]
+code_sections = [".kernel", ".bootup", ".bootup_rodata", ".n64proc", ".gui", ".titproc", ".titproc_rodata", ".game", ".game_rodata", ".snoweffects", ".heli", ".heli_rodata", ".mgrproc", ".mgrproc_rodata", ".genproc", ".genproc_rodata", ".game_select", ".game_select_rodata", ".snoweffects_select", ".nameent", ".fire", ".fire_802e8c30"]
 boot_sections = [".kernel"]
 
 [discovery]
@@ -141,6 +141,7 @@ regions = [
   {name = ".snoweffects_select", vram = 0x803c3900, rom_offset = 0x10d5b30, size = 0xa900, overlay_group = "uso-scenes"},
   {name = ".nameent", vram = 0x803fe4d0, rom_offset = 0x10e0430, size = 0x1510, overlay_group = "uso-scenes"},
   {name = ".fire", vram = 0x802e1fa0, rom_offset = 0x10e1940, size = 0x3b0},
+  {name = ".fire_802e8c30", vram = 0x802e8c30, rom_offset = 0x10e1cf0, size = 0x3b0},
 ]
 uso = {module_rom_offset = 0xd9fe28, text_rom_offset = 0xdd0a6c, text_vram = 0x80095e50, text_size = 0x89910, reloc_rom_offset = 0xe620ec, reloc_count = 15543, symbols = "uso-symbols.json", sha256 = "551aab4e973d0a93f9e16ba0ca176af4c3163fc51e5bd603c825815c520606df"}
 uso_modules = [
@@ -156,6 +157,7 @@ uso_modules = [
   {name = ".snoweffects_select", module_rom_offset = 0x9023d2, text_rom_offset = 0x909926, text_vram = 0x803c3900, text_size = 0xa900, reloc_rom_offset = 0x914b7a, reloc_count = 562, symbols = "snoweffects-select-symbols.json", sha256 = "995cc626fa6d7c183cc991f51fb6be6318d736813c11ec8fd7d9294b01cd1e9d", header_word = 0x0},
   {name = ".nameent", module_rom_offset = 0x64c6c2, text_rom_offset = 0x64c89a, text_vram = 0x803fe4d0, text_size = 0x1510, reloc_rom_offset = 0x64e116, reloc_count = 149, symbols = "nameent-symbols.json", sha256 = "eeb503df8e79fa233f5974e68d0d0c6396c17d6e3578a8cb2a66ae834bd7fc34"},
   {name = ".fire", module_rom_offset = 0x7f3e5e, text_rom_offset = 0x7f621a, text_vram = 0x802e1fa0, text_size = 0x3b0, reloc_rom_offset = 0x7f6912, reloc_count = 47, symbols = "fire-symbols.json", sha256 = "67d076a5c2a7038a4d7ede37d0771e0e059b5340139d5515bf6240cfb07b3564"},
+  {name = ".fire_802e8c30", module_rom_offset = 0x7f3e5e, text_rom_offset = 0x7f621a, text_vram = 0x802e8c30, text_size = 0x3b0, reloc_rom_offset = 0x7f6912, reloc_count = 47, symbols = "fire-802e8c30-symbols.json", sha256 = "38c2e206c21166f56acc5d0b7644817e939f2f704a6db4895b7b75923fc971df"},
 ]
 uso_rodata = {rom_offset = 0xd9fe44, vram = 0x80065240, size = 0x25a0, reloc_rom_offset = 0xe95950, reloc_count = 922, sha256 = "9dda666006893a12307e02c08293f2d25e73d3c3d67770100c87c5c798537f38"}
 allow_registered_indirect_calls = true

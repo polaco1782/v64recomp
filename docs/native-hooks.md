@@ -102,6 +102,17 @@ to both ID checksum outputs. The SDK address and data CRC routines use the same
 Joybus polynomials as the native Pak service. The SDK address argument is a
 block number, and the data CRC covers exactly 32 bytes.
 
+The SI and PI access routines use their SDK queues in guest memory. Creation
+seeds a one-message queue. Acquire blocks until it receives the token, and
+release sends it back without blocking. The compiler variants use different
+stack slots for the received message. A separate initializer uses the linked
+flag, queue and message buffer from its own body. `callee_function` selects
+its zero-based index in `jal_callees` so the generated acquire wrapper can
+call it on first use. Required callees match in the caller's section. For
+verified calls from Ocarina of Time's later-loaded code into its boot services,
+`allow_boot_callees` also accepts a target in a single, unambiguous boot
+mapping. Game replacements take precedence.
+
 Raw PI DMA delivers one PI event after the transfer. Each checked
 `osPiRawStartDma` reads the linked `osRomBase` that the IPL initializes.
 DMA advances from the translated DRAM start in physical memory and shares
@@ -111,8 +122,8 @@ the PI handle and the length from the fifth o32 argument.
 selected domain. Ocarina of Time and Perfect Dark update the cached timing
 fields when the handle type changes. For a native routine that needs a linked
 guest global, `address_offsets` identifies the LUI and signed load, store or ADDIU
-displacement within its fingerprinted body. A second pair supplies a second
-linked global when the SDK variant needs one. The generated binding reads any
+displacement within its fingerprinted body. The pairs supply the linked
+globals in handler argument order. The generated binding reads any
 relocated operands from the loaded code, including 1080°'s bootup USO.
 The raw extended PI word routines take the handle, device offset and word or
 output pointer in `a0..a2`. They share SRAM with PI DMA and complete without
@@ -131,6 +142,13 @@ linked `osRomBase` and take the device offset and data or output pointer in
 `a0..a1`. The GIO interrupt routine in Donald Duck and Rayman 2 waits for
 PI, writes to the development-board port, and waits again. That port has no
 device attached on the retail configuration.
+
+The checked `__osViInit` routines initialize two 48-byte guest contexts, set the
+retrace counts and latch black output through the linked `__osViSwapContext`.
+Their bindings supply each linked mode address independently. Newer SDKs use
+a KSEG0 framebuffer at startup. Older versions leave it at zero and set
+`osViClock` according to the TV standard. GoldenEye uses its linked NTSC flag
+to select between two modes. Conker uses the three-way IPL TV type selection.
 
 The checked `__osViSwapContext` bindings require all three address translation
 calls to resolve to `osVirtualToPhysical`. At a swap the native VI service
@@ -182,8 +200,9 @@ alias when needed. Complete CPU inventories are checked against the original
 ROM, then known library spans are classified as native services in the effective
 inventory. This does not require changes to each game's stored code inventory.
 
-OS handlers live in the shared `runtime/` services. The memory/string handlers
-live in `runtime/memory.c`. They use guest addresses and the
+The shared OS handlers are grouped by service in [runtime/os](../runtime/os).
+Their declarations are grouped the same way in [recomp_os.h](../include/recomp_os.h).
+The [memory and string handlers](../runtime/os/memory.c) use guest addresses and the
 word-swapped RDRAM layout, preserve each verified routine's return behavior,
 and support unaligned bytes, zero-length operations and overlapping `bcopy`.
 Aligned blocks use host memory operations. Custom pagers keep separate reads

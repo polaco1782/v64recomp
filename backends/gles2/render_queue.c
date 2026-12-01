@@ -67,7 +67,10 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
         tiles[i] = s->tiles[i].siz;
     for (size_t i = 0; i < count;) {
         uint32_t w0 = words[i] | 0xc0000000u;
-        i += recomp_gles2_command_words(w0, count - i);
+        size_t length = recomp_gles2_command_words(w0);
+        if (length > count - i)
+            break; /* The draw loop reports the incomplete trailing command. */
+        i += length;
         /* Only two-word state and DMA commands carry memory dependencies. */
         unsigned op = w0 >> 24;
         if (op != 0xfd && op != 0xf5 && op != 0xff && op != 0xf0 && op != 0xf3 && op != 0xf4)
@@ -75,6 +78,8 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
         uint32_t w1 = words[i - 1];
         unsigned tile = (w1 >> 24) & 7;
         if (op == 0xfd) {
+            if (((w0 >> 21) & 7) == 1)
+                continue; /* The draw loop skips unsupported YUV texture images. */
             image = w1 & 0x03ffffff;
             width = (w0 & 4095) + 1;
             siz = (w0 >> 19) & 3;

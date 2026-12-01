@@ -551,6 +551,8 @@ static char *rebuild_request_body(const uint8_t *png, size_t png_size, unsigned 
                  "The %u by %u reference canvas has %u occupied rectangle(s), given as (left,top,width,height):%s. "
                  "Return one high-resolution square image. Keep every boundary, silhouette, feature center, "
                  "letter, motif count, orientation and spacing at the same fractional coordinates. "
+                 "Resolve curved and diagonal silhouettes into smooth high-resolution contours with antialiased alpha. "
+                 "Follow the shape through the reference's pixel steps. Keep sharp corners, thin features and cutouts. "
                  "Keep transparent areas clear. Preserve original text and palette. Fill only the occupied rectangles. "
                  "Do not add gutters, labels or borders. Check the redraw against the reference at native scale before "
                  "saving. %s"
@@ -707,6 +709,37 @@ static bool broken_join(const Gles2AiTile *a, const Gles2AiTile *b, Gles2PackIma
     return false;
 }
 
+/* Let the redraw place its contour within one native texel of an alpha edge.
+ * Uniform regions retain their original opacity, including translucent materials. */
+static void preserve_alpha_regions(Gles2PackImage native, Gles2PackImage resized) {
+    for (unsigned y = 0; y < native.height; ++y) {
+        for (unsigned x = 0; x < native.width; ++x) {
+            const uint8_t *source = native.pixels + 4 * ((size_t)y * native.width + x);
+            uint8_t lo = source[3], hi = source[3];
+            for (unsigned j = y ? y - 1 : 0; j <= SDL_min(y + 1, native.height - 1); ++j) {
+                for (unsigned i = x ? x - 1 : 0; i <= SDL_min(x + 1, native.width - 1); ++i) {
+                    uint8_t alpha = native.pixels[4 * ((size_t)j * native.width + i) + 3];
+                    lo = SDL_min(lo, alpha);
+                    hi = SDL_max(hi, alpha);
+                }
+            }
+            if (lo == 0 && hi == 255)
+                continue;
+            for (unsigned dy = 0; dy < GLES2_AI_SCALE; ++dy) {
+                uint8_t *pixel =
+                    resized.pixels + 4 * (((size_t)y * GLES2_AI_SCALE + dy) * resized.width + x * GLES2_AI_SCALE);
+                for (unsigned dx = 0; dx < GLES2_AI_SCALE; ++dx, pixel += 4) {
+                    if (pixel[3] < lo) {
+                        for (unsigned c = 0; c < 3; ++c)
+                            pixel[c] = (pixel[c] * pixel[3] + source[c] * (lo - pixel[3])) / lo;
+                    }
+                    pixel[3] = SDL_clamp(pixel[3], lo, hi);
+                }
+            }
+        }
+    }
+}
+
 static const char *finish_tile(Gles2AiTile *tile, Gles2PackImage framed, unsigned stride, Gles2AiPng *result) {
     unsigned width = tile->native.width, height = tile->native.height;
     Gles2PackImage resized = {.width = width * GLES2_AI_SCALE, .height = height * GLES2_AI_SCALE};
@@ -720,17 +753,7 @@ static const char *finish_tile(Gles2AiTile *tile, Gles2PackImage framed, unsigne
     } else {
         resize_rgba(&framed, stride, &resized);
     }
-    for (unsigned y = 0; y < resized.height; ++y)
-        for (unsigned x = 0; x < resized.width; ++x) {
-            uint8_t *pixel = resized.pixels + 4 * ((size_t)y * resized.width + x);
-            const uint8_t *native =
-                tile->native.pixels + 4 * ((size_t)(y / GLES2_AI_SCALE) * width + x / GLES2_AI_SCALE);
-            if (native[3] && pixel[3] < native[3]) {
-                for (unsigned c = 0; c < 3; ++c)
-                    pixel[c] = (pixel[c] * pixel[3] + native[c] * (native[3] - pixel[3])) / native[3];
-            }
-            pixel[3] = native[3];
-        }
+    preserve_alpha_regions(tile->native, resized);
     result->bytes =
         tdefl_write_image_to_png_file_in_memory(resized.pixels, resized.width, resized.height, 4, &result->size);
     if (!result->bytes || result->size > GLES2_TEXTURE_MAX_PNG_BYTES) {

@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-#include "runtime.h"
-#include "runtime_debug.h"
+#include "abi.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -57,14 +56,6 @@ static RecompIO *io(Runtime *rt) {
     if (!rt->io)
         recomp_fail("native controller/EEPROM services not initialized", 0);
     return rt->io;
-}
-
-static uint32_t arg(MipsContext *ctx, unsigned n) {
-    return (uint32_t)ctx->gpr[4 + n];
-}
-
-static void result(MipsContext *ctx, int32_t value) {
-    mips_set(ctx, 2, mips_s32((uint32_t)value));
 }
 
 static unsigned pak_u16(const uint8_t *p) {
@@ -168,12 +159,14 @@ static uint8_t pak_data_crc(const uint8_t data[PAK_BLOCK_SIZE]) {
     return crc;
 }
 
+// Compute the five-bit Controller Pak address CRC for the supplied block number.
 void recomp_os_cont_address_crc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)rt;
     result(ctx, pak_address_crc(arg(ctx, 0) << 5));
 }
 
+// Compute the eight-bit data CRC of a 32-byte Controller Pak block in guest memory.
 void recomp_os_cont_data_crc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t address = arg(ctx, 0);
@@ -298,6 +291,7 @@ static void joybus_run(Runtime *rt, RecompIO *s) {
     }
 }
 
+// Start a 64-byte Joybus packet transfer between guest RAM and the serial interface.
 void recomp_os_si_raw_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -318,6 +312,7 @@ void recomp_os_si_raw_start_dma(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Report whether a serial interface transfer is in progress.
 void recomp_os_si_device_busy(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     result(ctx, si_busy(io(rt)));
@@ -520,6 +515,7 @@ RecompIOStats recomp_io_stats(Runtime *rt) {
     return io(rt)->stats;
 }
 
+// Validate the Controller Pak ID and filesystem, then populate the guest filesystem handle.
 void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -572,6 +568,7 @@ void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Write a bitmask identifying controller ports with a Controller Pak attached.
 void recomp_os_pfs_is_plug(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -583,12 +580,14 @@ void recomp_os_pfs_is_plug(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Return the Controller Pak presence or error status for one port.
 void recomp_os_pfs_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     unsigned port = arg(ctx, 1);
     result(ctx, port >= 4 ? PFS_ERR_INVALID : pak_present(io(rt), port) ? 0 : PFS_ERR_NOPACK);
 }
 
+// Return the 16-bit sum of the bytes in a guest buffer.
 void recomp_os_sumcalc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t address = arg(ctx, 0);
@@ -599,6 +598,7 @@ void recomp_os_sumcalc(Runtime *rt, MipsContext *ctx) {
     result(ctx, sum);
 }
 
+// Compute the two Pak ID checksums by summing its words and their bitwise complements.
 void recomp_os_id_checksum(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t id = arg(ctx, 0), sum = arg(ctx, 1), inverse = arg(ctx, 2);
@@ -632,12 +632,14 @@ static int32_t select_pak_bank(Runtime *rt, uint32_t pfs, uint8_t bank) {
     return status;
 }
 
+// Select the Controller Pak bank recorded in the guest filesystem handle.
 void recomp_os_pfs_select_current_bank(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t pfs = arg(ctx, 0);
     result(ctx, select_pak_bank(rt, pfs, recomp_load8(rt, pfs + 0x65)));
 }
 
+// Select the requested Controller Pak bank and record it in the guest handle on success.
 void recomp_os_pfs_select_bank(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t pfs = arg(ctx, 0);
@@ -697,16 +699,19 @@ static void transfer_pak(Runtime *rt, MipsContext *ctx, bool write_data) {
     result(ctx, 0);
 }
 
+// Read a 32-byte Controller Pak block or its bank register into guest RAM.
 void recomp_os_cont_ram_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_pak(rt, ctx, false);
 }
 
+// Write a Controller Pak block or bank register, honoring the force flag for protected blocks.
 void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_pak(rt, ctx, true);
 }
 
+// Set the number of controller channels to poll, capped at four.
 void recomp_os_cont_set_ch(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     unsigned channels = (uint8_t)arg(ctx, 0);
@@ -714,6 +719,7 @@ void recomp_os_cont_set_ch(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Set up the guest motor handle and report the accessory error for a system without Rumble Pak support.
 void recomp_os_motor_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
@@ -730,17 +736,21 @@ void recomp_os_motor_init(Runtime *rt, MipsContext *ctx) {
     result(ctx, pak_present(io(rt), channel) ? PFS_ERR_DEVICE : PFS_ERR_NOPACK);
 }
 
+// Return PFS_ERR_INVALID because the runtime cannot initialize a Rumble Pak motor.
 void recomp_os_motor_start(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
     result(ctx, 5); /* PFS_ERR_INVALID: osMotorInit could not initialize a Pak. */
 }
 
+// Return PFS_ERR_INVALID for a stop request on the uninitialized Rumble Pak motor.
 void recomp_os_motor_stop(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    recomp_os_motor_start(rt, ctx);
+    (void)io(rt);
+    result(ctx, 5);
 }
 
+// On first use, initialize controller polling and report connected ports and accessory status.
 void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -769,6 +779,7 @@ void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Wait for the serial interface to become idle and refresh each configured port's controller status.
 void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -794,6 +805,7 @@ void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Start an asynchronous controller input read, returning -1 if the serial interface is busy.
 void recomp_os_cont_start_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -810,6 +822,7 @@ void recomp_os_cont_start_read(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Copy the last sampled buttons, stick positions and connection errors into the guest pad array.
 void recomp_os_cont_get_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -829,6 +842,7 @@ void recomp_os_cont_get_read(Runtime *rt, MipsContext *ctx) {
     }
 }
 
+// Start an asynchronous controller status query, returning -1 if the serial interface is busy.
 void recomp_os_cont_start_query(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -845,6 +859,7 @@ void recomp_os_cont_start_query(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
+// Write each polled controller's type, accessory status and connection error to guest memory.
 void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -861,6 +876,7 @@ void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
     }
 }
 
+// Return the EEPROM type code for the configured 4-Kbit or 16-Kbit device, or zero if absent.
 void recomp_os_eeprom_probe(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
@@ -988,21 +1004,25 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
     RECOMP_LOG("save", "EEPROM %s complete result=0", write_data ? "write" : "read");
 }
 
+// Read consecutive eight-byte EEPROM blocks into the guest buffer.
 void recomp_os_eeprom_long_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, false, arg(ctx, 3));
 }
 
+// Write consecutive eight-byte EEPROM blocks from the guest buffer to the configured save.
 void recomp_os_eeprom_long_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, true, arg(ctx, 3));
 }
 
+// Read one eight-byte EEPROM block into guest RAM.
 void recomp_os_eeprom_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, false, 8);
 }
 
+// Write one eight-byte block from guest RAM to the configured EEPROM save.
 void recomp_os_eeprom_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     transfer_eeprom(rt, ctx, true, 8);

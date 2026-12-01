@@ -346,7 +346,6 @@ static void sync_guest(Runtime *rt) {
                               : t->state == RECOMP_RUNNING ? s->config.run_queue
                                                            : 0;
         recomp_store(rt, t->object + 8, queue_head, 4);
-        recomp_store(rt, t->object + 0x0c, 0, 4);
         save_context(rt, t);
         if (!active)
             active = t;
@@ -354,8 +353,11 @@ static void sync_guest(Runtime *rt) {
             recomp_store(rt, previous->object + 0x0c, t->object, 4);
         previous = t;
     }
+    /* SDK active-list walks stop at the thread with priority -1. */
+    if (previous)
+        recomp_store(rt, previous->object + 0x0c, s->config.thread_tail, 4);
     if (s->config.active_queue)
-        recomp_store(rt, s->config.active_queue, active ? active->object : 0, 4);
+        recomp_store(rt, s->config.active_queue, active ? active->object : s->config.thread_tail, 4);
     if (s->config.running_thread)
         recomp_store(rt, s->config.running_thread,
                      s->current && s->current->state == RECOMP_RUNNING ? s->current->object : 0, 4);
@@ -534,6 +536,7 @@ static bool checkpoint_due(Runtime *rt, bool force_yield) {
 static void checkpoint(Runtime *rt) {
     /* Generated code flushes its registers between the checkpoint decision
      * and this action, which run in the same guest fiber. */
+    RECOMP_STAT_ADD(rt, checkpoints, 1);
     recomp_timing_add(rt, RECOMP_TIMING_CHECKPOINT, 0, 1);
     if (!guest_thread)
         poll(rt);
@@ -645,6 +648,7 @@ static RecompRunResult run(Runtime *rt, size_t max_resumes, uint64_t deadline, u
         rt->interrupts_disabled = t->interrupts_disabled;
         rt->interrupt_mask = t->interrupt_mask;
         t->running = true;
+        RECOMP_STAT_ADD(rt, dispatches, 1);
         recomp_timing_add(rt, RECOMP_TIMING_DISPATCH, 0, 1);
         while (t->running) {
             uint64_t timing = recomp_timing_begin(rt);
@@ -943,6 +947,7 @@ static int32_t send_message(Runtime *rt, uint32_t object, uint32_t message, int3
         RECOMP_LOG("queue-watch", "send queue=%08" PRIx32 " message=%08" PRIx32 " valid=%u id=%d pc=%08" PRIx32, object,
                    message, f.valid + 1, scheduler(rt)->current ? scheduler(rt)->current->id : 0,
                    scheduler(rt)->current ? scheduler(rt)->current->context.pc : 0);
+    RECOMP_STAT_ADD(rt, sends, 1);
     wake(rt, q, RECOMP_WAIT_RECV);
     sync_guest(rt);
     if (dispatch)
@@ -1004,6 +1009,7 @@ int32_t recomp_queue_recv(Runtime *rt, uint32_t object, uint32_t destination, in
                    scheduler(rt)->current ? scheduler(rt)->current->context.pc : 0);
     recomp_store(rt, q->object + 12, (f.first + 1) % f.count, 4);
     recomp_store(rt, q->object + 8, f.valid - 1, 4);
+    RECOMP_STAT_ADD(rt, receives, 1);
     wake(rt, q, RECOMP_WAIT_SEND);
     sync_guest(rt);
     preempt(rt);

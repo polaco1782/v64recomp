@@ -112,6 +112,7 @@ static void poll_clock(Runtime *rt) {
         NativeTimer *t = next_timer(c, NULL);
         if (!t || t->deadline > now)
             break;
+        RECOMP_STAT_ADD(rt, timers, 1);
         uint32_t queue = t->queue, message = t->message;
         if (t->interval) {
             if (t->interval > UINT64_MAX - now)
@@ -236,11 +237,13 @@ uint64_t recomp_clock_frequency(Runtime *rt) {
     return clock_state(rt)->config.ticks_per_second;
 }
 
+// Return the low 32 bits of the emulated CPU counter.
 void recomp_os_get_count(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     mips_set(ctx, 2, mips_s32((uint32_t)recomp_count64(rt)));
 }
 
+// Return the 64-bit guest OS time in counter ticks.
 void recomp_os_get_time(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint64_t value = recomp_get_time(rt);
@@ -249,11 +252,13 @@ void recomp_os_get_time(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 3, mips_s32((uint32_t)value));
 }
 
+// Set the guest OS clock to the supplied 64-bit tick value.
 void recomp_os_set_time(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_set_time(rt, ((uint64_t)(uint32_t)ctx->gpr[4] << 32) | (uint32_t)ctx->gpr[5]);
 }
 
+// Schedule a timer message, repeating it when the interval is nonzero.
 void recomp_os_set_timer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* A0 timer, A1 padding, A2/A3 countdown, stack+16 interval,
@@ -265,6 +270,7 @@ void recomp_os_set_timer(Runtime *rt, MipsContext *ctx) {
     mips_set(ctx, 2, 0);
 }
 
+// Cancel a guest timer and return -1 if it was inactive.
 void recomp_os_stop_timer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     bool stopped = recomp_timer_stop(rt, (uint32_t)ctx->gpr[4]);

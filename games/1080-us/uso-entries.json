@@ -28008,6 +28008,76 @@
         42
       ],
       "vram": 2150507224
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "f4ec21d20cf5a2af8715aeb8e215679dbf1900e9091d6e2099a78ffbfe2f5a8c",
+      "symbol_indices": [
+        47
+      ],
+      "vram": 2150534192
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "436faf64ae57b73b0c2ea606f8d2059c6a2e321dbd9fe1eae045f9b697efaedb",
+      "symbol_indices": [
+        36
+      ],
+      "vram": 2150534520
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "73a7d3ccf6102cd209020244274fd4f702e391920968c3a2c8ab6530f439e963",
+      "symbol_indices": [
+        26
+      ],
+      "vram": 2150534676
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "fc463ccb119100966868871f3e521d27bc6914ef752fd8d93573bc525442a324",
+      "symbol_indices": [
+        28
+      ],
+      "vram": 2150534740
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "e7a7a586d3de78138cfbc21ec9046ff3d5441dbe39484b6ec71676f0f9775085",
+      "symbol_indices": [
+        53
+      ],
+      "vram": 2150534816
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "f1cb0e0896816d03e974a94f4b416cc7d0a791c8e8a62c8a22bc05514f3fe14b",
+      "symbol_indices": [
+        43
+      ],
+      "vram": 2150534936
+    },
+    {
+      "evidence": "USO symbol flags 0x52: defined Text offset; loader resolution checked at 0x800025d4..0x80002624. Normal discovery must validate the body and its transfers.",
+      "origin": "checked-root",
+      "section": ".fire_802e8c30",
+      "sha256": "a300347e5d27b2e595f3da7f82e5cd67d7512e9612cf46bde2e5df9d931ac43b",
+      "symbol_indices": [
+        42
+      ],
+      "vram": 2150535016
     }
   ],
   "excluded_symbols": [
@@ -28261,6 +28331,14 @@
       "defined_text_symbols": 7,
       "module_rom_offset": 8339038,
       "section": ".fire",
+      "symbols_rom_offset": 8349142,
+      "symbols_sha256": "72ba44e7194d7d3e2ebb3c7ad2124b0829ee394b7b616df712dc426d86747366",
+      "symbols_size": 816
+    },
+    {
+      "defined_text_symbols": 7,
+      "module_rom_offset": 8339038,
+      "section": ".fire_802e8c30",
       "symbols_rom_offset": 8349142,
       "symbols_sha256": "72ba44e7194d7d3e2ebb3c7ad2124b0829ee394b7b616df712dc426d86747366",
       "symbols_size": 816

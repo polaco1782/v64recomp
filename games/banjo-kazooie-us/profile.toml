@@ -362,6 +362,17 @@ target = 0x8031c640
 size = 0x48
 sha256 = "7e326ee073e6e83338d42765dc0e0b30fcff428e78c277d842d0997fe080d55d"
 
+# ActorInfo update slots 0x80372c24 and 0x80372c48 both point to this callback.
+[[discovery.observed_transfers]]
+section = ".core2"
+pc = 0x803269f0
+expected_word = 0x40f809
+kind = "call"
+target_section = ".core2"
+target = 0x8035b900
+size = 0x35c
+sha256 = "b05a2e816b173f910c8b03ed5d31348af62135bd06327ba58da618353f04c791"
+
 [[discovery.observed_transfers]]
 section = ".core2"
 pc = 0x8032559c

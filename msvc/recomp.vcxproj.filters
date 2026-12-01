@@ -226,6 +226,9 @@
     <ClInclude Include="$(RecompRoot)include\recomp_live.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
+    <ClInclude Include="$(RecompRoot)include\recomp_os.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
     <ClInclude Include="$(RecompRoot)include\renderer.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
@@ -280,20 +283,47 @@
     <ClCompile Include="$(RecompRoot)runtime\host.c">
       <Filter>Source Files\runtime</Filter>
     </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\io.c">
-      <Filter>Source Files\runtime</Filter>
-    </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\live_patch.c">
       <Filter>Source Files\runtime</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\memory.c">
       <Filter>Source Files\runtime</Filter>
     </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\os.c">
-      <Filter>Source Files\runtime</Filter>
+    <ClInclude Include="$(RecompRoot)runtime\os\abi.h">
+      <Filter>Header Files\runtime\os</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)runtime\os\ai.c">
+      <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\platform.c">
-      <Filter>Source Files\runtime</Filter>
+    <ClCompile Include="$(RecompRoot)runtime\os\io.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\kernel.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\memory.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\pi.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\platform.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)runtime\os\platform_internal.h">
+      <Filter>Header Files\runtime\os</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)runtime\os\scheduler.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\tasks.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\time.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\vi.c">
+      <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\profiler.c">
       <Filter>Source Files\runtime</Filter>
@@ -304,19 +334,7 @@
     <ClCompile Include="$(RecompRoot)runtime\rsp_vector.c">
       <Filter>Source Files\runtime</Filter>
     </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\scheduler.c">
-      <Filter>Source Files\runtime</Filter>
-    </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\tasks.c">
-      <Filter>Source Files\runtime</Filter>
-    </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\time.c">
-      <Filter>Source Files\runtime</Filter>
-    </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\timing.c">
-      <Filter>Source Files\runtime</Filter>
-    </ClCompile>
-    <ClCompile Include="$(RecompRoot)runtime\video.c">
       <Filter>Source Files\runtime</Filter>
     </ClCompile>
     <ClInclude Include="$(RecompRoot)third_party\minicoro\minicoro.h">
@@ -326,6 +344,9 @@
       <Filter>Source Files\tools\analysis</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)tools\analysis\check_rdp_plugin.c">
+      <Filter>Source Files\tools\analysis</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)tools\analysis\check_si.c">
       <Filter>Source Files\tools\analysis</Filter>
     </ClCompile>
     <None Include="$(RecompRoot)tools\analysis\diagnose_rom.py">
@@ -555,6 +576,12 @@
     <Filter Include="Header Files\include">
       <UniqueIdentifier>{360CC0C4-8AB5-5F6C-88CE-F143FE46165D}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\runtime">
+      <UniqueIdentifier>{53ED8383-359E-54A7-9B73-1ED7804EC5D0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\runtime\os">
+      <UniqueIdentifier>{3E235351-F33B-50C6-8BC2-6EF9BEAA5934}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\third_party">
       <UniqueIdentifier>{C973E584-B597-53D2-BED0-7B0D34D3DB02}</UniqueIdentifier>
     </Filter>
@@ -584,6 +611,9 @@
     </Filter>
     <Filter Include="Source Files\runtime">
       <UniqueIdentifier>{A3D86264-2A17-570D-952E-83E60C166BA8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\runtime\os">
+      <UniqueIdentifier>{3F8A5473-F62E-5876-8458-FDC403DAEF7A}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\tools">
       <UniqueIdentifier>{654D8EE0-DBFF-5A9D-827B-C7EB348AD9D7}</UniqueIdentifier>

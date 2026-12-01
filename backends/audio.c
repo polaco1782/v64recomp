@@ -355,6 +355,7 @@ static void execute_compiled(RecompAudio *a, const RecompTask *task) {
     uint64_t elapsed = audio_timer_ns() - start;
     a->stats.synth_ns += elapsed;
     recomp_timing_add(a->rt, RECOMP_TIMING_AUDIO, elapsed, 1);
+    RECOMP_STAT_ADD(a->rt, rsp_instructions, a->rsp->instructions);
     a->stats.tasks++;
     a->stats.commands += subframes ? size : bytes / 8;
 }
