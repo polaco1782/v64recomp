@@ -104,6 +104,9 @@ struct Runtime {
     struct LiveDiscovery *live_discoveries;
     bool live_discoveries_incomplete;
     bool platform_initialized;
+    /* Raw RDP DMA snapshots a physical span with the guest parked through completion. */
+    bool (*submit_dp_buffer)(void *renderer, uint32_t physical, uint32_t size);
+    void *dp_renderer;
     RecompTasks *tasks;
     void (*destroy_tasks)(Runtime *);
     void (*poll_tasks)(Runtime *);
@@ -116,17 +119,11 @@ struct Runtime {
     RecompAddressResolver resolve_address;
     void (*prepare_call)(Runtime *, uint32_t);
     void *address_userdata;
-    /* Optional bare-metal device adapter. Physical bus addresses; false leaves
-     * normal memory validation in force. Only the slow non-RAM path calls it. */
-    bool (*device_read)(Runtime *, uint32_t, unsigned, uint64_t *);
-    bool (*device_write)(Runtime *, uint32_t, unsigned, uint64_t);
-    void *device_userdata;
     /* Optional game loader: map relocated entries to their compiled addresses. */
     uint32_t (*canonical_function_address)(Runtime *, uint32_t);
     uint32_t (*relocated_address)(Runtime *, uint32_t section, uint32_t address);
-    bool interrupts_disabled;               /* Native OS critical section; serialized guest scheduling. */
-    uint32_t interrupt_mask;                /* Logical SDK CPU/RCP interrupt mask. */
-    uint32_t interrupt_global_mask_address; /* Optional guest __OSGlobalIntMask for SDK variants. */
+    bool interrupts_disabled; /* Native OS critical section; serialized guest scheduling. */
+    uint32_t interrupt_mask;  /* Logical SDK CPU/RCP interrupt mask. */
     RecompPageMapping page_mappings[32];
 #ifdef RECOMP_DEBUG
     /* Shared crash history; guest execution is serialized by the scheduler. */
@@ -287,7 +284,7 @@ void mips_fp_convert(MipsContext *, unsigned, unsigned, enum MipsFpFormat, enum 
 void mips_fp_compare(MipsContext *, unsigned, unsigned, enum MipsFpFormat, unsigned);
 void mips_fp_set_control(MipsContext *, uint32_t);
 
-/* Shared reader for ROM/MMIO, pagers, and Debug diagnostics. Fixed-width
+/* Shared reader for ROM, pagers, and Debug diagnostics. Fixed-width
  * generated loads use the helpers below. */
 uint64_t recomp_load(Runtime *, uint32_t, unsigned);
 /* Shared writer for mapped addresses, unusual backing alignment, and Debug
@@ -300,7 +297,7 @@ static inline bool recomp_direct_address(uint32_t address) {
 }
 
 /* Only the first 8 MiB of KSEG0/KSEG1 is ordinary N64 RAM. Other direct
- * segment addresses still need ROM/MMIO dispatch. As with stores, Release
+ * segment addresses still need ROM or mapped-memory handling. As with stores, Release
  * assumes aligned, in-range guest accesses on this RAM path. */
 static inline bool recomp_direct_ram_read(uint32_t address) {
     return (address & UINT32_C(0xdf800000)) == UINT32_C(0x80000000);
@@ -362,7 +359,7 @@ uint32_t recomp_load32_shared(Runtime *, uint32_t);
 uint64_t recomp_load64_shared(Runtime *, uint32_t);
 
 /* Keep ordinary RAM loads inline even when their address is computed at runtime.
- * ROM/MMIO and mapped addresses retain the shared fallback. Debug always uses
+ * ROM and mapped addresses retain the shared fallback. Debug always uses
  * the checked reader, including for constant addresses. */
 static inline uint8_t recomp_load8(Runtime *rt, uint32_t address) {
 #ifndef RECOMP_DEBUG

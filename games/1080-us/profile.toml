@@ -732,7 +732,6 @@ bss_start = 0x8000abc0
 bss_end = 0x8001ffa0
 kernel_main = 0x80000460
 initial_bootup_sha256 = "1a7c94c794028a09ff001d4fae47039afed676931bcf67ba300650018a53b48a"
-global_interrupt_mask = 0x80094ed0
 clock_rate = 0x80094ec0
 vi_clock = 0x80094ec8
 final_rom = 0x80062840
@@ -743,6 +742,8 @@ diagnostic_thread_tail = 0x803fffe0
 
 [bootstrap.parameters]
 0x80000300 = 1
+# IPL cartridge base used by the resident and relocated raw PI DMA routines.
+0x80000308 = 0xb0000000
 # Original IPL3 at cartridge 0x6d8/0x6dc writes CIC ID 6103 here.
 0x80000310 = 0x17d7
 0x80000318 = 0x400000

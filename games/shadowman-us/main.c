@@ -14,7 +14,6 @@ static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
 static bool tlb_installed, application_started, system_initialized;
-static uint32_t interrupt_mask = 0x3fff01;
 
 static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
     if (address >= BOOT_GAME_VRAM && address < BOOT_GAME_VRAM + BOOT_GAME_SIZE) {
@@ -26,22 +25,6 @@ static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
     }
 }
 
-void recomp_shadowman_cache(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    (void)ctx;
-}
-
-void recomp_shadowman_int_mask(Runtime *rt, MipsContext *ctx) {
-    uint32_t previous = interrupt_mask;
-    interrupt_mask = (uint32_t)ctx->gpr[4];
-    rt->interrupts_disabled = !(interrupt_mask & 1);
-    mips_set(ctx, 2, mips_s32(previous));
-}
-
-void recomp_shadowman_ai_busy(Runtime *rt, MipsContext *ctx) {
-    mips_set(ctx, 2, recomp_ai_state(rt).queued == 2 ? 1 : 0);
-}
-
 void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
     uint32_t index = (uint32_t)ctx->gpr[4], sp = (uint32_t)ctx->gpr[29];
     uint32_t even = (uint32_t)ctx->gpr[7], odd = (uint32_t)recomp_load(rt, sp + 16, 4);
@@ -51,36 +34,6 @@ void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
         rt->page_mappings[index] = (RecompPageMapping){0};
     else
         recomp_map_pages(rt, index, (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], even, odd);
-}
-
-void recomp_shadowman_unmap_tlb(Runtime *rt, MipsContext *ctx) {
-    unsigned index = (unsigned)ctx->gpr[4];
-    recomp_game_require(index < 32, "Shadow Man invalid TLB index", index);
-    rt->page_mappings[index] = (RecompPageMapping){0};
-}
-
-void recomp_shadowman_motor_init(Runtime *rt, MipsContext *ctx) {
-    recomp_os_motor_init(rt, ctx);
-}
-
-void recomp_shadowman_motor_stop(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    mips_set(ctx, 2, 5); /* PFS_ERR_INVALID: osMotorInit could not find an accessory. */
-}
-
-void recomp_shadowman_pi_raw_dma(Runtime *rt, MipsContext *ctx) {
-    uint32_t offset = (uint32_t)ctx->gpr[5], address = (uint32_t)ctx->gpr[6], bytes = (uint32_t)ctx->gpr[7];
-    if (offset >= 0xb0000000 && offset < 0xb2000000)
-        offset -= 0xb0000000;
-    if (offset >= 0x10000000 && offset < 0x12000000)
-        offset -= 0x10000000;
-    recomp_game_require(ctx->gpr[4] == 0 && offset <= rt->rom_size && bytes <= rt->rom_size - offset,
-                        "Shadow Man unsupported raw PI DMA", offset);
-    recomp_copy_to_ram(rt, address, rt->rom + offset, bytes);
-    if (offset == BOOT_GAME_ROM_OFFSET && bytes >= ((BOOT_GAME_SIZE - 1) & ~0xfffu))
-        rt->section_loaded[BOOT_GAME_SECTION] = true;
-    recomp_game_require(recomp_event_post(rt, 8), "Shadow Man PI completion FIFO full", address);
-    mips_set(ctx, 2, 0);
 }
 
 void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
@@ -156,7 +109,15 @@ int main(int argc, char **argv) {
                                        .event_table = 0x800503b0,
                                        .stop_before_entry = 0,
                                        .fpu_fr1 = true};
-    RecompPlatformConfig platform = {.vi_period_ticks = 781250, .vi_clock = 0x800285c0, .app_nmi_buffer = 0x8000031c};
+    RecompBootLoad resident = {.section = BOOT_GAME_SECTION,
+                               .vram = BOOT_RESIDENT_CODE_ADDRESS,
+                               .rom_offset = BOOT_GAME_ROM_OFFSET,
+                               .size = BOOT_GAME_SIZE & ~UINT32_C(0xfff)};
+    RecompPlatformConfig platform = {.vi_period_ticks = 781250,
+                                     .vi_clock = 0x800285c0,
+                                     .app_nmi_buffer = 0x8000031c,
+                                     .code_loads = &resident,
+                                     .code_load_count = 1};
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &scheduler) &&
                             recomp_platform_init(&rt, &platform),
                         "Shadow Man native services init failed", 0);

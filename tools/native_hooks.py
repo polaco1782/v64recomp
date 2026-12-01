@@ -13,6 +13,70 @@ def catalog() -> tuple[dict, ...]:
     return native_signatures(load_database())
 
 
+@lru_cache(maxsize=1)
+def inline_load_catalog() -> dict:
+    by_size = {}
+    for symbol, entry in load_database()['symbols'].items():
+        for signature in [*entry.get('inline_load_signatures', []), *entry.get('constant_word_accesses', [])]:
+            by_size.setdefault(signature['body_size'], {}).setdefault(signature['sha256'], []).append(
+                dict(signature, symbol=symbol))
+    return by_size
+
+
+def resolve_word_load_hooks(rom, profile, functions, sections, replaced):
+    groups = list(profile.get('word_load_hooks', []))
+    if not profile.get('native_hooks', {}).get('enabled', True):
+        return groups
+    # The owner stays translated. Only consider complete discovered body spans.
+    catalog = inline_load_catalog()
+    for f in functions:
+        variants = catalog.get(f['size'])
+        if not variants or (f['section'], f['vram']) in replaced:
+            continue
+        raw = rom[f['rom_offset']:f['rom_offset'] + f['size']]
+        for signature in variants.get(hashlib.sha256(raw).hexdigest(), ()):
+            prefix = b''.join(w.to_bytes(4, 'big') for w in signature['expected_words'])
+            if not raw.startswith(prefix):
+                raise RecompError(f"inline load signature prefix mismatch for {signature['symbol']}")
+            group = dict(section=sections[f['section']], vram=f['vram'], size=f['size'],
+                         sha256=signature['sha256'], symbol=signature['symbol'], sites=[])
+            if 'handler' in signature:
+                group['handler'] = signature['handler']
+            else:
+                group['address'] = signature['address']
+            for site in signature['sites']:
+                binding = dict(pc=f['vram'] + site['offset'], expected_word=site['expected_word'],
+                               register=(site['expected_word'] >> 16) & 31)
+                if 'value' in site:
+                    binding['value'] = site['value']
+                group['sites'].append(binding)
+            groups.append(group)
+    return groups
+
+
+def jump_targets(words, address, opcode):
+    return [((address + i * 4 + 4) & 0xf0000000) | ((word & 0x03ffffff) << 2)
+            for i, word in enumerate(words) if word >> 26 == opcode]
+
+
+def matches_placement(signature, words, address, rom, region):
+    if 'local_jump_targets' in signature:
+        targets = [target - address for target in jump_targets(words, address, 2)]
+        if targets != signature['local_jump_targets']:
+            return False
+    if 'jal_body' in signature:
+        targets = jump_targets(words, address, 3)
+        if len(targets) != 1:
+            raise RecompError(f'expected exactly one JAL in {signature["symbol"]}')
+        callee = signature['jal_body']
+        offset = targets[0] - region['vram']
+        if offset < 0 or offset + callee['body_size'] > region['size']:
+            return False
+        start = region['rom_offset'] + offset
+        return hashlib.sha256(rom[start:start + callee['body_size']]).hexdigest() == callee['sha256']
+    return True
+
+
 def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
     """Recognize complete known bodies; a custom hook wins at its address.
 
@@ -27,6 +91,7 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
     if not enabled:
         return list(custom)
     found = {}
+    required_calls = {}
     for region in profile.get('discovery', {}).get('regions', []):
         offset, end = region['rom_offset'], region['rom_offset'] + region['size']
         for signature in catalog():
@@ -37,15 +102,37 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
                 if (position % 4 == offset % 4 and position + size <= end
                         and hashlib.sha256(rom[position:position + size]).hexdigest() == signature['sha256']):
                     address = region['vram'] + position - offset
+                    words = [int.from_bytes(rom[p:p + 4], 'big') for p in range(position, position + size, 4)]
+                    if not matches_placement(signature, words, address, rom, region):
+                        position = rom.find(prefix, position + 4, end)
+                        continue
                     key = (region['name'], address)
                     if key in found:
                         raise RecompError(f'ambiguous shared native hook at {address:#010x}')
                     found[key] = dict(symbol=signature['symbol'], vram=address, section=region['name'],
                         kind='replace_function', handler=signature['handler'],
-                        expected_words=[int.from_bytes(rom[p:p + 4], 'big')
-                                        for p in range(position, position + size, 4)],
+                        expected_words=words,
                         catalog_body_size=size)
+                    if 'address_offsets' in signature:
+                        found[key]['address_offsets'] = signature['address_offsets']
+                    if 'address_offsets' in signature.get('jal_body', {}):
+                        callee, = jump_targets(words, address, 3)
+                        found[key]['callee_address'] = (callee, signature['jal_body']['address_offsets'])
+                    if 'jal_callees' in signature:
+                        targets = jump_targets(words, address, 3)
+                        if len(targets) != len(signature['jal_callees']):
+                            raise RecompError(f'wrong number of JAL callees for {signature["symbol"]}')
+                        required_calls[key] = list(zip(targets, signature['jal_callees']))
                 position = rom.find(prefix, position + 4, end)
+    # A byte-identical copy in another virtual segment can jump elsewhere.
+    # Require checked targets in the same mapped section for these signatures.
+    while required_calls:
+        rejected = [key for key, calls in required_calls.items()
+                    if any(found.get((key[0], target), {}).get('symbol') != symbol for target, symbol in calls)]
+        if not rejected:
+            break
+        for key in rejected:
+            del found[key], required_calls[key]
     # Keep the customary symbol when unique. Multiple linked copies still have
     # separate registry entries and must not produce ambiguous symbol bindings.
     names = [h['symbol'] for h in found.values()] + [h['symbol'] for h in custom]

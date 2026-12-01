@@ -94,9 +94,11 @@ unset to use native resolution. This variable does not affect GLES or WASM.
 [`include/rdp_plugin.h`](../include/rdp_plugin.h) defines the versioned C table
 returned by `recomp_rdp_plugin_v1`. The runtime owns the RSP program and passes
 raw 32-bit RDP words to the selected backend, whether they came from a
-recompiled microcode or direct DPC DMA. It also owns the VI snapshot and the
-guest interrupts: SP completion is posted first, and DP completion follows
-only for a collected batch with FULL_SYNC and visible RDRAM writes.
+recompiled microcode or direct DPC DMA. The runtime owns the VI snapshot and
+guest interrupts. For a graphics OSTask it posts SP completion first. A CPU
+call to `osDpSetNextBuffer` submits an independent command list and leaves
+VI scanout under the game's VI manager. Both paths post DP completion after
+a batch containing FULL_SYNC has written its results to RDRAM.
 
 ## RT64 from the v64recomp fork
 

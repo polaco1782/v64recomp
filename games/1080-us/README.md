@@ -123,8 +123,11 @@ bytes in word-swapped RAM order, allowing a direct full-span hash without a
 temporary allocation or byte-at-a-time guest loads.
 
 All ordinary SDK hooks are in shared `tools/symbols.json`, authorized by complete
-body hashes. The shared runtime supplies the SDK global interrupt-mask variant,
-early PI status access and the NEAD 1080 audio selection. The game has no private
+body hashes. The resident raw PI DMA at `0x80004a50` and its bootup USO copy
+at `0x80116eb0` read the linked cartridge base. Extended DMA at `0x80119d60`
+updates the current handle for its PI domain. The bootup bindings resolve
+relocated operands from the loaded USO. The shared runtime also supplies
+the SDK interrupt mask, early PI status, and NEAD 1080 audio selection. The game has no private
 OS hook table. Graphics microcode identifies as Nintendo F3DEX 1.23 and was
 matched to cartridge bytes before RT64 replay.
 

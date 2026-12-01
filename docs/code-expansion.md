@@ -171,7 +171,7 @@ values in host registers where aliasing and calls permit it. The SM64 example
 shows constant propagation across two original instructions.
 
 Release fixed-width loads inline the small direct-RAM path for both constant
-and variable guest addresses. Mapped addresses, ROM and MMIO retain shared
+and variable guest addresses. Mapped addresses and cartridge ROM retain shared
 readers; Debug retains the checked path. This avoids calls for common RAM reads
 at the cost of repeating the address test/load sequence in generated functions.
 The [profiling measurements](profiling.md#inline-variable-address-ram-loads-2026-10-18)

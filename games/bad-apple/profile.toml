@@ -16,6 +16,11 @@ sha256 = "61bd899128485672c04aedf2dde310f633e39ab080fdcc3d41b740919650dd8b"
 allow_embedding = false
 
 [discovery]
+roots = [
+  {name = "decode_lzss", vram = 0x800010d8},
+  {name = "decode_rle", vram = 0x80001218},
+]
+fallthroughs = [{pc = 0x800011dc, expected_word = 0x24e7fffc, target = 0x800011e0, reason = "LZSS aligns the next compressed frame before submitting this PCM block"}]
 regions = [{name = ".main", vram = 0x80001000, rom_offset = 0x1000, size = 0x2ec}]
 
 [bootstrap]
@@ -26,3 +31,53 @@ thread_tail = 0x803f0000
 thread_object = 0x803f0100
 thread_stack = 0x803ff000
 counter_hz = 46875000
+
+[[hooks]]
+symbol = "entry_point"
+vram = 0x80001000
+kind = "replace_function"
+handler = "bad_apple_play"
+expected_words = [
+  0x3c04bfc0, 0x34080008, 0xac8807fc, 0x3c04a440, 0x3c080000, 0x35080203, 0xac880000, 0x3c08a010,
+  0x35080000, 0xac880004, 0x34080140, 0xac880008, 0x34080200, 0xac88000c, 0x34080000, 0xac880010,
+  0x3c0803e5, 0x35082239, 0xac880014, 0x3408020d, 0xac880018, 0x34080c15, 0xac88001c, 0x3c080c15,
+  0x35080c15, 0xac880020, 0x3c08006c, 0x350802ec, 0xac880024, 0x3c080025, 0x350801ff, 0xac880028,
+  0x3c08000e, 0x35080204, 0xac88002c, 0x34080200, 0xac880030, 0x34080400, 0xac880034, 0x3c04a450,
+  0x34080001, 0xac880008, 0x3408000f, 0xac880014, 0x3c080000, 0x3508089e, 0xac880010, 0x3c0e8000,
+  0x35ce16d8, 0x3c0f1000, 0x35ef16d8, 0x341919ab, 0x3c07b126, 0x34e7eed8,
+]
+
+[[hooks]]
+symbol = "submit_pcm"
+vram = 0x800011e0
+kind = "replace_function"
+handler = "bad_apple_submit_pcm"
+expected_words = [
+  0x3c04a450, 0x8088000c, 0x31080040, 0x1500fffd, 0x00000000, 0x3c04a460, 0xac8e0000, 0xac8f0004,
+  0x34080b7b, 0xac88000c, 0x3c04a450, 0xac8e0000, 0xac880004, 0x25ef0b7c,
+]
+
+[[hooks]]
+symbol = "present_frame"
+vram = 0x80001290
+kind = "replace_function"
+handler = "bad_apple_present_frame"
+expected_words = [
+  0x3c048000, 0x34840000, 0x3c058000, 0x34a51ff0, 0xbc810000, 0x1485fffe, 0x24840010, 0x3c04a440,
+  0x340801e0, 0x8c890010, 0x1528fffe, 0x00000000, 0x3c04a410, 0x3c058000, 0x34a512f0, 0xac850000,
+  0x3c058000, 0x34a516d8, 0xac850004, 0x1720ff7e, 0x2739ffff, 0x0800042f, 0x00000000,
+]
+
+[[word_load_hooks]]
+section = ".main"
+vram = 0x800010d8
+size = 0x108
+sha256 = "f508411010b862e983964c09f6ca06e165d62aa986af7add353972d76ce371c2"
+handler = "bad_apple_stream_word"
+sites = [
+  {pc = 0x800010dc, expected_word = 0x8ce90000, register = 9},
+  {pc = 0x80001104, expected_word = 0x8cf10004, register = 17},
+  {pc = 0x80001124, expected_word = 0x8cf10000, register = 17},
+  {pc = 0x80001158, expected_word = 0x8cf10000, register = 17},
+  {pc = 0x8000118c, expected_word = 0x8cf10000, register = 17},
+]

@@ -71,7 +71,6 @@ static void services(Runtime *rt, bool core) {
     recomp_game_require(recomp_clock_init(rt, &clock) && recomp_scheduler_init(rt, &scheduler) &&
                             recomp_platform_init(rt, &platform),
                         "Banjo native services initialization failed", 0);
-    rt->interrupt_global_mask_address = core ? 0x80277130 : 0x800050f0;
 }
 
 static void prepare_call(Runtime *rt, uint32_t address) {

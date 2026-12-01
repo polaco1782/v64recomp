@@ -909,7 +909,7 @@ static QueueFields fields(Runtime *rt, NativeQueue *q) {
     return f;
 }
 
-int32_t recomp_queue_send(Runtime *rt, uint32_t object, uint32_t message, int32_t flag, bool jam) {
+static int32_t send_message(Runtime *rt, uint32_t object, uint32_t message, int32_t flag, bool jam, bool dispatch) {
     /* libultra's nonblocking send rejects a zero-capacity queue before it
      * touches wait lists or the message buffer. A BSS queue can receive early
      * timer deliveries before osCreateMesgQueue initializes it. */
@@ -945,8 +945,27 @@ int32_t recomp_queue_send(Runtime *rt, uint32_t object, uint32_t message, int32_
                    scheduler(rt)->current ? scheduler(rt)->current->context.pc : 0);
     wake(rt, q, RECOMP_WAIT_RECV);
     sync_guest(rt);
-    preempt(rt);
+    if (dispatch)
+        preempt(rt);
     return 0;
+}
+
+int32_t recomp_queue_send(Runtime *rt, uint32_t object, uint32_t message, int32_t flag, bool jam) {
+    return send_message(rt, object, message, flag, jam, true);
+}
+
+void recomp_resume_pi_event(Runtime *rt, uint32_t slot) {
+    RecompScheduler *s = scheduler(rt);
+    uint32_t object = (uint32_t)recomp_load(rt, slot, 4);
+    uint32_t message = (uint32_t)recomp_load(rt, slot + 4, 4);
+    /* Some native managers keep osSetEventMesg bindings on the host. A
+     * guest-owned slot takes precedence, including an unbound mirrored slot. */
+    if (!object && !s->config.event_table && s->events[8].queue) {
+        object = s->events[8].queue->object;
+        message = s->events[8].message;
+    }
+    if (object)
+        (void)send_message(rt, object, message, RECOMP_MESG_NOBLOCK, false, false);
 }
 
 int32_t recomp_queue_recv(Runtime *rt, uint32_t object, uint32_t destination, int32_t flag) {

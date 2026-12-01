@@ -81,7 +81,6 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store32(&rt, boot_parameters[i][0], boot_parameters[i][1]);
     rt.prepare_call = retire_boot;
-    rt.interrupt_global_mask_address = BOOT_INTERRUPT_GLOBAL_MASK;
     wall_origin = recomp_game_monotonic();
     RecompClockConfig clock = {.ticks_per_second = BOOT_COUNTER_HZ, .now_ns = guest_time};
     RecompSchedulerConfig scheduler = {.thread_tail = BOOT_THREAD_TAIL,

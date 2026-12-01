@@ -2,6 +2,11 @@
 
 Original title, menus, character selection and playable Chelsea with graphics, ABI1 audio and live input. Full-game progression remains unverified.
 
+The shared symbol catalog binds the complete ROM bodies of `osPiRawStartDma`
+at `0x8008cdd0` and `osEPiRawStartDma` at `0x8008cea0`. The latter reads
+the fifth o32 argument from the stack and updates the SDK's current handle
+for the selected PI domain. Successful transfers post one PI completion event.
+
 The original effect code can submit vertices from the previous frame. In a
 captured GLES2 task, this caused a 64-byte RSP DMA read at `0x00e96850`,
 beyond installed RDRAM. The shared RSP runtime supplies zeroes for that read.

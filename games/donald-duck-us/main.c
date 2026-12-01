@@ -41,7 +41,6 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
     rt.prepare_call = prepare_call;
-    rt.interrupt_global_mask_address = BOOT_GLOBAL_INT_MASK;
     static const RecompBootLoad loads[] = {
         {.section = 1, .vram = BOOT_MAIN_LOAD_ADDRESS, .rom_offset = BOOT_MAIN_ROM_OFFSET, .size = BOOT_MAIN_TEXT_SIZE},
         {.section = 2,

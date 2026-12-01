@@ -60,7 +60,6 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         recomp_game_require(hashed && !memcmp(digest, bootup_sha256, sizeof(digest)),
                             "1080 guest bootup USO differs from compiled image", BOOT_BOOTUP_ADDRESS);
         rt->section_loaded[BOOT_BOOTUP_SECTION] = true;
-        rt->interrupt_global_mask_address = BOOT_GLOBAL_INTERRUPT_MASK;
         bootup_verified = true;
     }
 }

@@ -24,7 +24,9 @@ and the arrow keys for the analog stick. Player one's Controller Pak uses
 ## Cartridge implementation
 
 The original entry at `0x80001000` clears BSS from `0x800a5180` up to
-`0x8022bf00` in 4 MiB RDRAM. Thread 102 takes over from the IPL and starts
+`0x8022bf00` in 4 MiB RDRAM. After `osInitialize`, a native override at
+`0x80015e54` acknowledges IPL completion before SI queues are created.
+Thread 102 takes over from the IPL and starts
 thread 103, which enters the game at `0x80015db0`. The profile describes
 the resident image, local switches, ten front-end screen handlers and 45 Mus
 sequence handlers. The entry inventory ties embedded front-end script callbacks

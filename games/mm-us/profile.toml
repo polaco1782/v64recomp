@@ -759,7 +759,6 @@ clock_rate = 0x80097e50
 counter_hz = 46875000
 cart_handle = 0x8009e610
 final_rom = 0x8009cf70
-interrupt_global_mask = 0x80097e60
 
 [bootstrap.parameters]
 0x80000300 = 1

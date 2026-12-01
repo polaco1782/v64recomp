@@ -1,8 +1,8 @@
 # Bad Apple!! N64 demo
 
 This target recompiles Peter "krom" Lemon's 320x240, 8-bit grayscale LZSS/RLE
-video demo. The MIPS video decoder and movie loop execute as generated native C;
-the adapter handles direct PI/AI/VI/DPC hardware accesses. The GLES3 backend draws the
+video demo. The two MIPS video decoding loops execute as generated C. Three ROM-checked
+native entries initialize playback, submit PCM, and present each frame. The GLES3 backend draws the
 original raw RDP command list, and the shared SDL audio backend plays the ROM's
 stereo PCM stream. There is no RSP microcode or libultra thread manager in this ROM.
 
@@ -57,7 +57,7 @@ Debug writes `final.ppm`, `final.i8` and `audio.wav` beneath its build's
 ## Verified layout and adapter boundaries
 
 - ROM `0x1000..0x12ec` maps directly to `0x80001000..0x800012ec`:
-  one reachable function, 187 instruction words, with no indirect transfers.
+  three native entries and two translated decoders cover all 187 instruction words.
 - The initial load also includes the raw RDP list at `0x12f0..0x16d8`.
   The original commands upload each 10-row grayscale strip and draw it to the
   RGBA32 framebuffer at physical `0x100000`, ending in full sync.
@@ -69,9 +69,9 @@ Debug writes `final.ppm`, `final.i8` and `audio.wav` beneath its build's
   unused memory above `0x3f0000`.
 - The cache instruction at `0x800012a0` is Index Writeback Invalidate D;
   native CPU and graphics already share coherent host memory.
-- The native adapter implements only this ROM's verified hardware accesses.
-  PI DMA completes synchronously. AI busy polling advances a demo-owned guest
-  clock to the shared queue's DMA deadline before the PCM buffer is reused.
+- The adapter copies PCM directly from the verified ROM. Before reusing the
+  buffer it advances the guest clock to the pending audio deadline. The five
+  compressed-stream load sites check word alignment and ROM bounds.
   The line-480 wait paces each movie frame using the actual 734-sample AI block
   duration, retaining fractional time and catching up after short host stalls.
   Stalls beyond three audio blocks rebase the host deadline to avoid flooding
@@ -103,5 +103,10 @@ is under ignored `build/bad-apple-audio-final-{release,debug}.csv`; the baseline
 summary is retained in `build/bad-apple-audio-before.log`.
 
 An isolated startup stall can still exhaust playback; this fix addresses the
-recurring buffer drain. A complete movie loop, listening acceptance and Linux
-builds remain unverified.
+recurring buffer drain.
+
+Linux Release completed a 360-frame offscreen run. Linux Debug matched the
+pre-conversion PCM for 120 frames and the rendered captures at frames 30, 60,
+90 and 120. A longer Debug run crossed the movie loop at frame 6,573. That frame matched frame 1 and all 6,574 PCM
+blocks matched the aligned stereo samples from the ROM. These checks used
+offscreen rendering and recorded audio.

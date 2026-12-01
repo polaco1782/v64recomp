@@ -144,9 +144,11 @@ def main() -> int:
             atomic_write(args.database, encoded)
     entries = merged['symbols'].values()
     native_count = sum(len(e.get('native_signatures', [])) for e in entries)
+    inline_count = sum(len(e.get('inline_load_signatures', [])) for e in entries)
+    constant_count = sum(len(e.get('constant_word_accesses', [])) for e in entries)
     sdk_count = sum(len(e.get('sdk_signatures', [])) for e in entries)
     print(f'{args.database}: {len(merged["symbols"])} symbols, {native_count} native signatures, '
-          f'{sdk_count} SDK identification signatures; ' +
+          f'{inline_count} inline load signatures, {constant_count} constant access signatures, {sdk_count} SDK identification signatures; ' +
           ('checked' if args.check else 'unchanged' if previous == encoded else 'updated'))
     return 0
 

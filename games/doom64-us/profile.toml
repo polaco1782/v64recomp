@@ -135,7 +135,6 @@ running_thread = 0x8005e990
 clock_rate = 0x8005db60
 final_rom = 0x800b6ab0
 vi_clock = 0x8005ea28
-interrupt_global_mask = 0x8005db6c
 boot_object = 0x803ff000
 boot_stack = 0x803fd000
 

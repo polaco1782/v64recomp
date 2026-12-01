@@ -548,7 +548,8 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                   hooks: dict[tuple[int, int], str] | None = None,
                   direct_targets: dict[int, DirectCallTarget] | None = None,
                   resume_entry: bool = False,
-                  word_results: dict[int, str] | None = None) -> str:
+                  word_results: dict[int, str] | None = None,
+                  word_loads: dict[int, str | tuple[int, int]] | None = None) -> str:
     log_emission('Emit %s s%s 0x%08x -> %s (%d instructions)',
                  function['name'], function['section'], function['vram'], cname(function), len(instructions),
                  verbose=True)
@@ -621,7 +622,21 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
         relocated = instruction.pc in function.get('relocation_pcs', [])
         immediate = (f'(int16_t)recomp_load32(runtime, recomp_relocated_address(runtime, '
                      f'{function["section"]}, UINT32_C(0x{instruction.pc:08x})))') if relocated else None
-        statement = body(instruction, immediate, ram_offset)
+        if word_loads and instruction.pc in word_loads:
+            handler = word_loads[instruction.pc]
+            if isinstance(handler, tuple):
+                address, value = handler
+                effective = f'(uint32_t)({memory_address(instruction)})'
+                check = f'{effective} != UINT32_C(0x{address:08x})'
+                if instruction.opcode == 'sw':
+                    check += f' || (uint32_t){reg(instruction.rt)} != UINT32_C(0x{value:08x})'
+                statement = f'if ({check}) recomp_fail("unexpected checked word access", {effective});'
+                if instruction.opcode == 'lw':
+                    statement += f'\n{indent}{reg(instruction.rt)} = mips_s32(UINT32_C(0x{value:08x}));'
+            else:
+                statement = f'{reg(instruction.rt)} = mips_s32({handler}(runtime, {memory_address(instruction)}));'
+        else:
+            statement = body(instruction, immediate, ram_offset)
         if word_results and instruction.pc in word_results:
             # The verifier restricts this to signed word results in rd.
             dst = reg(instruction.rd)
@@ -893,6 +908,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
     entries = {int(label[2:-1], 16) for label in used_labels}
     barriers = delay_slots | {i.pc for i in instructions if i.delay}
     barriers.update(function.get('relocation_pcs', []))
+    barriers.update(word_loads or ())
     barriers.update(fallthrough_transfers)
     barriers.update(i.pc for index, i in enumerate(instructions)
                     if i.pc + 4 not in addresses or index + 1 == len(instructions)

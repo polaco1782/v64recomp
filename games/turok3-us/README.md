@@ -96,8 +96,11 @@ checked 140° projection and bounded pitch. [Retail recompilation reference](htt
   SN64 startup stub maps physical RAM `0x000000–0x1fffff` at `0x00200000`
   with TLB entry 31. Its indirect call enters the engine at `0x0020aa50`.
 - The original guest loop beginning at `0x0020aafc` copies another 512 KiB
-  from cartridge address `0xb0101000` to `0x80100400`. Guest code clears
-  BSS from `0x80114b60` to `0x80190000` and initializes the OS. The runtime
+  from cartridge address `0xb0101000` to `0x80100400`, polling PI status
+  once per word. A ROM-verified hook copies that block directly, preserves
+  the two live scheduler globals in its destination, and resumes the
+  original guest code at `0x0020ab50`. The guest still clears BSS from
+  `0x80114b60` to `0x80190000` and initializes the OS. The runtime
   retires the synthetic boot thread when the original main thread first calls
   the formatter at `0x00285f60`.
 - At `0x0022561c` the guest requests a `0x4df50`-byte DMA from ROM
@@ -113,7 +116,10 @@ checked 140° projection and bounded pitch. [Retail recompilation reference](htt
 - The original frame builder calls `0x002849bc` from `0x00285720` and queues
   the task through `0x00282e04`. Desktop boot has submitted graphics and
   received DP completions using two 284×222 VI buffers at `0x80500280` and
-  `0x80554880`. The first verified colored screen shows the Controller Pak
+  `0x80554880`. The chapter transition also uses a 128×128 offscreen I8
+  color target: the RDP trace sets a 128×128 scissor and clears that image
+  before restoring the main target. Both extents are in the GLES profile.
+  The first verified colored screen shows the Controller Pak
   menu, its four controller icons and the animated background underneath
   “Checking Controller Pak...”.
 - The graphics task builder at `0x002849bc` selects the same complete

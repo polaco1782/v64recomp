@@ -38,9 +38,14 @@ static void verify(Runtime *rt, uint32_t address, size_t size, const uint8_t exp
 }
 
 static uint32_t rom_word(Runtime *rt, uint32_t offset) {
-    recomp_game_require(offset <= rt->rom_size - 4, "Conker page table outside ROM", offset);
+    recomp_game_require(rt->rom_size >= 4 && offset <= rt->rom_size - 4, "Conker word outside ROM", offset);
     const uint8_t *p = rt->rom + offset;
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+uint32_t recomp_conker_integrity_word(Runtime *rt, uint32_t address) {
+    recomp_game_require(address == UINT32_C(0xb0000d24), "unexpected Conker integrity word address", address);
+    return rom_word(rt, address - UINT32_C(0xb0000000));
 }
 
 static uint32_t page(Runtime *rt, unsigned index) {

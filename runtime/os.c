@@ -26,23 +26,11 @@ void recomp_os_restore_int(Runtime *rt, MipsContext *ctx) {
         recomp_checkpoint(rt);
 }
 
-void recomp_os_set_int_mask(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t previous = (rt->interrupt_mask & ~1u) | (rt->interrupts_disabled ? 0u : 1u);
-    rt->interrupt_mask = argument(ctx, 0);
-    rt->interrupts_disabled = !(rt->interrupt_mask & 1);
-    result(ctx, (int32_t)previous);
-    if (!rt->interrupts_disabled)
-        recomp_checkpoint(rt);
-}
-
 /* SDK variant with __OSGlobalIntMask filtering. Its MTC0 sequence preserves
  * Status.IE while replacing only IM bits; RCP bits use the same global mask. */
-void recomp_os_set_int_mask_global(Runtime *rt, MipsContext *ctx) {
+void recomp_os_set_int_mask_at(Runtime *rt, MipsContext *ctx, uint32_t global_address) {
     RECOMP_TRACE_OS(rt, ctx);
-    if (!rt->interrupt_global_mask_address)
-        recomp_fail("SDK global interrupt mask is not configured", ctx->pc);
-    uint32_t global = (uint32_t)recomp_load(rt, rt->interrupt_global_mask_address, 4);
+    uint32_t global = recomp_load32(rt, global_address);
     uint32_t enabled = rt->interrupts_disabled ? 0u : 1u;
     uint32_t previous = (rt->interrupt_mask & UINT32_C(0xff00)) | enabled | (~global & UINT32_C(0xff00));
     uint32_t rcp = rt->interrupt_mask & UINT32_C(0x003f0000);
@@ -54,17 +42,13 @@ void recomp_os_set_int_mask_global(Runtime *rt, MipsContext *ctx) {
         recomp_checkpoint(rt);
 }
 
-void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t address = argument(ctx, 0);
+uint32_t recomp_virtual_to_physical(Runtime *rt, uint32_t address) {
     if (address >= UINT32_C(0x80000000) && address < UINT32_C(0xc0000000)) {
-        mips_set(ctx, 2, address & UINT32_C(0x1fffffff));
-        return;
+        return address & UINT32_C(0x1fffffff);
     }
     uint32_t physical;
     if (rt->resolve_address && rt->resolve_address(rt, address, 1, false, &physical)) {
-        mips_set(ctx, 2, recomp_ram_address(rt, physical, 1));
-        return;
+        return recomp_ram_address(rt, physical, 1);
     }
     bool found = false;
     uint32_t translated = UINT32_MAX;
@@ -84,7 +68,12 @@ void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
     /* __osProbeTLB returns -1 for a probe miss or an invalid EntryLo half.
      * Translation does not dereference the result; actual RAM accesses retain
      * their normal bounds/validity checks. */
-    result(ctx, (int32_t)translated);
+    return translated;
+}
+
+void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, (int32_t)recomp_virtual_to_physical(rt, argument(ctx, 0)));
 }
 
 void recomp_os_create_thread(Runtime *rt, MipsContext *ctx) {
@@ -172,6 +161,56 @@ void recomp_os_cache_range(Runtime *rt, MipsContext *ctx) {
      * Native CPU and backend snapshots already provide coherent storage. */
     (void)rt;
     (void)ctx;
+}
+
+void recomp_os_dp_device_busy(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* DPC_STATUS_DMA_BUSY covers command fetch. Both submission paths take
+     * ownership of all command words before the guest can poll again. */
+    (void)rt;
+    result(ctx, 0);
+}
+
+void recomp_os_sp_device_busy(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* SP DMA_BUSY, DMA_FULL and IO_FULL all clear before generated RSP
+     * execution gives control back to the CPU. A pending SP event is separate. */
+    (void)rt;
+    result(ctx, 0);
+}
+
+typedef struct DpBuffer {
+    uint32_t physical, size;
+} DpBuffer;
+
+static void submit_dp_on_host(Runtime *rt, void *opaque) {
+    const DpBuffer *buffer = opaque;
+    bool full_sync = rt->submit_dp_buffer(rt->dp_renderer, buffer->physical, buffer->size);
+    /* The renderer drains earlier draws before this list. Publish their
+     * task completions before the standalone list's full-sync interrupt. */
+    if (rt->poll_tasks)
+        rt->poll_tasks(rt);
+    if (full_sync && !recomp_event_post(rt, 9))
+        recomp_fail("raw RDP completion queue exhausted", buffer->physical);
+}
+
+void recomp_os_dp_set_next_buffer(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* The SDK adds the low word of its o32 u64 length to the translated
+     * start. DPC_START and DPC_END address eight-byte RDP words. */
+    uint32_t physical = recomp_ram_address(rt, argument(ctx, 0), 1);
+    uint32_t bytes = argument(ctx, 3);
+    if (bytes > UINT32_MAX - physical)
+        recomp_fail("wrapped raw RDP command span", physical);
+    uint32_t start = physical & ~UINT32_C(7);
+    uint32_t end = (physical + bytes) & ~UINT32_C(7);
+    if (end != start) {
+        DpBuffer buffer = {recomp_physical_address(rt, start, end - start), end - start};
+        if (!rt->submit_dp_buffer)
+            recomp_fail("raw RDP requires a renderer", start);
+        recomp_on_host(rt, submit_dp_on_host, &buffer);
+    }
+    result(ctx, 0);
 }
 
 void recomp_os_dp_set_status(Runtime *rt, MipsContext *ctx) {

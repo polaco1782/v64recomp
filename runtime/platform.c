@@ -11,9 +11,26 @@ typedef struct AiBuffer {
     uint64_t start, end;
 } AiBuffer;
 
+enum {
+    VI_MODE_UPDATED = 1,
+    VI_XSCALE_UPDATED = 2,
+    VI_YSCALE_UPDATED = 4,
+    VI_CONTROL_UPDATED = 8,
+    VI_BUFFER_UPDATED = 0x10,
+    VI_STATE_BLACK = 0x20,
+    VI_STATE_REPEATLINE = 0x40,
+    VI_STATE_FADE = 0x80,
+    VI_CTRL_SERRATE = 0x40,
+};
+
 struct RecompPlatform {
     RecompPlatformConfig config;
     RecompViState vi;
+    RecompViRegisters scanout;
+    uint32_t vi_next_global, vi_offset_global;
+    unsigned field;
+    bool vi_gcc_scale;
+    uint16_t vi_pending_flags;
     RecompAiState ai;
     AiBuffer ai_buffers[2];
     RecompAiOutput ai_output;
@@ -105,6 +122,8 @@ static bool rom_range(Runtime *rt, uint32_t *offset, uint32_t bytes) {
 }
 
 static void code_loaded(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size) {
+    if (!rt->platform)
+        return;
     RecompPlatform *p = platform(rt);
     uint32_t physical = recomp_ram_address(rt, address, size);
     for (size_t i = 0; i < p->config.code_load_count; i++) {
@@ -134,6 +153,32 @@ static void code_loaded(Runtime *rt, uint32_t address, uint32_t offset, uint32_t
     }
 }
 
+static void persist_sram(RecompPlatform *p, uint32_t offset) {
+    if (!p->config.sram_path)
+        return;
+    if (!recomp_save_image(p->config.sram_path, p->sram, p->config.sram_size)) {
+        RECOMP_LOG("save", "SRAM persist path=%s failed", p->config.sram_path);
+        recomp_fail("cannot persist SRAM save", offset);
+    }
+    RECOMP_LOG("save", "SRAM persist path=%s bytes=%" PRIu32 " result=ok", p->config.sram_path, p->config.sram_size);
+}
+
+static void transfer_sram(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size, bool write) {
+    RecompPlatform *p = platform(rt);
+    if (!size || offset > p->config.sram_size || size > p->config.sram_size - offset)
+        recomp_fail("SRAM DMA outside cartridge save", offset);
+    RECOMP_LOG("save", "SRAM %s offset=0x%08" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32 " path=%s",
+               write ? "write" : "read", offset, address, size, p->config.sram_path ? p->config.sram_path : "memory");
+    if (!write)
+        recomp_copy_to_ram(rt, address, p->sram + offset, size);
+    else {
+        for (uint32_t b = 0; b < size; b++)
+            p->sram[offset + b] = (uint8_t)recomp_load(rt, address + b, 1);
+        persist_sram(p, offset);
+    }
+    RECOMP_LOG("save", "SRAM transfer complete");
+}
+
 static void service_pi(Runtime *rt) {
     RecompPlatform *p = platform(rt);
     if (p->pi_created) {
@@ -155,33 +200,9 @@ static void service_pi(Runtime *rt) {
             uint32_t base = handle ? (uint32_t)recomp_load(rt, handle + 12, 4) : UINT32_C(0xb0000000);
             if ((base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram) {
                 offset = ((base | offset) & UINT32_C(0x1fffffff)) - UINT32_C(0x08000000);
-                if (!size || offset > p->config.sram_size || size > p->config.sram_size - offset)
-                    recomp_fail("SRAM DMA outside cartridge save", mb);
-                RECOMP_LOG("save", "SRAM %s offset=0x%08" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32 " path=%s",
-                           type == 15 ? "read" : "write", offset, address, size,
-                           p->config.sram_path ? p->config.sram_path : "memory");
-                if (type == 15)
-                    recomp_copy_to_ram(rt, address, p->sram + offset, size);
-                else if (type == 16) {
-                    for (uint32_t b = 0; b < size; b++)
-                        p->sram[offset + b] = (uint8_t)recomp_load(rt, address + b, 1);
-                    if (p->config.sram_path) {
-                        FILE *save = fopen(p->config.sram_path, "wb");
-                        if (!save) {
-                            RECOMP_LOG("save", "SRAM open path=%s failed: %s", p->config.sram_path, strerror(errno));
-                            recomp_fail("cannot open SRAM save", mb);
-                        }
-                        bool written = fwrite(p->sram, 1, p->config.sram_size, save) == p->config.sram_size;
-                        if (fclose(save) || !written) {
-                            RECOMP_LOG("save", "SRAM persist path=%s failed", p->config.sram_path);
-                            recomp_fail("cannot write SRAM save", mb);
-                        }
-                        RECOMP_LOG("save", "SRAM persist path=%s bytes=%" PRIu32 " result=ok", p->config.sram_path,
-                                   p->config.sram_size);
-                    }
-                } else
+                if (type != 15 && type != 16)
                     recomp_fail("unsupported SRAM DMA direction", mb);
-                RECOMP_LOG("save", "SRAM transfer complete");
+                transfer_sram(rt, address, offset, size, type == 16);
             } else {
                 if ((type != 11 && type != 15) || base != UINT32_C(0xb0000000) || !size ||
                     !rom_range(rt, &offset, size))
@@ -224,6 +245,8 @@ static int32_t submit_pi(Runtime *rt, uint32_t mb) {
     return submission.result;
 }
 
+static void swap_vi_context(Runtime *rt, bool first_swap);
+
 static void poll_platform(Runtime *rt) {
     RecompPlatform *p = platform(rt);
     uint64_t now = recomp_count64(rt);
@@ -237,7 +260,18 @@ static void poll_platform(Runtime *rt) {
         recomp_fail("VI schedule exhausted", 0);
     p->next_vi += due * p->config.vi_period_ticks;
     p->vi.retraces += due;
-    p->vi.current_framebuffer = p->vi.framebuffer;
+    if (p->vi_next_global) {
+        /* After the first swap both slots hold the same context. Pairs of
+         * subsequent retraces preserve slot order and interlaced field parity. */
+        unsigned swaps = due == 1 ? 1 : 2 + (unsigned)(due & 1);
+        while (swaps--) {
+            p->field = p->scanout.status & VI_CTRL_SERRATE ? p->field ^ 1u : 0;
+            swap_vi_context(rt, false);
+        }
+    } else {
+        p->field = p->vi.special_features & VI_CTRL_SERRATE ? p->field ^ (unsigned)(due & 1) : 0;
+        p->vi.current_framebuffer = p->vi.framebuffer;
+    }
     uint64_t count = p->vi.retrace_count ? p->vi.retrace_count : 1;
     uint64_t deliveries = due / count + (due % count + p->retrace_phase) / count;
     p->retrace_phase = (due % count + p->retrace_phase) % count;
@@ -383,10 +417,21 @@ void recomp_ai_pause_output(Runtime *rt, bool paused) {
         rt->platform->ai_output.pause(rt->platform->ai_output.opaque, paused);
 }
 
+uint32_t recomp_read_ai_length(Runtime *rt, uint32_t address) {
+    if (address != UINT32_C(0xa4500004))
+        recomp_fail("unexpected inline AI length address", address);
+    return recomp_ai_state(rt).length;
+}
+
 void recomp_os_ai_get_length(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompAiState state = recomp_ai_state(rt);
     mips_set(ctx, 2, state.length);
+}
+
+void recomp_os_ai_device_busy(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, recomp_ai_state(rt).queued == 2);
 }
 
 void recomp_os_ai_get_status(Runtime *rt, MipsContext *ctx) {
@@ -570,6 +615,160 @@ void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     result(ctx, submit_pi(rt, mb));
 }
 
+void recomp_os_vi_get_current_field(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, (int32_t)platform(rt)->field);
+}
+
+bool recomp_vi_latched_registers(Runtime *rt, RecompViRegisters *out) {
+    RecompPlatform *p = platform(rt);
+    if (!p->vi_next_global)
+        return false;
+    *out = p->scanout;
+    return true;
+}
+
+static uint32_t vi_next_context(Runtime *rt) {
+    RecompPlatform *p = platform(rt);
+    return p->vi_next_global ? recomp_load32(rt, p->vi_next_global) : 0;
+}
+
+static void vi_set_flags(Runtime *rt, uint32_t context, uint16_t flags) {
+    recomp_store16(rt, context, recomp_load16(rt, context) | flags);
+}
+
+/* The native manager can have received VI setters before an explicit SDK
+ * swap first exposes the guest globals. Populate an uninitialized next
+ * context from those setters while preserving guest repeat-line/fade data. */
+static void vi_init_pending_context(Runtime *rt, uint32_t next) {
+    RecompPlatform *p = platform(rt);
+    if (!p->vi.manager_created || !p->vi.mode)
+        recomp_fail("SDK VI context has no mode", next);
+    uint16_t flags = p->vi_pending_flags | (recomp_load16(rt, next) & (VI_STATE_REPEATLINE | VI_STATE_FADE));
+    recomp_store16(rt, next, flags);
+    recomp_store16(rt, next + 2, (uint16_t)p->vi.retrace_count);
+    recomp_store32(rt, next + 4, p->vi.framebuffer);
+    recomp_store32(rt, next + 8, p->vi.mode);
+    recomp_store32(rt, next + 12, p->vi.special_features);
+    recomp_store32(rt, next + 16, p->vi_queue);
+    recomp_store32(rt, next + 20, p->vi_message);
+    uint32_t bits;
+    memcpy(&bits, &p->vi.x_factor, sizeof(bits));
+    recomp_store32(rt, next + 24, bits);
+    uint32_t scale = recomp_load32(rt, p->vi.mode + 32) & 0xfff;
+    recomp_store32(rt, next + 32, (uint32_t)((float)scale * p->vi.x_factor) & 0xfff);
+    memcpy(&bits, &p->vi.y_factor, sizeof(bits));
+    recomp_store32(rt, next + 36, bits);
+}
+
+static void swap_vi_context(Runtime *rt, bool first_swap) {
+    RecompPlatform *p = platform(rt);
+    /* The checked bodies link __osViCurr immediately before __osViNext and
+     * recycle a complete 48-byte context, including its event and scale data. */
+    uint32_t next = recomp_load32(rt, p->vi_next_global);
+    uint32_t current = recomp_load32(rt, p->vi_next_global - 4);
+    if (!next || !current)
+        recomp_fail("uninitialized SDK VI context", p->vi_next_global);
+    recomp_ram_address(rt, next, 48);
+    recomp_ram_address_write_slow(rt, current, 48);
+    if (first_swap && !recomp_load32(rt, next + 8))
+        vi_init_pending_context(rt, next);
+    uint32_t mode = recomp_load32(rt, next + 8);
+    if (!mode)
+        recomp_fail("SDK VI context has no mode", next);
+    recomp_ram_address(rt, mode, 80);
+    uint32_t fb = recomp_load32(rt, next + 4);
+    uint16_t flags = recomp_load16(rt, next);
+    RecompViRegisters regs = recomp_vi_mode_registers(rt, mode, p->field);
+    regs.status = recomp_load32(rt, next + 12);
+    if (flags & VI_XSCALE_UPDATED)
+        regs.x_scale = (regs.x_scale & ~0xfffu) | recomp_load32(rt, next + 32);
+    if (flags & VI_YSCALE_UPDATED) {
+        uint32_t bits = recomp_load32(rt, next + 36);
+        float factor;
+        memcpy(&factor, &bits, sizeof(factor));
+        float scaled = (float)(regs.y_scale & 0xfff) * factor;
+        /* IDO returns the unsigned sentinel for a negative integer result.
+         * The GCC variants use TRUNC.W.S directly below 2^31. */
+        if (!(scaled >= -0x1p31f && scaled < 0x1p32f))
+            recomp_fail("invalid SDK VI context Y scale", next);
+        uint32_t integer;
+        if (scaled < 0) {
+            int32_t truncated = (int32_t)scaled;
+            integer = truncated < 0 && !p->vi_gcc_scale ? UINT32_MAX : (uint32_t)truncated;
+        } else {
+            integer = (uint32_t)scaled;
+        }
+        regs.y_scale = (regs.y_scale & ~0xfffu) | integer;
+    }
+    regs.origin =
+        recomp_virtual_to_physical(rt, fb) + ((flags & (VI_STATE_REPEATLINE | VI_STATE_FADE)) ? 0 : regs.origin);
+    if (flags & VI_STATE_BLACK)
+        regs.h_start = 0;
+    if (flags & VI_STATE_REPEATLINE)
+        regs.y_scale = 0;
+    if (flags & VI_STATE_FADE)
+        regs.y_scale = (uint32_t)(recomp_load16(rt, next + 40) & 0x3ff) << 16;
+    if (p->vi_offset_global) {
+        uint32_t offset = recomp_load32(rt, p->vi_offset_global);
+        regs.v_start += offset - (offset << 16);
+    }
+    recomp_store32(rt, next + 32, regs.x_scale);
+    recomp_store32(rt, next + 44, regs.y_scale);
+    recomp_store32(rt, p->vi_next_global - 4, next);
+    recomp_store32(rt, p->vi_next_global, current);
+    for (unsigned i = 0; i < 48; i += 4)
+        recomp_store32(rt, current + i, recomp_load32(rt, next + i));
+
+    p->scanout = regs;
+    p->vi.mode = mode;
+    p->mode_ctrl = recomp_load32(rt, mode + 4);
+    p->vi.black = (flags & VI_STATE_BLACK) != 0;
+    p->vi.special_features = regs.status;
+    p->vi.current_framebuffer = p->vi.framebuffer = fb;
+    p->vi_queue = recomp_load32(rt, next + 16);
+    p->vi_message = recomp_load32(rt, next + 20);
+    p->vi.retrace_count = recomp_load16(rt, next + 2);
+}
+
+static void apply_vi_context(Runtime *rt, uint32_t next_global, uint32_t offset_global, bool gcc_scale) {
+    RecompPlatform *p = platform(rt);
+    if (next_global < 4 || (next_global & 3) || (offset_global & 3))
+        recomp_fail("misaligned SDK VI globals", next_global);
+    recomp_ram_address_write_slow(rt, next_global - 4, 8);
+    if (offset_global)
+        recomp_ram_address(rt, offset_global, 4);
+    bool first_swap = !p->vi_next_global;
+    p->vi_gcc_scale = gcc_scale;
+    p->vi_next_global = next_global;
+    p->vi_offset_global = offset_global;
+    swap_vi_context(rt, first_swap);
+}
+
+void recomp_os_vi_swap_context(Runtime *rt, MipsContext *ctx, uint32_t next_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)ctx;
+    apply_vi_context(rt, next_global, 0, false);
+}
+
+void recomp_os_vi_swap_context_offset(Runtime *rt, MipsContext *ctx, uint32_t next_global, uint32_t offset_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)ctx;
+    apply_vi_context(rt, next_global, offset_global, false);
+}
+
+void recomp_os_vi_swap_context_gcc(Runtime *rt, MipsContext *ctx, uint32_t next_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)ctx;
+    apply_vi_context(rt, next_global, 0, true);
+}
+
+void recomp_os_vi_swap_context_offset_gcc(Runtime *rt, MipsContext *ctx, uint32_t next_global, uint32_t offset_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)ctx;
+    apply_vi_context(rt, next_global, offset_global, true);
+}
+
 void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)ctx;
@@ -581,6 +780,7 @@ void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
         recomp_fail("VI schedule exhausted", 0);
     p->vi.manager_created = true;
     p->vi.black = true;
+    p->vi_pending_flags = VI_STATE_BLACK;
     p->next_vi = now + p->config.vi_period_ticks;
 }
 
@@ -588,6 +788,14 @@ void recomp_os_vi_set_mode(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
     recomp_ram_address(rt, arg(ctx, 0), 80);
+    uint32_t next = vi_next_context(rt);
+    if (next) {
+        recomp_store32(rt, next + 8, arg(ctx, 0));
+        recomp_store16(rt, next, VI_MODE_UPDATED);
+        recomp_store32(rt, next + 12, recomp_load32(rt, arg(ctx, 0) + 4));
+        return;
+    }
+    p->vi_pending_flags = VI_MODE_UPDATED;
     p->vi.mode = arg(ctx, 0);
     /* osViSetMode assigns MODE_UPDATED to the next context's state, clearing
      * the BLACK bit set by manager initialization or an earlier osViBlack. */
@@ -607,38 +815,82 @@ static float vi_scale(MipsContext *ctx) {
 
 void recomp_os_vi_set_x_scale(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    platform(rt)->vi.x_factor = vi_scale(ctx);
+    float factor = vi_scale(ctx);
+    uint32_t next = vi_next_context(rt);
+    if (next) {
+        recomp_store32(rt, next + 24, (uint32_t)ctx->fpr[12]);
+        uint32_t mode = recomp_load32(rt, next + 8);
+        uint32_t scale = recomp_load32(rt, mode + 32) & 0xfff;
+        recomp_store32(rt, next + 32, (uint32_t)((float)scale * factor) & 0xfff);
+        vi_set_flags(rt, next, VI_XSCALE_UPDATED);
+        return;
+    }
+    platform(rt)->vi_pending_flags |= VI_XSCALE_UPDATED;
+    platform(rt)->vi.x_factor = factor;
 }
 
 void recomp_os_vi_set_y_scale(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    platform(rt)->vi.y_factor = vi_scale(ctx);
+    float factor = vi_scale(ctx);
+    uint32_t next = vi_next_context(rt);
+    if (next) {
+        recomp_store32(rt, next + 36, (uint32_t)ctx->fpr[12]);
+        vi_set_flags(rt, next, VI_YSCALE_UPDATED);
+        return;
+    }
+    platform(rt)->vi_pending_flags |= VI_YSCALE_UPDATED;
+    platform(rt)->vi.y_factor = factor;
 }
 
 void recomp_os_vi_black(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    platform(rt)->vi.black = (uint8_t)arg(ctx, 0) != 0;
+    bool black = (uint8_t)arg(ctx, 0) != 0;
+    uint32_t next = vi_next_context(rt);
+    if (next) {
+        uint16_t flags = recomp_load16(rt, next);
+        recomp_store16(rt, next, black ? flags | VI_STATE_BLACK : flags & ~VI_STATE_BLACK);
+        return;
+    }
+    RecompPlatform *p = platform(rt);
+    p->vi_pending_flags = black ? p->vi_pending_flags | VI_STATE_BLACK : p->vi_pending_flags & ~VI_STATE_BLACK;
+    p->vi.black = black;
 }
 
 void recomp_os_vi_set_special_features(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
+    uint32_t next = vi_next_context(rt);
+    uint32_t ctrl = next ? recomp_load32(rt, next + 12) : p->vi.special_features;
     uint32_t flags = arg(ctx, 0), bits[] = {8, 4, 16, UINT32_C(0x10000)};
     for (unsigned i = 0; i < 4; i++) {
         if (flags & (1u << (i * 2)))
-            p->vi.special_features |= bits[i];
+            ctrl |= bits[i];
         if (flags & (2u << (i * 2)))
-            p->vi.special_features &= ~bits[i];
+            ctrl &= ~bits[i];
     }
     if (flags & 0x40)
-        p->vi.special_features &= ~UINT32_C(0x300);
+        ctrl &= ~UINT32_C(0x300);
     if (flags & 0x80)
-        p->vi.special_features |= p->mode_ctrl & UINT32_C(0x300);
+        ctrl |= (next ? recomp_load32(rt, recomp_load32(rt, next + 8) + 4) : p->mode_ctrl) & UINT32_C(0x300);
+    if (next) {
+        recomp_store32(rt, next + 12, ctrl);
+        vi_set_flags(rt, next, VI_CONTROL_UPDATED);
+    } else {
+        p->vi_pending_flags |= VI_CONTROL_UPDATED;
+        p->vi.special_features = ctrl;
+    }
 }
 
 void recomp_os_vi_set_event(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
+    uint32_t next = vi_next_context(rt);
+    if (next) {
+        recomp_store32(rt, next + 16, arg(ctx, 0));
+        recomp_store32(rt, next + 20, arg(ctx, 1));
+        recomp_store16(rt, next + 2, (uint16_t)arg(ctx, 2));
+        return;
+    }
     p->vi_queue = arg(ctx, 0);
     p->vi_message = arg(ctx, 1);
     p->vi.retrace_count = (uint16_t)arg(ctx, 2);
@@ -648,6 +900,13 @@ void recomp_os_vi_set_event(Runtime *rt, MipsContext *ctx) {
 void recomp_os_vi_swap_buffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* The SDK records the pending pointer even while VI output is black. */
+    uint32_t next = vi_next_context(rt);
+    if (next) {
+        recomp_store32(rt, next + 4, arg(ctx, 0));
+        vi_set_flags(rt, next, VI_BUFFER_UPDATED);
+        return;
+    }
+    platform(rt)->vi_pending_flags |= VI_BUFFER_UPDATED;
     platform(rt)->vi.framebuffer = arg(ctx, 0);
 }
 
@@ -658,7 +917,8 @@ void recomp_os_vi_get_current_framebuffer(Runtime *rt, MipsContext *ctx) {
 
 void recomp_os_vi_get_next_framebuffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, (int32_t)platform(rt)->vi.framebuffer);
+    uint32_t next = vi_next_context(rt);
+    result(ctx, (int32_t)(next ? recomp_load32(rt, next + 4) : platform(rt)->vi.framebuffer));
 }
 
 void recomp_os_vi_get_current_mode(Runtime *rt, MipsContext *ctx) {
@@ -724,29 +984,186 @@ void recomp_os_pi_raw_read_io(Runtime *rt, MipsContext *ctx) {
     result(ctx, 0);
 }
 
-void recomp_os_pi_raw_start_dma(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t direction = arg(ctx, 0), offset = arg(ctx, 1), address = arg(ctx, 2), size = arg(ctx, 3);
-    if (direction > 1 || !size) {
-        result(ctx, -1);
-        return;
+static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t size, uint32_t direction) {
+    if (direction > 1 || !size)
+        return -1;
+    cart &= UINT32_C(0x1fffffff);
+    bool sram = (cart & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && rt->platform && platform(rt)->sram;
+    uint32_t offset = cart - (sram ? UINT32_C(0x08000000) : UINT32_C(0x10000000));
+    if (!sram) {
+        if (cart < UINT32_C(0x10000000) || cart >= UINT32_C(0x1fc00000))
+            return -1;
+        if (direction == 1)
+            recomp_fail("raw PI writes require a supported writable cartridge device", cart);
+        if (!rt->rom || offset > rt->rom_size || size > rt->rom_size - offset)
+            return -1;
     }
-    if (direction == 1)
-        recomp_fail("raw PI writes require a supported writable cartridge device", offset);
-    if (!rom_range(rt, &offset, size)) {
-        result(ctx, -1);
-        return;
+    /* The SDK translates the first DRAM address. PI then advances physically. */
+    uint32_t physical = recomp_ram_address(rt, address, 1);
+    recomp_physical_address(rt, physical, size);
+    uint32_t ram = UINT32_C(0x80000000) | physical;
+    if (sram)
+        transfer_sram(rt, ram, offset, size, direction == 1);
+    else {
+        recomp_copy_to_ram(rt, ram, rt->rom + offset, size);
+        code_loaded(rt, ram, offset, size);
     }
-    recomp_copy_to_ram(rt, address, rt->rom + offset, size);
-    code_loaded(rt, address, offset, size);
-    if (!recomp_event_post(rt, 8))
+    if (rt->scheduler && !recomp_event_post(rt, 8))
         recomp_fail("raw PI completion queue exhausted", address);
+    return 0;
+}
+
+void recomp_os_pi_raw_start_dma_at(Runtime *rt, MipsContext *ctx, uint32_t rom_base_address) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t base = recomp_load32(rt, rom_base_address);
+    result(ctx, raw_pi_dma(rt, base | arg(ctx, 1), arg(ctx, 2), arg(ctx, 3), arg(ctx, 0)));
+}
+
+void recomp_os_epi_raw_start_dma(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t base = recomp_load32(rt, arg(ctx, 0) + 12);
+    uint32_t size = recomp_load32(rt, (uint32_t)ctx->gpr[29] + 16);
+    result(ctx, raw_pi_dma(rt, base | arg(ctx, 2), arg(ctx, 3), size, arg(ctx, 1)));
+}
+
+static uint32_t pi_domain_slot(Runtime *rt, uint32_t handle, uint32_t table) {
+    uint32_t domain = recomp_load8(rt, handle + 9);
+    if (domain > 1)
+        recomp_fail("invalid extended PI domain", handle);
+    return table + domain * 4;
+}
+
+static void select_pi_handle(Runtime *rt, uint32_t handle, uint32_t table) {
+    uint32_t slot = pi_domain_slot(rt, handle, table);
+    if (recomp_load32(rt, slot) != handle)
+        recomp_store32(rt, slot, handle);
+}
+
+void recomp_os_epi_raw_start_dma_handle(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    select_pi_handle(rt, arg(ctx, 0), table);
+    recomp_os_epi_raw_start_dma(rt, ctx);
+}
+
+static void update_pi_timing(Runtime *rt, uint32_t handle, uint32_t table) {
+    uint32_t current = recomp_load32(rt, pi_domain_slot(rt, handle, table));
+    if (recomp_load8(rt, current + 4) != recomp_load8(rt, handle + 4)) {
+        for (unsigned i = 4; i <= 8; ++i)
+            recomp_store8(rt, current + i, recomp_load8(rt, handle + i));
+    }
+}
+
+void recomp_os_epi_raw_start_dma_timing(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    update_pi_timing(rt, arg(ctx, 0), table);
+    recomp_os_epi_raw_start_dma(rt, ctx);
+}
+
+/* Programmed PI I/O completes synchronously. Only DMA posts OS_EVENT_PI. */
+static void pi_raw_word(Runtime *rt, MipsContext *ctx, uint32_t device, uint32_t data, bool write) {
+    uint32_t bus = UINT32_C(0xa0000000) | device;
+    if (!recomp_direct_address(bus) || (bus & 3))
+        recomp_fail("invalid raw PI word address", bus);
+    uint32_t cart = bus & UINT32_C(0x1fffffff);
+    uint32_t word = data;
+    if (cart >= 0x05000000 && cart < 0x08000000) {
+        /* Unpopulated 64DD register and IPL windows. A completed read
+         * samples the undriven low address lines on both halfword beats. */
+        word = (cart & 0xffff) * UINT32_C(0x10001);
+    } else if (cart >= 0x08000000 && cart < 0x08008000 && platform(rt)->sram) {
+        RecompPlatform *p = platform(rt);
+        uint32_t offset = cart - 0x08000000;
+        if (write) {
+            for (unsigned i = 0; i < 4; i++)
+                p->sram[offset + i] = (uint8_t)(word >> (24 - 8 * i));
+            persist_sram(p, offset);
+        } else {
+            word = 0;
+            for (unsigned i = 0; i < 4; i++)
+                word = (word << 8) | p->sram[offset + i];
+        }
+    } else if (!write && cart >= 0x10000000 && cart < 0x1fc00000 && rt->rom) {
+        word = recomp_load32(rt, bus);
+    } else {
+        recomp_fail("unsupported raw PI word access", bus);
+    }
+    if (!write) {
+        uint32_t output = data;
+        if (output & 3)
+            recomp_fail("unaligned raw PI word destination", output);
+        recomp_store32(rt, output, word);
+    }
     result(ctx, 0);
+}
+
+static void epi_raw_word(Runtime *rt, MipsContext *ctx, bool write) {
+    pi_raw_word(rt, ctx, recomp_load32(rt, arg(ctx, 0) + 12) | arg(ctx, 1), arg(ctx, 2), write);
+}
+
+void recomp_os_pi_raw_write_io_at(Runtime *rt, MipsContext *ctx, uint32_t rom_base) {
+    RECOMP_TRACE_OS(rt, ctx);
+    pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | arg(ctx, 0), arg(ctx, 1), true);
+}
+
+void recomp_os_pi_raw_read_io_at(Runtime *rt, MipsContext *ctx, uint32_t rom_base) {
+    RECOMP_TRACE_OS(rt, ctx);
+    pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | arg(ctx, 0), arg(ctx, 1), false);
+}
+
+void recomp_os_gio_raw_interrupt(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* The retail cartridge configuration has no GIO development board at
+     * 0xb8000000. Both PI waits complete synchronously, leaving zero in v0. */
+    (void)rt;
+    result(ctx, 0);
+}
+
+void recomp_os_epi_raw_write_io(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    epi_raw_word(rt, ctx, true);
+}
+
+void recomp_os_epi_raw_read_io_handle(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    RECOMP_TRACE_OS(rt, ctx);
+    select_pi_handle(rt, arg(ctx, 0), table);
+    epi_raw_word(rt, ctx, false);
+}
+
+void recomp_os_epi_raw_write_io_handle(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    RECOMP_TRACE_OS(rt, ctx);
+    select_pi_handle(rt, arg(ctx, 0), table);
+    epi_raw_word(rt, ctx, true);
+}
+
+void recomp_os_epi_raw_read_io_timing(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    RECOMP_TRACE_OS(rt, ctx);
+    update_pi_timing(rt, arg(ctx, 0), table);
+    epi_raw_word(rt, ctx, false);
+}
+
+void recomp_os_epi_raw_write_io_timing(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    RECOMP_TRACE_OS(rt, ctx);
+    update_pi_timing(rt, arg(ctx, 0), table);
+    epi_raw_word(rt, ctx, true);
+}
+
+void recomp_os_leo_abnormal_resume(Runtime *rt, MipsContext *ctx, uint32_t disk_global, uint32_t mask,
+                                   uint32_t event_slot) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)ctx;
+    /* The original writes bmCtlShadow twice to the unattached 64DD, then
+     * resumes one PI waiter and restores the mask before interrupt dispatch. */
+    uint32_t handle = (uint32_t)recomp_load(rt, disk_global, 4);
+    (void)recomp_load(rt, handle + 0x24, 4);
+    recomp_resume_pi_event(rt, event_slot);
+    recomp_store(rt, mask, recomp_load(rt, mask, 4) | UINT32_C(0x00100401), 4);
+}
+
+void recomp_os_leo_abnormal_resume_table(Runtime *rt, MipsContext *ctx, uint32_t disk_global, uint32_t mask,
+                                         uint32_t event_table) {
+    recomp_os_leo_abnormal_resume(rt, ctx, disk_global, mask, event_table + 8 * 8);
 }
 
 void recomp_os_pi_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    /* Native cartridge copies finish before their submitting guest resumes. */
-    (void)platform(rt);
+    (void)rt;
     result(ctx, 0);
 }

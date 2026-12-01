@@ -73,6 +73,29 @@ void recomp_turok3_boot(Runtime *rt, MipsContext *ctx) {
     recomp_fail("Turok 3 boot returned before the main-thread handoff", 0x0020aa50);
 }
 
+void recomp_turok3_boot_copy(Runtime *rt, MipsContext *ctx) {
+    /* Native cartridge operations leave no PI transfer active. Replace only
+     * the verified word copy, not the SN64 prelude or its later BSS setup. */
+    recomp_game_require(ctx == recomp_thread_context(rt, BOOT_BOOT_OBJECT) && BOOT_SECOND_ROM_OFFSET <= rt->rom_size &&
+                            BOOT_SECOND_LOAD_SIZE <= rt->rom_size - BOOT_SECOND_ROM_OFFSET,
+                        "invalid Turok 3 second boot load", BOOT_SECOND_ROM_OFFSET);
+    uint32_t active = recomp_load32(rt, BOOT_ACTIVE_QUEUE);
+    uint32_t running = recomp_load32(rt, BOOT_RUNNING_THREAD);
+    recomp_copy_to_ram(rt, BOOT_SECOND_LOAD_ADDRESS, rt->rom + BOOT_SECOND_ROM_OFFSET, BOOT_SECOND_LOAD_SIZE);
+    /* The original loop's checkpoints republish these two native scheduler
+     * words inside the copied range. Keep the live values after the bulk copy. */
+    recomp_store32(rt, BOOT_ACTIVE_QUEUE, active);
+    recomp_store32(rt, BOOT_RUNNING_THREAD, running);
+    uint32_t end = BOOT_SECOND_LOAD_ADDRESS + BOOT_SECOND_LOAD_SIZE;
+    mips_set(ctx, 2, mips_s32(recomp_load32(rt, end - 4)));
+    mips_set(ctx, 3, 0);
+    mips_set(ctx, 4, mips_s32(UINT32_MAX));
+    mips_set(ctx, 5, mips_s32(end));
+    mips_set(ctx, 6, mips_s32(UINT32_C(0xb0000000) + BOOT_SECOND_ROM_OFFSET + BOOT_SECOND_LOAD_SIZE));
+    mips_set(ctx, 7, mips_s32(UINT32_C(0xa4600010)));
+    recomp_call_at(rt, ctx, BOOT_SECOND_COPY_RETURN, 0x0020ab4c, BOOT_ENGINE_SECTION);
+}
+
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -95,7 +118,6 @@ int main(int argc, char **argv) {
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     rt.prepare_call = prepare_call;
     rt.resolve_address = acclaim_resolve_address;
-    rt.interrupt_global_mask_address = BOOT_INTERRUPT_GLOBAL_MASK;
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);

@@ -7,29 +7,21 @@
 
 static RecompRenderer *renderer;
 static RecompAudio *audio;
-static bool ipl_retired;
 
-/* The title repeats libultra's IPL-complete command before creating any SI queues. */
-static bool device_read(Runtime *rt, uint32_t bus, unsigned bytes, uint64_t *value) {
-    (void)rt;
-    if (!ipl_retired && bytes == 4 && (bus == 0x04800018 || bus == 0x1fc007fc)) {
-        *value = 0;
-        return true;
-    }
-    return false;
-}
-
-static bool device_write(Runtime *rt, uint32_t bus, unsigned bytes, uint64_t value) {
-    (void)rt;
-    return !ipl_retired && bus == 0x1fc007fc && bytes == 4 && value == 8;
+void recomp_carmageddon_ipl_complete(Runtime *rt, MipsContext *ctx) {
+    /* osInitialize has finished. The wrapper repeats the PIF acknowledgement
+     * before SI queues exist and returns with the final SI busy check clear. */
+    recomp_game_require(rt->platform_initialized && recomp_thread_id(rt, 0) == -1, "unexpected IPL acknowledgement",
+                        ctx->pc);
+    mips_set(ctx, 2, 0);
 }
 
 static void prepare_call(Runtime *rt, uint32_t address) {
-    if (!ipl_retired && address == 0x8008cde4 && recomp_thread_id(rt, 0) == 0x66) {
+    if (address == 0x8008cde4 && recomp_thread_id(rt, 0) == 0x66) {
         recomp_game_require((uint32_t)recomp_thread_context(rt, 0)->gpr[31] == 0x8008ce78, "unexpected IPL handoff",
                             address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        ipl_retired = true;
+        rt->prepare_call = NULL;
     }
 }
 
@@ -56,9 +48,6 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
     rt.prepare_call = prepare_call;
-    rt.device_read = device_read;
-    rt.device_write = device_write;
-    rt.interrupt_global_mask_address = BOOT_GLOBAL_INT_MASK;
     RecompClockConfig clock = {.ticks_per_second = BOOT_COUNTER_HZ};
     RecompSchedulerConfig scheduler = {.thread_tail = BOOT_THREAD_TAIL,
                                        .active_queue = BOOT_ACTIVE_QUEUE,

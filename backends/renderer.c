@@ -149,6 +149,8 @@ static bool authenticate(Runtime *rt, uint32_t address, uint32_t bytes, const ch
     return !strcmp(hex, expected);
 }
 
+static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes);
+
 RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path, const char *title) {
     RecompRenderer *s = calloc(1, sizeof(*s));
     if (!s)
@@ -190,6 +192,8 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
         free(s);
         return NULL;
     }
+    rt->submit_dp_buffer = submit_dp_buffer;
+    rt->dp_renderer = s;
     fprintf(stderr, "RDP backend: %s\n", s->rdp->name);
 #ifdef RECOMP_HAS_RSP_PROGRAM
     recomp_gles2_configure_game(s);
@@ -298,9 +302,12 @@ bool recomp_renderer_present(RecompRenderer *s) {
         RecompViState vi = recomp_vi_state(s->rt);
         RecompViRegisters registers;
         bool programmed = recomp_vi_registers(s->rt, &registers);
-        uint32_t base = programmed && (registers.status & 3) >= 2 && vi.framebuffer
-                            ? recomp_ram_address(s->rt, vi.framebuffer, 1)
-                            : 0;
+        /* The SDK keeps the pixel format while blacking out H_START. A game
+         * can have a placeholder framebuffer until scanout actually begins. */
+        bool scanning = programmed && !vi.black && (registers.status & 3) >= 2 &&
+                        (registers.h_start & 0x3ff) > ((registers.h_start >> 16) & 0x3ff) &&
+                        (registers.v_start & 0x3ff) > ((registers.v_start >> 16) & 0x3ff);
+        uint32_t base = scanning && vi.framebuffer ? recomp_ram_address(s->rt, vi.framebuffer, 1) : 0;
         s->rdp->set_vi(s->gpu, programmed ? &registers : NULL, base);
     }
     if (s->rdp->present(s->gpu))
@@ -327,6 +334,10 @@ bool recomp_renderer_capture(RecompRenderer *s, const char *path) {
 void recomp_renderer_destroy(RecompRenderer *s) {
     if (s) {
         wait_draw(s);
+        if (s->rt->dp_renderer == s) {
+            s->rt->submit_dp_buffer = NULL;
+            s->rt->dp_renderer = NULL;
+        }
         if (s->registered)
             recomp_task_service_remove(s->rt, s);
         recomp_rsp_destroy(&s->rsp);
@@ -347,20 +358,15 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *s, const RecompFrameb
         s->rdp->set_framebuffer_sizes(s->gpu, sizes, count);
 }
 
-bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end, const RecompViRegisters *vi,
-                                uint32_t framebuffer) {
-    if (!vi || (start | end) & 7 || end < start || (vi->status & 3) < 2 || !vi->width)
-        recomp_fail("invalid raw RDP submission", start);
-    uint32_t bytes = end - start;
-    start = recomp_ram_address(s->rt, start, bytes);
-    end = start + bytes;
+static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes) {
+    RecompRenderer *s = opaque;
     wait_draw(s);
-    size_t count = (end - start) / 4;
+    size_t count = bytes / 4;
     uint32_t *words = count ? malloc(count * sizeof(*words)) : NULL;
     if (count && !words)
-        recomp_fail("raw RDP command allocation failed", start);
+        recomp_fail("raw RDP command allocation failed", physical);
     for (size_t i = 0; i < count; i++)
-        words[i] = recomp_load32(s->rt, 0x80000000u | (start + (uint32_t)i * 4));
+        words[i] = recomp_load32(s->rt, 0x80000000u | (physical + (uint32_t)i * 4));
     s->rdp->submit(s->gpu, words, count, true);
     /* The raw DPC caller consumes FULLSYNC and the color image on return. */
     uint64_t elapsed, cpu;
@@ -369,10 +375,19 @@ bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end,
     if (cpu)
         recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS_CPU, cpu, 1);
     free(words);
-    s->rdp->set_vi(s->gpu, vi, recomp_ram_address(s->rt, framebuffer, 1));
-    s->raw_vi = true;
     s->graphics_tasks++;
     return s->rdp->full_sync(s->gpu);
+}
+
+bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end, const RecompViRegisters *vi,
+                                uint32_t framebuffer) {
+    if (!vi || (start | end) & 7 || end < start || (vi->status & 3) < 2 || !vi->width)
+        recomp_fail("invalid raw RDP submission", start);
+    uint32_t bytes = end - start;
+    bool full_sync = submit_dp_buffer(s, recomp_ram_address(s->rt, start, bytes), bytes);
+    s->rdp->set_vi(s->gpu, vi, recomp_ram_address(s->rt, framebuffer, 1));
+    s->raw_vi = true;
+    return full_sync;
 }
 
 void recomp_renderer_mouse_mode(RecompRenderer *s, bool enabled, bool gameplay) {

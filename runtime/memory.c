@@ -562,6 +562,14 @@ void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
                      (uint32_t)recomp_load(rt, stack + 16, 4));
 }
 
+void recomp_os_unmap_tlb(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t index = (uint32_t)ctx->gpr[4];
+    if (index >= 32)
+        recomp_fail("invalid native TLB index", index);
+    rt->page_mappings[index] = (RecompPageMapping){0};
+}
+
 void recomp_os_unmap_tlb_all(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)ctx;
@@ -575,27 +583,10 @@ uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
     if (address % bytes)
         fail_ram("unaligned load", address, bytes);
 #endif
-    uint32_t device_bus = recomp_direct_address(address) ? address & UINT32_C(0x1fffffff) : address;
-    uint64_t device_value;
-    if (device_bus >= rt->rdram_size && rt->device_read && rt->device_read(rt, device_bus, bytes, &device_value))
-        return device_value;
-    /* Some audio managers inline osAiGetLength. Use the same native DMA
-     * state as the SDK hook for this read-only register, including polling
-     * completed buffers. Other hardware accesses still fail below. */
-    if (bytes == 4 &&
-        (address == UINT32_C(0xa4500004) || address == UINT32_C(0x84500004) || address == UINT32_C(0x04500004)))
-        return recomp_ai_state(rt).length;
-    uint32_t bus = address;
-    if (address >= UINT32_C(0x80000000) && address < UINT32_C(0xc0000000))
-        bus &= UINT32_C(0x1fffffff);
-    /* Native PI copies run atomically between guest dispatches. Queued requests
-     * are software messages; no PI bus transfer remains active in guest code. */
-    if (bytes == 4 && bus == UINT32_C(0x04600010) && rt->platform)
-        return 0;
+    uint32_t bus = recomp_direct_address(address) ? address & UINT32_C(0x1fffffff) : address;
     /* Some games read cartridge integrity words directly instead of calling
      * osPiRawReadIo. Use the attached, verified canonical ROM, never RDRAM. */
-    if (address >= UINT32_C(0x80000000) && address < UINT32_C(0xc0000000) && bus >= UINT32_C(0x10000000) &&
-        bus < UINT32_C(0x1fc00000) && rt->rom) {
+    if (recomp_direct_address(address) && bus >= UINT32_C(0x10000000) && bus < UINT32_C(0x1fc00000) && rt->rom) {
         size_t offset = bus - UINT32_C(0x10000000);
         if (offset > rt->rom_size || bytes > rt->rom_size - offset)
             recomp_fail("cartridge read outside attached ROM", address);
@@ -682,9 +673,6 @@ void recomp_store(Runtime *rt, uint32_t address, uint64_t value, unsigned bytes)
     if (address % bytes)
         fail_ram("unaligned store", address, bytes);
 #endif
-    uint32_t device_bus = recomp_direct_address(address) ? address & UINT32_C(0x1fffffff) : address;
-    if (device_bus >= rt->rdram_size && rt->device_write && rt->device_write(rt, device_bus, bytes, value))
-        return;
     uint32_t p = recomp_ram_address_write_slow(rt, address, bytes);
 #if RECOMP_LITTLE_ENDIAN_HOST
     /* A resolver may return backing with a different alignment from the guest

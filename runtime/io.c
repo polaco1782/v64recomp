@@ -18,6 +18,7 @@
 enum {
     PAK_SIZE = 32768,
     PAK_BLOCK_SIZE = 32,
+    JOYBUS_PACKET_SIZE = 64,
     PFS_ERR_NOPACK = 1,
     PFS_ERR_INCONSISTENT = 3,
     PFS_ERR_CONTRFAIL = 4,
@@ -25,6 +26,8 @@ enum {
     PFS_ERR_ID_FATAL = 10,
     PFS_ERR_DEVICE = 11
 };
+
+typedef enum { SI_IDLE, SI_READ_PACKET, SI_WRITE_PACKET } RawSITransfer;
 
 typedef struct ControllerPak {
     uint8_t bytes[PAK_SIZE], bank;
@@ -39,6 +42,11 @@ struct RecompIO {
     uint32_t cont_init_queue, cont_init_messages;
     int32_t cont_init_queue_capacity;
     uint64_t si_transfer_ticks, si_deadline;
+    uint64_t raw_eeprom_deadline;
+    RawSITransfer raw_si;
+    uint32_t raw_si_address;
+    uint8_t raw_packet[JOYBUS_PACKET_SIZE], joybus_packet[JOYBUS_PACKET_SIZE];
+    bool joybus_configured;
     uint8_t eeprom[2048];
     char *path;
     ControllerPak *paks[4];
@@ -100,6 +108,206 @@ static bool pak_present(RecompIO *s, unsigned port) {
     return port < 4 && s->live[port].connected && s->paks[port];
 }
 
+static bool si_busy(const RecompIO *s) {
+    return s->raw_si != SI_IDLE || s->stats.read_pending || s->stats.query_pending;
+}
+
+static void start_si(Runtime *rt, RecompIO *s, uint32_t address) {
+    if (s->si_transfer_ticks) {
+        uint64_t now = recomp_count64(rt);
+        if (s->si_transfer_ticks > UINT64_MAX - now)
+            recomp_fail("SI schedule exhausted", address);
+        s->si_deadline = now + s->si_transfer_ticks;
+    }
+    s->published = false;
+    memcpy(s->pending, s->live, sizeof(s->pending));
+}
+
+static bool save_pak_block(RecompIO *s, ControllerPak *pak, unsigned offset, const uint8_t *data) {
+    uint8_t next[PAK_SIZE];
+    memcpy(next, pak->bytes, sizeof(next));
+    memcpy(next + offset, data, PAK_BLOCK_SIZE);
+    if (!recomp_save_image(pak->path, next, sizeof(next))) {
+        s->stats.persistence_failures++;
+        return false;
+    }
+    memcpy(pak->bytes, next, sizeof(next));
+    s->stats.pak_writes++;
+    return true;
+}
+
+static bool save_eeprom_bytes(RecompIO *s, unsigned offset, const uint8_t *data, unsigned count) {
+    uint8_t next[sizeof(s->eeprom)];
+    memcpy(next, s->eeprom, s->eeprom_size);
+    memcpy(next + offset, data, count);
+    if (!recomp_save_image(s->path, next, s->eeprom_size)) {
+        s->stats.persistence_failures++;
+        return false;
+    }
+    memcpy(s->eeprom, next, s->eeprom_size);
+    s->stats.eeprom_writes++;
+    return true;
+}
+
+/* Joybus uses polynomial division over an aligned address (5 bits) or
+ * a 32-byte block followed by a zero byte (8 bits). */
+static unsigned pak_address_crc(unsigned address) {
+    unsigned crc = 0;
+    for (unsigned bit = 0x8000; bit; bit >>= 1)
+        crc = ((crc << 1) | !!(address & bit)) ^ (crc & 0x10 ? 0x15 : 0);
+    return crc & 31;
+}
+
+static uint8_t pak_data_crc(const uint8_t data[PAK_BLOCK_SIZE]) {
+    uint8_t crc = 0;
+    for (unsigned n = 0; n <= PAK_BLOCK_SIZE; n++) {
+        unsigned v = n < PAK_BLOCK_SIZE ? data[n] : 0;
+        for (unsigned bit = 0x80; bit; bit >>= 1)
+            crc = (uint8_t)(((crc << 1) | !!(v & bit)) ^ (crc & 0x80 ? 0x85 : 0));
+    }
+    return crc;
+}
+
+static bool joybus_controller(RecompIO *s, unsigned port, unsigned tx, unsigned rx, const uint8_t *in, uint8_t *out) {
+    const RecompPad *pad = &s->pending[port];
+    ControllerPak *pak = s->paks[port];
+    if (!pad->connected)
+        return false;
+    if (tx == 1 && rx == 3 && (in[0] == 0 || in[0] == 0xff)) {
+        out[0] = 5;
+        out[1] = 0;
+        out[2] = pak ? 1 : 2;
+        return true;
+    }
+    if (tx == 1 && rx == 4 && in[0] == 1) {
+        pak_set_u16(out, pad->buttons);
+        out[2] = (uint8_t)pad->stick_x;
+        out[3] = (uint8_t)pad->stick_y;
+        return true;
+    }
+    bool write = in[0] == 3;
+    if (!(write ? tx == 35 && rx == 1 : in[0] == 2 && tx == 3 && rx == 33))
+        return false;
+    unsigned encoded = pak_u16(in + 1), address = encoded & ~31u;
+    bool valid = pak && pak_address_crc(address) == (encoded & 31);
+    if (!write) {
+        memset(out, 0, PAK_BLOCK_SIZE);
+        if (valid && address < PAK_SIZE && !pak->bank) {
+            memcpy(out, pak->bytes + address, PAK_BLOCK_SIZE);
+            s->stats.pak_reads++;
+        }
+        out[PAK_BLOCK_SIZE] = pak_data_crc(out) ^ (valid ? 0 : 0xff);
+        return true;
+    }
+    if (valid && address == PAK_SIZE) {
+        /* A single-bank Controller Pak accepts bank zero. */
+        if (!in[3])
+            pak->bank = 0;
+    } else if (valid && address < PAK_SIZE && !pak->bank)
+        valid = save_pak_block(s, pak, address, in + 3);
+    out[0] = pak_data_crc(in + 3) ^ (valid ? 0 : 0xff);
+    return true;
+}
+
+static bool joybus_eeprom(Runtime *rt, RecompIO *s, unsigned tx, unsigned rx, const uint8_t *in, uint8_t *out) {
+    if (!s->eeprom_size)
+        return false;
+    uint64_t now = recomp_count64(rt);
+    bool busy = now < s->raw_eeprom_deadline;
+    if (tx == 1 && rx == 3 && (in[0] == 0 || in[0] == 0xff)) {
+        out[0] = 0;
+        out[1] = s->eeprom_size == 2048 ? 0xc0 : 0x80;
+        out[2] = busy ? 0x80 : 0;
+        return true;
+    }
+    if (tx < 2 || in[1] * 8u >= s->eeprom_size)
+        return false;
+    unsigned offset = in[1] * 8u;
+    if (tx == 2 && rx == 8 && in[0] == 4) {
+        if (busy)
+            memset(out, 0xff, 8);
+        else {
+            memcpy(out, s->eeprom + offset, 8);
+            s->stats.eeprom_reads++;
+        }
+        return true;
+    }
+    if (tx == 10 && rx == 1 && in[0] == 5) {
+        out[0] = 0x80;
+        if (!busy && save_eeprom_bytes(s, offset, in + 2, 8)) {
+            out[0] = 0;
+            uint64_t delay = recomp_clock_frequency(rt) / 500 * 3;
+            s->raw_eeprom_deadline = delay > UINT64_MAX - now ? UINT64_MAX : now + delay;
+        }
+        return true;
+    }
+    return false;
+}
+
+/* This is an SDK service, not PIF firmware or a mapped register device.
+ * The write installs a packet; the read queries the five supported channels.
+ * Keeping the packet lets stock SDK polling issue consecutive reads. */
+static void joybus_run(Runtime *rt, RecompIO *s) {
+    unsigned end = JOYBUS_PACKET_SIZE - 1;
+    uint8_t *p = s->joybus_packet;
+    for (unsigned off = 0, channel = 0; off < end && channel < 5;) {
+        unsigned type = p[off];
+        if (type == 0xfe)
+            break;
+        if (type == 0xff) {
+            off++;
+            continue;
+        }
+        if (type == 0 || type == 0xfd) {
+            off++;
+            channel++;
+            continue;
+        }
+        if (end - off < 2)
+            break;
+        unsigned tx = type & 63, rx = p[off + 1] & 63;
+        if (!tx || !rx || tx + rx > end - off - 2) {
+            p[off + 1] = (uint8_t)(rx | 0x40);
+            break;
+        }
+        /* Tx's high bits mean skip/reset, not a command with side effects. */
+        if (!(type & 0xc0)) {
+            const uint8_t *in = p + off + 2;
+            uint8_t *out = p + off + 2 + tx;
+            bool ok =
+                channel < 4 ? joybus_controller(s, channel, tx, rx, in, out) : joybus_eeprom(rt, s, tx, rx, in, out);
+            p[off + 1] = (uint8_t)(rx | (ok ? 0 : 0x80));
+        }
+        off += 2 + tx + rx;
+        channel++;
+    }
+}
+
+void recomp_os_si_raw_start_dma(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    RecompIO *s = io(rt);
+    unsigned direction = arg(ctx, 0);
+    if (si_busy(s) || direction > 1) {
+        result(ctx, -1);
+        return;
+    }
+    uint32_t addr = arg(ctx, 1) & ~7u;
+    uint32_t physical = direction ? recomp_ram_address(rt, addr, JOYBUS_PACKET_SIZE)
+                                  : recomp_ram_address_write_slow(rt, addr, JOYBUS_PACKET_SIZE);
+    s->raw_si_address = physical | UINT32_C(0x80000000);
+    if (direction)
+        for (unsigned n = 0; n < JOYBUS_PACKET_SIZE; n++)
+            s->raw_packet[n] = (uint8_t)recomp_load8(rt, s->raw_si_address + n);
+    start_si(rt, s, addr);
+    s->raw_si = direction ? SI_WRITE_PACKET : SI_READ_PACKET;
+    result(ctx, 0);
+}
+
+void recomp_os_si_device_busy(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, si_busy(io(rt)));
+}
+
 static bool pak_filesystem_valid(const uint8_t *bytes) {
     const uint8_t *inode = bytes + 256;
     unsigned sum = 0;
@@ -132,22 +340,34 @@ static bool pak_filesystem_valid(const uint8_t *bytes) {
 
 static void poll_io(Runtime *rt) {
     RecompIO *s = io(rt);
-    if (!s->stats.read_pending && !s->stats.query_pending)
+    if (!si_busy(s))
         return;
     if (s->si_transfer_ticks && recomp_count64(rt) < s->si_deadline)
         return;
     if (!s->published) {
-        memcpy(s->stats.query_pending ? s->query_result : s->result, s->pending, sizeof(s->result));
+        if (s->raw_si == SI_WRITE_PACKET) {
+            memcpy(s->joybus_packet, s->raw_packet, sizeof(s->joybus_packet));
+            /* CIC/firmware commands are outside this SDK fallback. */
+            s->joybus_configured = s->joybus_packet[63] == 1;
+            if (s->joybus_configured)
+                s->joybus_packet[63] = 0;
+        } else if (s->raw_si == SI_READ_PACKET) {
+            if (s->joybus_configured)
+                joybus_run(rt, s);
+            recomp_copy_to_ram(rt, s->raw_si_address, s->joybus_packet, sizeof(s->joybus_packet));
+        } else
+            memcpy(s->stats.query_pending ? s->query_result : s->result, s->pending, sizeof(s->result));
         s->published = true;
         if (s->stats.read_pending)
             s->stats.reads_completed++;
-        else
+        else if (s->stats.query_pending)
             s->stats.queries_completed++;
     }
     if (recomp_event_post(rt, 5)) {
         s->stats.si_events++;
         s->stats.read_pending = false;
         s->stats.query_pending = false;
+        s->raw_si = SI_IDLE;
     }
 }
 
@@ -393,17 +613,13 @@ static void transfer_pak(Runtime *rt, MipsContext *ctx, bool write_data) {
             result(ctx, 0);
             return;
         }
-        uint8_t next[PAK_SIZE];
-        memcpy(next, pak->bytes, sizeof(next));
+        uint8_t data[PAK_BLOCK_SIZE];
         for (unsigned n = 0; n < PAK_BLOCK_SIZE; n++)
-            next[block * PAK_BLOCK_SIZE + n] = (uint8_t)recomp_load(rt, address + n, 1);
-        if (!recomp_save_image(pak->path, next, sizeof(next))) {
-            s->stats.persistence_failures++;
+            data[n] = recomp_load8(rt, address + n);
+        if (!save_pak_block(s, pak, block * PAK_BLOCK_SIZE, data)) {
             result(ctx, PFS_ERR_CONTRFAIL);
             return;
         }
-        memcpy(pak->bytes, next, sizeof(next));
-        s->stats.pak_writes++;
     } else {
         recomp_copy_to_ram(rt, address, pak->bytes + block * PAK_BLOCK_SIZE, PAK_BLOCK_SIZE);
         s->stats.pak_reads++;
@@ -492,7 +708,7 @@ void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
     /* Finish an earlier asynchronous transfer without consuming its event or
      * discarding its input snapshot. Guest execution is serialized once idle. */
-    while (s->stats.read_pending || s->stats.query_pending)
+    while (si_busy(s))
         recomp_thread_yield(rt);
     if (s->max_channels)
         recomp_ram_address(rt, status, s->max_channels * 4);
@@ -514,18 +730,11 @@ void recomp_os_cont_start_read(Runtime *rt, MipsContext *ctx) {
     if (!s->initialized)
         recomp_fail("controller read before osContInit", ctx->pc);
     recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
-    if (s->stats.read_pending || s->stats.query_pending) {
+    if (si_busy(s)) {
         result(ctx, -1);
         return;
     }
-    memcpy(s->pending, s->live, sizeof(s->pending));
-    s->published = false;
-    if (s->si_transfer_ticks) {
-        uint64_t now = recomp_count64(rt);
-        if (s->si_transfer_ticks > UINT64_MAX - now)
-            recomp_fail("SI schedule exhausted", ctx->pc);
-        s->si_deadline = now + s->si_transfer_ticks;
-    }
+    start_si(rt, s, ctx->pc);
     s->stats.read_pending = true;
     s->stats.reads_started++;
     result(ctx, 0);
@@ -556,18 +765,11 @@ void recomp_os_cont_start_query(Runtime *rt, MipsContext *ctx) {
     if (!s->initialized)
         recomp_fail("controller query before osContInit", ctx->pc);
     recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
-    if (s->stats.read_pending || s->stats.query_pending) {
+    if (si_busy(s)) {
         result(ctx, -1);
         return;
     }
-    memcpy(s->pending, s->live, sizeof(s->pending));
-    s->published = false;
-    if (s->si_transfer_ticks) {
-        uint64_t now = recomp_count64(rt);
-        if (s->si_transfer_ticks > UINT64_MAX - now)
-            recomp_fail("SI schedule exhausted", ctx->pc);
-        s->si_deadline = now + s->si_transfer_ticks;
-    }
+    start_si(rt, s, ctx->pc);
     s->stats.query_pending = true;
     s->stats.queries_started++;
     result(ctx, 0);
@@ -683,7 +885,7 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
     RECOMP_LOG("save",
                "EEPROM %s block=%" PRIu32 " offset=0x%04" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32 " path=%s",
                write_data ? "write" : "read", block, block * 8, address, count, s->path ? s->path : "memory");
-    if (!s->eeprom_size || s->stats.read_pending || s->stats.query_pending) {
+    if (!s->eeprom_size || si_busy(s)) {
         RECOMP_LOG("save", "EEPROM transfer rejected: absent device or SI busy result=8");
         result(ctx, 8);
         return;
@@ -699,18 +901,14 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
     }
     recomp_ram_address(rt, address, count);
     if (write_data) {
-        uint8_t next[2048];
-        memcpy(next, s->eeprom, sizeof(next));
+        uint8_t data[sizeof(s->eeprom)];
         for (uint32_t n = 0; n < count; n++)
-            next[block * 8 + n] = (uint8_t)recomp_load(rt, address + n, 1);
-        if (!recomp_save_image(s->path, next, s->eeprom_size)) {
+            data[n] = recomp_load8(rt, address + n);
+        if (!save_eeprom_bytes(s, block * 8, data, count)) {
             RECOMP_LOG("save", "EEPROM write failed: persistence failure result=-1");
-            s->stats.persistence_failures++;
             result(ctx, -1);
             return;
         }
-        memcpy(s->eeprom, next, sizeof(next));
-        s->stats.eeprom_writes++;
     } else {
         recomp_copy_to_ram(rt, address, s->eeprom + block * 8, count);
         s->stats.eeprom_reads++;

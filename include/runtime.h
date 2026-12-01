@@ -100,6 +100,7 @@ void recomp_queue_create(Runtime *, uint32_t object, uint32_t messages, int32_t 
 int32_t recomp_queue_send(Runtime *, uint32_t object, uint32_t message, int32_t flag, bool jam);
 int32_t recomp_queue_recv(Runtime *, uint32_t object, uint32_t destination, int32_t flag);
 int32_t recomp_queue_peek(Runtime *, uint32_t object, uint32_t *message);
+void recomp_resume_pi_event(Runtime *, uint32_t event_slot);
 void recomp_event_bind(Runtime *, uint32_t event, uint32_t queue, uint32_t message);
 /* event_post may be called from backend worker threads. Returns false if
  * the bounded pending FIFO is full or the event ID is invalid. Delivery runs
@@ -169,7 +170,9 @@ typedef struct RecompViRegisters {
         y_scale;
 } RecompViRegisters;
 
-/* Snapshot field-zero VI registers from the guest OSViMode. False before a mode is set. */
+RecompViRegisters recomp_vi_mode_registers(Runtime *, uint32_t mode, unsigned field);
+bool recomp_vi_latched_registers(Runtime *, RecompViRegisters *);
+/* Snapshot the current scanout. False before a mode is set. */
 bool recomp_vi_registers(Runtime *, RecompViRegisters *);
 
 typedef struct RecompAiState {
@@ -180,6 +183,7 @@ typedef struct RecompAiState {
 } RecompAiState;
 
 RecompAiState recomp_ai_state(Runtime *);
+uint32_t recomp_read_ai_length(Runtime *, uint32_t address);
 /* Next VI or AI completion in counter ticks, or UINT64_MAX when inactive.
  * Query after running the scheduler; this does not itself deliver events. */
 uint64_t recomp_platform_next_deadline(Runtime *);
@@ -197,8 +201,10 @@ void recomp_ai_pause_output(Runtime *, bool paused);
 void recomp_os_ai_set_frequency(Runtime *, MipsContext *);
 void recomp_os_ai_set_next_buffer(Runtime *, MipsContext *);
 void recomp_os_ai_get_length(Runtime *, MipsContext *);
+void recomp_os_ai_device_busy(Runtime *, MipsContext *);
 void recomp_os_ai_get_status(Runtime *, MipsContext *);
 void recomp_os_pi_get_cmd_queue(Runtime *, MipsContext *);
+uint32_t recomp_virtual_to_physical(Runtime *, uint32_t address);
 void recomp_os_virtual_to_physical(Runtime *, MipsContext *);
 void recomp_os_disable_int(Runtime *, MipsContext *);
 void recomp_os_restore_int(Runtime *, MipsContext *);
@@ -238,6 +244,8 @@ bool recomp_io_init(Runtime *, const RecompIOConfig *);
 void recomp_io_destroy(Runtime *);
 bool recomp_input_set(Runtime *, unsigned, const RecompPad *);
 RecompIOStats recomp_io_stats(Runtime *);
+void recomp_os_si_raw_start_dma(Runtime *, MipsContext *);
+void recomp_os_si_device_busy(Runtime *, MipsContext *);
 void recomp_os_cont_init(Runtime *, MipsContext *);
 void recomp_os_cont_reset(Runtime *, MipsContext *);
 void recomp_os_cont_start_read(Runtime *, MipsContext *);
@@ -263,6 +271,11 @@ void recomp_os_set_time(Runtime *, MipsContext *);
 void recomp_os_set_timer(Runtime *, MipsContext *);
 void recomp_os_stop_timer(Runtime *, MipsContext *);
 void recomp_os_create_vi_manager(Runtime *, MipsContext *);
+void recomp_os_vi_swap_context(Runtime *, MipsContext *, uint32_t);
+void recomp_os_vi_swap_context_offset(Runtime *, MipsContext *, uint32_t, uint32_t);
+void recomp_os_vi_swap_context_gcc(Runtime *, MipsContext *, uint32_t);
+void recomp_os_vi_swap_context_offset_gcc(Runtime *, MipsContext *, uint32_t, uint32_t);
+void recomp_os_vi_get_current_field(Runtime *, MipsContext *);
 void recomp_os_vi_set_mode(Runtime *, MipsContext *);
 void recomp_os_vi_set_x_scale(Runtime *, MipsContext *);
 void recomp_os_vi_set_y_scale(Runtime *, MipsContext *);
@@ -273,8 +286,7 @@ void recomp_os_vi_swap_buffer(Runtime *, MipsContext *);
 void recomp_os_vi_get_current_framebuffer(Runtime *, MipsContext *);
 void recomp_os_vi_get_next_framebuffer(Runtime *, MipsContext *);
 void recomp_os_vi_get_current_mode(Runtime *, MipsContext *);
-void recomp_os_set_int_mask(Runtime *, MipsContext *);
-void recomp_os_set_int_mask_global(Runtime *, MipsContext *);
+void recomp_os_set_int_mask_at(Runtime *, MipsContext *, uint32_t global_address);
 void recomp_os_pfs_init_pak(Runtime *, MipsContext *);
 void recomp_os_pfs_is_plug(Runtime *, MipsContext *);
 void recomp_os_pfs_get_status(Runtime *, MipsContext *);
@@ -286,8 +298,21 @@ void recomp_os_motor_start(Runtime *, MipsContext *);
 void recomp_os_motor_stop(Runtime *, MipsContext *);
 void recomp_os_create_pi_manager(Runtime *, MipsContext *);
 void recomp_os_pi_start_dma(Runtime *, MipsContext *);
+void recomp_os_pi_raw_read_io_at(Runtime *, MipsContext *, uint32_t);
+void recomp_os_pi_raw_write_io_at(Runtime *, MipsContext *, uint32_t);
+void recomp_os_gio_raw_interrupt(Runtime *, MipsContext *);
 void recomp_os_pi_raw_read_io(Runtime *, MipsContext *);
-void recomp_os_pi_raw_start_dma(Runtime *, MipsContext *);
+void recomp_os_pi_raw_start_dma_at(Runtime *, MipsContext *, uint32_t rom_base_address);
+void recomp_os_epi_raw_write_io(Runtime *, MipsContext *);
+void recomp_os_epi_raw_read_io_handle(Runtime *, MipsContext *, uint32_t handle_table);
+void recomp_os_epi_raw_write_io_handle(Runtime *, MipsContext *, uint32_t handle_table);
+void recomp_os_epi_raw_read_io_timing(Runtime *, MipsContext *, uint32_t handle_table);
+void recomp_os_epi_raw_write_io_timing(Runtime *, MipsContext *, uint32_t handle_table);
+void recomp_os_epi_raw_start_dma(Runtime *, MipsContext *);
+void recomp_os_epi_raw_start_dma_handle(Runtime *, MipsContext *, uint32_t handle_table);
+void recomp_os_epi_raw_start_dma_timing(Runtime *, MipsContext *, uint32_t handle_table);
+void recomp_os_leo_abnormal_resume(Runtime *, MipsContext *, uint32_t, uint32_t, uint32_t);
+void recomp_os_leo_abnormal_resume_table(Runtime *, MipsContext *, uint32_t, uint32_t, uint32_t);
 void recomp_os_pi_get_status(Runtime *, MipsContext *);
 
 void recomp_os_memcpy(Runtime *, MipsContext *);
@@ -347,6 +372,7 @@ bool recomp_task_complete(Runtime *, uint64_t, RecompTaskCompletion);
 bool recomp_task_finish_without_dp(Runtime *, uint64_t);
 RecompTaskStats recomp_task_stats(Runtime *);
 bool recomp_task_snapshot(Runtime *, RecompTask *);
+void recomp_os_after_pre_nmi(Runtime *, MipsContext *);
 void recomp_os_sp_task_load(Runtime *, MipsContext *);
 void recomp_os_sp_task_start_go(Runtime *, MipsContext *);
 void recomp_os_sp_task_yield(Runtime *, MipsContext *);
@@ -368,6 +394,9 @@ void recomp_os_recv_mesg(Runtime *, MipsContext *);
 void recomp_os_set_event_mesg(Runtime *, MipsContext *);
 void recomp_os_writeback_dcache_all(Runtime *, MipsContext *);
 void recomp_os_cache_range(Runtime *, MipsContext *);
+void recomp_os_dp_device_busy(Runtime *, MipsContext *);
+void recomp_os_sp_device_busy(Runtime *, MipsContext *);
+void recomp_os_dp_set_next_buffer(Runtime *, MipsContext *);
 void recomp_os_dp_set_status(Runtime *, MipsContext *);
 void recomp_os_dp_get_status(Runtime *, MipsContext *);
 void recomp_os_dp_get_counters(Runtime *, MipsContext *);
@@ -375,6 +404,7 @@ void recomp_os_dp_get_counters(Runtime *, MipsContext *);
 void recomp_map_pages(Runtime *, unsigned, uint32_t, uint32_t, uint32_t, uint32_t);
 void recomp_unmap_pages(Runtime *);
 void recomp_os_map_tlb(Runtime *, MipsContext *);
+void recomp_os_unmap_tlb(Runtime *, MipsContext *);
 void recomp_os_unmap_tlb_all(Runtime *, MipsContext *);
 
 #ifdef __cplusplus

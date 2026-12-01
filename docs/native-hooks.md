@@ -35,12 +35,11 @@ policy; each game supplies its own verified gameplay gate and angle adapter.
 ## Native replacements
 
 `tools/symbols.json` is the shared symbol database for every game, organized
-alphabetically by symbol. Each entry groups verified `native_signatures`,
+alphabetically by symbol. Each entry groups verified `native_signatures` and `inline_load_signatures`,
 imported `sdk_signatures`, and library `callers` / `callees` indexes.
-`tools/native_hooks.py` reads only `native_signatures` and finds complete known
-routine bodies within the ROM's configured load regions. An instruction prefix
-narrows the search; the entire
-body must match its SHA-256 before it is bound to a shared native handler.
+`tools/native_hooks.py` finds complete known routine bodies from `native_signatures`
+within the ROM's configured load regions. An instruction prefix narrows the search.
+The entire body must match its SHA-256 before it is bound to a shared native handler.
 Addresses are discovered from the ROM and are not stored in the catalog.
 
 The catalog covers standard OS services for threads, queues, events, clocks,
@@ -66,10 +65,100 @@ Game TOML `hooks` entries take precedence at their explicit address. Reserve
 them for game-specific customization and special game or hardware behavior.
 For example, GoldenEye and Shadow Man retain their custom cache/TLB and startup
 adapters. Existing fingerprints still validate those overrides.
-Audio managers that inline `osAiGetLength` can read the 32-bit AI length
-register through `recomp_load`; its physical, KSEG0 and KSEG1 addresses use the
-same polled native DMA state as the SDK hook. Other direct hardware accesses
-remain unsupported.
+
+Register inline OS reads under their service in `tools/symbols.json` using
+`inline_load_signatures`. Each signature identifies the containing function by
+size, prefix and full-body SHA-256, then specifies its `lw` instructions by
+byte offset and exact word. Generation resolves these offsets against the
+discovered function and verifies instruction ownership and destination.
+Game-specific reads such as Conker's cartridge check can use
+`[[word_load_hooks]]` in the game's profile. The generated call passes the effective
+guest address to
+`uint32_t handler(Runtime *, uint32_t address)` and sign-extends the returned
+word. A load in a branch-likely delay slot runs only on the taken path.
+Each handler checks the address before reading its native data source.
+
+Duke Nukem 64, Perfect Dark and Conker use checked loads for the same polled
+DMA length as `osAiGetLength`. Conker's cartridge check reads the attached ROM
+and executes the original comparison. Bad Apple's pinned movie sequences
+submit PCM and RDP work directly.
+
+Native cartridge transfers complete before guest execution resumes.
+`osPiGetStatus` therefore returns zero. For inline polls and acknowledgements,
+`constant_word_accesses` in `tools/symbols.json` binds individual instructions
+after matching the complete owner. At execution the generated C checks the
+effective address. A load returns the recorded word. A store checks the
+recorded value and completes without updating a register. Branch and delay
+slot rules apply to both. The shared CPU memory path has no PI register map.
+
+The four checked `__osLeoAbnormalResume` variants read the disk handle's
+control shadow, notify the PI queue if it has space, and restore bits
+`0x00100401` in the guest interrupt mask. A waiting thread becomes runnable
+after the message arrives and can run at the next dispatch. The
+`jal_body` signature checks the complete notification callee and identifies
+the linked event slot or table inside it.
+
+Raw PI DMA delivers one PI event after the transfer. Each checked
+`osPiRawStartDma` reads the linked `osRomBase` that the IPL initializes.
+DMA advances from the translated DRAM start in physical memory and shares
+SRAM storage with queued DMA. Extended DMA obtains the cartridge base from
+the PI handle and the length from the fifth o32 argument.
+1080° and Nightmare Creatures update the SDK's current handle pointer for the
+selected domain. Ocarina of Time and Perfect Dark update the cached timing
+fields when the handle type changes. For a native routine that needs a linked
+guest global, `address_offsets` identifies the LUI and signed load, store or ADDIU
+displacement within its fingerprinted body. A second pair supplies a second
+linked global when the SDK variant needs one. The generated binding reads any
+relocated operands from the loaded code, including 1080°'s bootup USO.
+The raw extended PI word routines take the handle, device offset and word or
+output pointer in `a0..a2`. They share SRAM with PI DMA and complete without
+posting a PI event. Reads also support the attached cartridge ROM. The native
+platform has no 64DD attached, so writes to its windows have no device effect
+and reads repeat the low 16 address bits. Other device protocols require a
+device-specific implementation. The absent-device read value follows the
+undriven bus after address selection. [PI bus reference](https://github.com/ares-emulator/ares/blob/master/ares/n64/pi/bus.hpp)
+
+The signatures preserve the SDK variant's
+handle selection or timing cache. Nightmare Creatures' absolute jumps must
+also reach the recorded offsets inside the matched body.
+
+The checked plain PI word routines in 1080° and Nightmare Creatures use the
+linked `osRomBase` and take the device offset and data or output pointer in
+`a0..a1`. The GIO interrupt routine in Donald Duck and Rayman 2 waits for
+PI, writes to the development-board port, and waits again. That port has no
+device attached on the retail configuration.
+
+The checked `__osViSwapContext` bindings require all three address translation
+calls to resolve to `osVirtualToPhysical`. At a swap the native VI service
+selects the mode's current field, applies scaling, black, repeat-line and fade,
+and publishes the scanout settings. It also rotates the guest pointers and
+copies the full 48-byte context. Three variants read an additional linked
+vertical-start adjustment. On the first explicit swap, an empty guest mode
+inherits the settings already supplied to the native manager. Subsequent VI
+setters update the pending guest context. While VI output is black, the
+renderer can leave a placeholder framebuffer unresolved. Interlaced retraces
+advance the field sampled by `osViGetCurrentField`.
+
+The checked `osAfterPreNMI` wrappers pass zero to `__osSpSetPc`. Both the
+wrapper and its JAL destination must match their full ROM fingerprints in the
+same section. The native service checks for SP completion and returns −1 while
+SP is running. The next compiled RSP bootstrap starts at offset zero.
+The checked SDK interrupt-mask routines use the same mechanism to locate
+`__OSGlobalIntMask` and filter the CPU and RCP masks.
+
+The checked `osDpSetNextBuffer` bodies translate the command pointer in
+`a0` and use the low word of the aligned 64-bit byte count in `a3`.
+The shared renderer reads consecutive physical RDRAM from the aligned DPC
+start to the aligned end. A full sync posts a DP event after writeback.
+The ordered `jal_callees` in each submission signature require checked
+bodies for the busy query and both address translations in the same mapped
+section. This excludes identical Turok ROM bytes mapped at a guest address
+where the JAL instructions reach different targets.
+`__osDpDeviceBusy` tests command-fetch DMA (mask `0x100`), and
+`__osSpDeviceBusy` tests SP DMA and I/O (mask `0x1c`). Native transfers
+finish fetching before the CPU can poll, so both return zero even when a
+draw or its completion event is still pending.
+
 An unknown routine without an explicit override keeps its translated CPU code.
 EEPROM services include the blocking eight-byte `osEepromRead`/`osEepromWrite`
 calls as well as the long transfers. The single-block ABI has three arguments;
@@ -118,6 +207,25 @@ state. A disconnected channel receives the no-response error and retains its
 other fields, matching the SDK decoder. Reset consumes its own completion
 notifications internally, so it leaves no additional SI message for the caller.
 Hexen US's complete `0x80058050..0x80058148` body is recognized by the catalog.
+
+Verified `__osSiRawStartDma` and `__osSiDeviceBusy` variants also have a shared
+fallback. It handles the SDK's 64-byte Joybus packets for controller status
+and input, single-bank Controller Pak and cartridge EEPROM, using the same
+in-memory devices and save files as the higher-level hooks. Each transfer
+completes through the normal SI event and configured delay, and busy requests
+are rejected. Existing higher-level hooks remain preferred. This does not
+implement SI registers, PIF boot firmware, CIC, or unsupported accessories.
+
+Run the ROM-free regression check:
+
+```sh
+cmake -S . -B build/host -DRECOMP_GAME=none
+cmake --build build/host --target recomp_check_si
+build/host/bin/recomp_check_si
+```
+
+Optional arguments are paths to isolated EEPROM and Controller Pak images;
+the test writes a block in each file.
 
 ## Importing and organizing SDK symbols
 

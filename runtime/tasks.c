@@ -258,6 +258,20 @@ static void buffer(Runtime *rt, uint32_t address, uint32_t bytes, bool required,
         recomp_ram_address(rt, address, bytes ? bytes : 1);
 }
 
+static void poll_sp_on_host(Runtime *rt, void *unused) {
+    (void)unused;
+    poll_tasks(rt);
+}
+
+void recomp_os_after_pre_nmi(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    /* Each compiled bootstrap starts at IMEM offset zero. The SDK can
+     * reset to that entry as soon as SP halts, even with DP outstanding. */
+    if (rt->tasks && rt->tasks->active)
+        recomp_on_host(rt, poll_sp_on_host, NULL);
+    mips_set(ctx, 2, rt->tasks && rt->tasks->active ? mips_s32(UINT32_MAX) : 0);
+}
+
 static void wait_sp_load_on_host(Runtime *rt, void *opaque) {
     uint32_t object = *(uint32_t *)opaque;
     /* SDK __osSpSetPc retries until SP_STATUS_HALT. A queued SP completion

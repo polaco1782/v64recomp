@@ -19,7 +19,6 @@ static GoldenEyePager pager;
 static RecompGameOptions options;
 static bool reached_graphics;
 static uint64_t live_guest_origin;
-static uint32_t interrupt_mask = 0x3fff01;
 /* Shared verified GoldenEye startup hooks. Include once in each game driver. */
 static bool initialized;
 static void (*ge_initialize_services)(Runtime *);
@@ -68,65 +67,11 @@ void recomp_ge_prepare_context(Runtime *rt, MipsContext *ctx) {
     (void)ctx;
 }
 
-void recomp_ge_unmap_tlb(Runtime *rt, MipsContext *ctx) {
-    uint32_t index = (uint32_t)ctx->gpr[4];
-    recomp_game_require(index < 32, "GoldenEye invalid unmap index", index);
-    rt->page_mappings[index] = (RecompPageMapping){0};
-}
-
-void recomp_ge_pi_raw_dma(Runtime *rt, MipsContext *ctx) {
-    uint32_t direction = (uint32_t)ctx->gpr[4], offset = (uint32_t)ctx->gpr[5];
-    uint32_t address = (uint32_t)ctx->gpr[6], bytes = (uint32_t)ctx->gpr[7];
-    if (offset >= 0x10000000 && offset < 0x20000000)
-        offset -= 0x10000000;
-    recomp_game_require(direction == 0 && offset <= rt->rom_size && bytes <= rt->rom_size - offset,
-                        "GoldenEye unsupported raw PI DMA", offset);
-    recomp_copy_to_ram(rt, address, rt->rom + offset, bytes);
-    mips_set(ctx, 2, 0);
-}
-
-void recomp_ge_pi_status(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    mips_set(ctx, 2, 0); /* Raw ROM copy above completes synchronously. */
-}
-
-void recomp_ge_cache(Runtime *rt, MipsContext *ctx) {
-    /* SDK cache invalidation accepts entire virtual address ranges as well
-     * as loaded pointers. Native RAM/backends share coherent host storage. */
-    (void)rt;
-    (void)ctx;
-}
-
 void recomp_ge_tlb_hi(Runtime *rt, MipsContext *ctx) {
     unsigned index = (unsigned)ctx->gpr[4];
     recomp_game_require(index < 32, "GoldenEye TLB index invalid", index);
     RecompPageMapping *m = &rt->page_mappings[index];
     mips_set(ctx, 2, mips_s32(m->installed ? m->virtual_base : 0x80000000));
-}
-
-void recomp_ge_int_mask(Runtime *rt, MipsContext *ctx) {
-    uint32_t previous = interrupt_mask;
-    interrupt_mask = (uint32_t)ctx->gpr[4];
-    rt->interrupts_disabled = !(interrupt_mask & 1);
-    mips_set(ctx, 2, mips_s32(previous));
-}
-
-void recomp_ge_dp_counters(Runtime *rt, MipsContext *ctx) {
-    /* No RDP work precedes the startup graphics boundary. */
-    uint32_t address = (uint32_t)ctx->gpr[4];
-    for (unsigned i = 0; i < 4; i++)
-        recomp_store(rt, address + i * 4, 0, 4);
-}
-
-void recomp_ge_dp_status(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    (void)ctx;
-    /* The RDP command sink completes synchronously; counter reset, freeze and flush
-     * requests do not leave an asynchronous hardware operation outstanding. */
-}
-
-void recomp_ge_vi_framebuffer(Runtime *rt, MipsContext *ctx) {
-    mips_set(ctx, 2, mips_s32(recomp_vi_state(rt).framebuffer));
 }
 
 void recomp_ge_vi_repeat_line(Runtime *rt, MipsContext *ctx) {

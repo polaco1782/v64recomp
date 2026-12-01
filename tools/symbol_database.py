@@ -22,14 +22,7 @@ def name(value, label: str = 'symbol') -> str:
     return value
 
 
-def normalize_native(record: dict) -> dict:
-    if not isinstance(record, dict):
-        raise RecompError('invalid native signature')
-    if set(record) - {'handler', 'body_size', 'sha256', 'expected_words', 'notes'}:
-        raise RecompError('unknown native signature fields')
-    handler = record.get('handler')
-    if not isinstance(handler, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', handler):
-        raise RecompError('invalid native handler')
+def body_identity(record: dict) -> dict:
     size = integer(record.get('body_size'), 'native body size')
     words = record.get('expected_words')
     digest = record.get('sha256')
@@ -37,12 +30,104 @@ def normalize_native(record: dict) -> dict:
             or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)):
         raise RecompError('invalid complete-body native fingerprint')
     words = [integer(w, 'native instruction word') for w in words]
-    result = dict(handler=handler, body_size=size, sha256=digest, expected_words=words)
+    return dict(body_size=size, sha256=digest, expected_words=words)
+
+
+def normalize_native(record: dict) -> dict:
+    if not isinstance(record, dict):
+        raise RecompError('invalid native signature')
+    if set(record) - {'handler', 'body_size', 'sha256', 'expected_words', 'notes', 'address_offsets', 'jal_callees',
+                      'local_jump_targets', 'jal_body'}:
+        raise RecompError('unknown native signature fields')
+    handler = record.get('handler')
+    if not isinstance(handler, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', handler):
+        raise RecompError('invalid native handler')
+    result = dict(handler=handler, **body_identity(record))
+    size = result['body_size']
+    if 'jal_body' in record:
+        callee = record['jal_body']
+        if not isinstance(callee, dict) or set(callee) - {'body_size', 'sha256', 'address_offsets'} or not {'body_size', 'sha256'} <= set(callee):
+            raise RecompError('native JAL requires a complete callee fingerprint')
+        callee_size = integer(callee['body_size'], 'native callee size')
+        if (not callee_size or callee_size % 4 or not isinstance(callee['sha256'], str)
+                or not re.fullmatch(r'[0-9a-f]{64}', callee['sha256'])):
+            raise RecompError('invalid native callee fingerprint')
+        result['jal_body'] = dict(body_size=callee_size, sha256=callee['sha256'])
+        if 'address_offsets' in callee:
+            pair = callee['address_offsets']
+            if (not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1] or
+                    any(type(i) is not int or not 0 <= i < callee_size or i % 4 for i in pair)):
+                raise RecompError('invalid native callee address offsets')
+            result['jal_body']['address_offsets'] = pair
+    if 'local_jump_targets' in record:
+        targets = record['local_jump_targets']
+        if not isinstance(targets, list) or not targets or len(targets) > size // 4:
+            raise RecompError('invalid local jump target list')
+        for offset in targets:
+            if integer(offset, 'local jump target') >= size or offset % 4:
+                raise RecompError('local jump target outside signature body')
+        result['local_jump_targets'] = targets
+    if 'jal_callees' in record:
+        callees = record['jal_callees']
+        if not isinstance(callees, list) or not callees or len(callees) > size // 4:
+            raise RecompError('native JAL callees must be a nonempty list within the body')
+        result['jal_callees'] = [name(callee, 'native JAL callee') for callee in callees]
+    if 'address_offsets' in record:
+        offsets = record['address_offsets']
+        if not isinstance(offsets, list) or len(offsets) not in (2, 4):
+            raise RecompError('native address requires one or two HI16/LO16 instruction pairs')
+        for offset in offsets:
+            integer(offset, 'native address instruction offset')
+            if offset % 4 or offset >= size:
+                raise RecompError('native address instruction outside signature body')
+        if any(hi == lo for hi, lo in zip(offsets[::2], offsets[1::2])):
+            raise RecompError('native address requires distinct HI16/LO16 instructions')
+        result['address_offsets'] = offsets
     if record.get('notes'):
         if not isinstance(record['notes'], list):
             raise RecompError('native signature notes must be a list')
         result['notes'] = sorted({name(n, 'signature note') for n in record['notes']})
     return result
+
+
+def normalize_inline_load(record: dict) -> dict:
+    if not isinstance(record, dict):
+        raise RecompError('invalid inline load signature')
+    if 'address_offsets' in record or 'jal_callees' in record or 'local_jump_targets' in record or 'jal_body' in record:
+        raise RecompError('inline load cannot bind a native address argument or callees')
+    body = normalize_native({k: v for k, v in record.items() if k != 'sites'})
+    sites = record.get('sites')
+    if not isinstance(sites, list) or not sites:
+        raise RecompError('inline load signature requires sites')
+    words = {}
+    for site in sites:
+        if not isinstance(site, dict) or set(site) != {'offset', 'expected_word'}:
+            raise RecompError('invalid inline load site')
+        offset = integer(site['offset'], 'inline load offset')
+        word = integer(site['expected_word'], 'inline load instruction')
+        if offset % 4 or offset >= body['body_size'] or offset in words or word >> 26 != 0x23 or not (word >> 16 & 31):
+            raise RecompError('invalid or duplicate inline lw instruction')
+        words[offset] = word
+    return dict(body, sites=[dict(offset=k, expected_word=v) for k, v in sorted(words.items())])
+
+
+def normalize_constant_access(record: dict) -> dict:
+    if not isinstance(record, dict) or set(record) != {'body_size', 'sha256', 'expected_words', 'address', 'sites'}:
+        raise RecompError('invalid constant word access signature')
+    result = body_identity(record)
+    address = integer(record['address'], 'constant word address')
+    if address % 4 or not isinstance(record['sites'], list) or not record['sites']:
+        raise RecompError('invalid constant word address or sites')
+    sites = []
+    for site in record['sites']:
+        if not isinstance(site, dict) or set(site) != {'offset', 'expected_word', 'value'}:
+            raise RecompError('invalid constant word access site')
+        off = integer(site['offset'], 'constant access offset')
+        word = integer(site['expected_word'], 'constant access instruction')
+        if off % 4 or off >= result['body_size'] or word >> 26 not in (0x23, 0x2b):
+            raise RecompError('invalid constant word instruction')
+        sites.append(dict(offset=off, expected_word=word, value=integer(site['value'], 'constant access value')))
+    return dict(result, address=address, sites=sorted(sites, key=lambda s: s['offset']))
 
 
 def normalize_sdk(record: dict, sources: dict) -> dict:
@@ -114,14 +199,15 @@ def reorganize(database: dict) -> dict:
     result = {}
     native_owners = {}
     native_prefixes = {}
+    inline_sites = set()
     for symbol, entry in symbols.items():
         name(symbol)
         if not isinstance(entry, dict):
             raise RecompError('invalid symbol entry')
-        if set(entry) - {'native_signatures', 'sdk_signatures', 'callers', 'callees'}:
+        if set(entry) - {'native_signatures', 'inline_load_signatures', 'constant_word_accesses', 'sdk_signatures', 'callers', 'callees'}:
             raise RecompError('unknown symbol entry fields')
         natives, sdk = {}, {}
-        for field in ('native_signatures', 'sdk_signatures'):
+        for field in ('native_signatures', 'inline_load_signatures', 'constant_word_accesses', 'sdk_signatures'):
             if not isinstance(entry.get(field, []), list):
                 raise RecompError(f'{field} must be a list')
         for raw in entry.get('native_signatures', []):
@@ -134,7 +220,8 @@ def reorganize(database: dict) -> dict:
                     del record['notes']
             natives[key] = record
             identity = (record['body_size'], record['sha256'])
-            owner = (symbol, record['handler'])
+            owner = (symbol, record['handler'], tuple(record.get('address_offsets', [])),
+                     tuple(record.get('jal_callees', [])), tuple(record.get('local_jump_targets', [])), record.get('jal_body'))
             if identity in native_owners and native_owners[identity] != owner:
                 raise RecompError('conflicting native bindings for a complete body')
             prefix = tuple(record['expected_words'])
@@ -142,16 +229,28 @@ def reorganize(database: dict) -> dict:
                 raise RecompError('conflicting native prefixes for a complete body')
             native_owners[identity] = owner
             native_prefixes[identity] = prefix
+        inline_loads = [normalize_inline_load(raw) for raw in entry.get('inline_load_signatures', [])]
+        constants = [normalize_constant_access(raw) for raw in entry.get('constant_word_accesses', [])]
+        for record in inline_loads + constants:
+            for site in record['sites']:
+                key = (record['sha256'], site['offset'])
+                if key in inline_sites:
+                    raise RecompError('duplicate inline load binding for a complete body')
+                inline_sites.add(key)
         for raw in entry.get('sdk_signatures', []):
             record = normalize_sdk(raw, sources)
             key = sdk_key(record)
             if key in sdk:
                 record['sources'] = sorted(set(sdk[key]['sources'] + record['sources']))
             sdk[key] = record
-        if natives or sdk:
+        if natives or inline_loads or constants or sdk:
             organized = {}
             if natives:
                 organized['native_signatures'] = [natives[k] for k in sorted(natives)]
+            if constants:
+                organized['constant_word_accesses'] = sorted(constants, key=lambda r: (r['body_size'], r['sha256'], r['address']))
+            if inline_loads:
+                organized['inline_load_signatures'] = sorted(inline_loads, key=native_key)
             if sdk:
                 organized['sdk_signatures'] = [sdk[k] for k in sorted(sdk)]
             result[symbol] = organized
@@ -189,8 +288,7 @@ def load_database(path: Path = DATABASE) -> dict:
 
 def native_signatures(database: dict) -> tuple[dict, ...]:
     """Only measured SHA-256 bodies authorize native replacements, never SDK CRCs."""
-    return tuple(dict(symbol=symbol, **{k: record[k] for k in
-                 ('handler', 'body_size', 'sha256', 'expected_words')})
+    return tuple(dict(symbol=symbol, **{k: v for k, v in record.items() if k != 'notes'})
                  for symbol, entry in database['symbols'].items()
                  for record in entry.get('native_signatures', []))
 
@@ -207,7 +305,7 @@ def encode_database(database: dict) -> str:
         fields = list(entry.items())
         for field_index, (field, value) in enumerate(fields):
             suffix = ',' if field_index + 1 < len(fields) else ''
-            if field.endswith('_signatures'):
+            if field.endswith('_signatures') or field == 'constant_word_accesses':
                 lines.append('      ' + json.dumps(field) + ': [')
                 for item_index, item in enumerate(value):
                     lines.append('        ' + json.dumps(item, ensure_ascii=True) +
