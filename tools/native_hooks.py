@@ -90,6 +90,19 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
         raise RecompError('native_hooks.enabled must be boolean')
     if not enabled:
         return list(custom)
+    def custom_key(hook):
+        address = hook.get('vram')
+        if address is None:
+            return None
+        matches = [r for r in profile.get('discovery', {}).get('regions', [])
+                   if r['vram'] <= address < r['vram'] + r['size']
+                   and ('section' not in hook or hook['section'] == r['name'])]
+        if len(matches) != 1:
+            raise RecompError(f'native override needs a unique section at {address:#010x}')
+        return matches[0]['name'], address
+
+    custom_handlers = {custom_key(h): h['handler'] for h in custom}
+
     found = {}
     required_calls = {}
     for region in profile.get('discovery', {}).get('regions', []):
@@ -103,7 +116,9 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
                         and hashlib.sha256(rom[position:position + size]).hexdigest() == signature['sha256']):
                     address = region['vram'] + position - offset
                     words = [int.from_bytes(rom[p:p + 4], 'big') for p in range(position, position + size, 4)]
-                    if not matches_placement(signature, words, address, rom, region):
+                    overridden_child = ('jal_body' in signature and any(
+                        (region['name'], target) in custom_handlers for target in jump_targets(words, address, 3)))
+                    if overridden_child or not matches_placement(signature, words, address, rom, region):
                         position = rom.find(prefix, position + 4, end)
                         continue
                     key = (region['name'], address)
@@ -124,11 +139,17 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
                             raise RecompError(f'wrong number of JAL callees for {signature["symbol"]}')
                         required_calls[key] = list(zip(targets, signature['jal_callees']))
                 position = rom.find(prefix, position + 4, end)
+
+    def matches_callee(key, symbol):
+        callee = found.get(key)
+        return (callee is not None and callee['symbol'] == symbol
+                and custom_handlers.get(key, callee['handler']) == callee['handler'])
+
     # A byte-identical copy in another virtual segment can jump elsewhere.
     # Require checked targets in the same mapped section for these signatures.
     while required_calls:
         rejected = [key for key, calls in required_calls.items()
-                    if any(found.get((key[0], target), {}).get('symbol') != symbol for target, symbol in calls)]
+                    if any(not matches_callee((key[0], target), symbol) for target, symbol in calls)]
         if not rejected:
             break
         for key in rejected:
@@ -136,25 +157,13 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
     # Keep the customary symbol when unique. Multiple linked copies still have
     # separate registry entries and must not produce ambiguous symbol bindings.
     names = [h['symbol'] for h in found.values()] + [h['symbol'] for h in custom]
-    def custom_key(hook):
-        address = hook.get('vram')
-        if address is None:
-            return None
-        matches = [r for r in profile.get('discovery', {}).get('regions', [])
-                   if r['vram'] <= address < r['vram'] + r['size']
-                   and ('section' not in hook or hook['section'] == r['name'])]
-        if len(matches) != 1:
-            raise RecompError(f'native override needs a unique section at {address:#010x}')
-        return matches[0]['name'], address
-
-    custom_addresses = {custom_key(h) for h in custom}
     result = []
     for hook in custom:
         recognized = found.get(custom_key(hook))
         result.append(dict(hook, catalog_body_size=recognized['catalog_body_size']) if recognized else hook)
     for key, hook in sorted(found.items()):
         section, address = key
-        if key in custom_addresses:
+        if key in custom_handlers:
             continue
         if names.count(hook['symbol']) > 1:
             same_address = sum(a == address for _, a in found) > 1

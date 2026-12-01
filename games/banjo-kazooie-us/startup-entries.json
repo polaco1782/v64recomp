@@ -4822,6 +4822,20 @@
       "section": ".TTC",
       "sha256": "14e33d58628beef58490d02cd5819ee55a391df0ffa128ab59e41902ab515dd5",
       "vram": 2151183732
+    },
+    {
+      "evidence": "Record ID 7 in the 0x18-byte-stride table at 0x8036e2f8 holds 0x80322d8c in its +8 field at 0x8036e378. Setup loads that field at 0x80323048 and stores it at 0x80383358 at 0x80323064. Caller 0x803230cc loads the same slot for the observed jalr at 0x803230e0. The callback consists of jr ra and a nop delay slot between the preceding return at 0x80322d84/88 and the next entry at 0x80322d94.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "cfeebe67dea4036ff9223bdaa1fdb51842b0b422f9f65cd3516aa0d347ed0350",
+      "vram": 2150772108
+    },
+    {
+      "evidence": "Overlay record 7 at 0x8036e370 holds this callback at +0x10 (0x8036e380). Setup loads that field at 0x80323050 and stores it to 0x80383360 at 0x8032306c. The caller loads the same slot at 0x80322e68, checks for null, and calls v0 at 0x80322e7c. The 16-byte leaf spills a0, a1 and a2 to their argument slots and returns through ra, with the a2 store in the delay slot.",
+      "origin": "checked-root",
+      "section": ".core2",
+      "sha256": "f9e77de3221db6174e0d87d3101de46b81de1684d1061988be35c3c3951e8a9b",
+      "vram": 2150772000
     }
   ],
   "format_version": 1,

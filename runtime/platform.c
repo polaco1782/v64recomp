@@ -417,12 +417,6 @@ void recomp_ai_pause_output(Runtime *rt, bool paused) {
         rt->platform->ai_output.pause(rt->platform->ai_output.opaque, paused);
 }
 
-uint32_t recomp_read_ai_length(Runtime *rt, uint32_t address) {
-    if (address != UINT32_C(0xa4500004))
-        recomp_fail("unexpected inline AI length address", address);
-    return recomp_ai_state(rt).length;
-}
-
 void recomp_os_ai_get_length(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompAiState state = recomp_ai_state(rt);

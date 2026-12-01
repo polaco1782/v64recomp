@@ -23,6 +23,28 @@ sites = [
   {pc = 0x15001a78, expected_word = 0x8d4b0000, register = 11},
 ]
 
+[[word_load_hooks]]
+section = ".init"
+vram = 0x100095a0
+size = 0x22c
+sha256 = "0ccabf4750562b5e4fcd9ed0470bc6e10bb5aab211258c1ed3b4c2ceaeaeb360"
+handler = "recomp_conker_ai_length"
+sites = [
+  {pc = 0x100095d0, expected_word = 0x8dc30004, register = 3},
+]
+
+[[word_load_hooks]]
+section = ".game"
+vram = 0x15001a08
+size = 0x100
+sha256 = "a4d65ea2b7d3ad352e01f4580990c823f2c535918a4ae9c8b1af470c67f17c47"
+address = 0xa4600010
+sites = [
+  {pc = 0x15001a38, expected_word = 0x8c620000, register = 2, value = 0},
+  {pc = 0x15001a50, expected_word = 0x8c620000, register = 2, value = 0},
+  {pc = 0x15001a5c, expected_word = 0x8c620000, register = 2, value = 0},
+]
+
 [game]
 name = "Conker's Bad Fur Day (US revision 0)"
 rom_sha1 = "4cbadd3c4e0729dec46af64ad018050eada4f47a"

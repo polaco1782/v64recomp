@@ -19,6 +19,16 @@ checkpoints = [
   {pc = 0x70001938, expected_word = 0x1000ffff, kind = "yield", reason = "Yield the original idle loop"},
 ]
 
+[[word_load_hooks]]
+section = ".lib"
+vram = 0x70009448
+size = 0x1cc
+sha256 = "71eb60d7749ab7adfa6a0ed0901f86699fa4d0c4d2f08c7dba5f302a8fbbf3d6"
+handler = "recomp_pd_ai_length"
+sites = [
+  {pc = 0x7000949c, expected_word = 0x8dcf0004, register = 15},
+]
+
 [game]
 name = "Perfect Dark (US revision 1.1)"
 rom_sha1 = "af8788ac4d1a57260eae9c53ffe851fcf2a3319b"

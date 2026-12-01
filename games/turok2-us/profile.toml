@@ -9,6 +9,16 @@ function_wrappers = [
   {section = ".engine", vram = 0x0020f908, size = 0xcc, sha256 = "bc808a7a46136f27fc91656991db7eb82459c6f95bfed02e8d5234805a0fc7fc", handler = "acclaim_frustum_points"},
 ]
 
+[[word_load_hooks]]
+section = ".engine"
+vram = 0x0028d380
+size = 0x38c
+sha256 = "a3084ba78799673e46e5a2db8c1038cffdeb975fdd78da3ab529530f05777f65"
+address = 0xa4600010
+sites = [
+  {pc = 0x0028d4c4, expected_word = 0x8da20000, register = 2, value = 0},
+]
+
 [game]
 name = "Turok 2: Seeds of Evil (US 1.0)"
 rom = "../../local/turok2.us.z64"

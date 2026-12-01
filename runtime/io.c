@@ -168,6 +168,21 @@ static uint8_t pak_data_crc(const uint8_t data[PAK_BLOCK_SIZE]) {
     return crc;
 }
 
+void recomp_os_cont_address_crc(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    result(ctx, pak_address_crc(arg(ctx, 0) << 5));
+}
+
+void recomp_os_cont_data_crc(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t address = arg(ctx, 0);
+    uint8_t data[PAK_BLOCK_SIZE];
+    for (unsigned i = 0; i < sizeof(data); i++)
+        data[i] = recomp_load8(rt, address + i);
+    result(ctx, pak_data_crc(data));
+}
+
 static bool joybus_controller(RecompIO *s, unsigned port, unsigned tx, unsigned rx, const uint8_t *in, uint8_t *out) {
     const RecompPad *pad = &s->pending[port];
     ControllerPak *pak = s->paks[port];
@@ -574,18 +589,73 @@ void recomp_os_pfs_get_status(Runtime *rt, MipsContext *ctx) {
     result(ctx, port >= 4 ? PFS_ERR_INVALID : pak_present(io(rt), port) ? 0 : PFS_ERR_NOPACK);
 }
 
+void recomp_os_sumcalc(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t address = arg(ctx, 0);
+    int32_t length = (int32_t)mips_i32(ctx->gpr[5]);
+    uint16_t sum = 0;
+    for (int32_t i = 0; i < length; i++)
+        sum += recomp_load8(rt, address++);
+    result(ctx, sum);
+}
+
+void recomp_os_id_checksum(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t id = arg(ctx, 0), sum = arg(ctx, 1), inverse = arg(ctx, 2);
+    /* The SDK updates both guest halfwords on each iteration. The caller can
+     * place them in the same buffer as the input. */
+    recomp_store16(rt, inverse, 0);
+    recomp_store16(rt, sum, 0);
+    for (unsigned i = 0; i < 28; i += 2) {
+        uint16_t word = recomp_load16(rt, id + i);
+        recomp_store16(rt, sum, recomp_load16(rt, sum) + word);
+        recomp_store16(rt, inverse, recomp_load16(rt, inverse) + (uint16_t)~word);
+    }
+    result(ctx, 0);
+}
+
+static int32_t pak_transfer_status(Runtime *rt, uint32_t queue, unsigned port) {
+    if (port >= 4)
+        return PFS_ERR_INVALID;
+    if (!pak_present(io(rt), port))
+        return PFS_ERR_NOPACK;
+    recomp_ram_address(rt, queue, RECOMP_QUEUE_BYTES);
+    return 0;
+}
+
+static int32_t select_pak_bank(Runtime *rt, uint32_t pfs, uint8_t bank) {
+    uint32_t queue = recomp_load32(rt, pfs + 4);
+    unsigned port = recomp_load32(rt, pfs + 8);
+    int32_t status = pak_transfer_status(rt, queue, port);
+    if (status == 0)
+        io(rt)->paks[port]->bank = bank;
+    return status;
+}
+
+void recomp_os_pfs_select_current_bank(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t pfs = arg(ctx, 0);
+    result(ctx, select_pak_bank(rt, pfs, recomp_load8(rt, pfs + 0x65)));
+}
+
+void recomp_os_pfs_select_bank(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t pfs = arg(ctx, 0);
+    uint8_t bank = (uint8_t)arg(ctx, 1);
+    int32_t status = select_pak_bank(rt, pfs, bank);
+    if (status == 0)
+        recomp_store8(rt, pfs + 0x65, bank);
+    result(ctx, status);
+}
+
 static void transfer_pak(Runtime *rt, MipsContext *ctx, bool write_data) {
     RecompIO *s = io(rt);
     unsigned port = arg(ctx, 1), block = (uint16_t)arg(ctx, 2);
-    if (port >= 4) {
-        result(ctx, PFS_ERR_INVALID);
+    int32_t status = pak_transfer_status(rt, arg(ctx, 0), port);
+    if (status != 0) {
+        result(ctx, status);
         return;
     }
-    if (!pak_present(s, port)) {
-        result(ctx, PFS_ERR_NOPACK);
-        return;
-    }
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
     uint32_t address = arg(ctx, 3);
     ControllerPak *pak = s->paks[port];
     if (block > PAK_SIZE / PAK_BLOCK_SIZE) {

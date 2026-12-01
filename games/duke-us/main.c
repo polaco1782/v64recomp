@@ -127,6 +127,12 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     return true;
 }
 
+uint32_t recomp_duke_ai_length(Runtime *rt, uint32_t address) {
+    if (address != UINT32_C(0xa4500004))
+        recomp_fail("unexpected inline AI length address", address);
+    return recomp_ai_state(rt).length;
+}
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

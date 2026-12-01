@@ -2482,7 +2482,8 @@
     },
     "__osAiDeviceBusy": {
       "native_signatures": [
-        {"handler": "recomp_os_ai_device_busy", "body_size": 20, "sha256": "48987c5e47bf83923a8485cc1d9f0ac516148f83367a6257c4848ce148926ee1", "expected_words": [1006806096, 876740620, 2353135616, 65011720, 675414016], "notes": ["The SLTI in the return delay slot converts the signed AI status to a FIFO-full Boolean."]}
+        {"handler": "recomp_os_ai_device_busy", "body_size": 20, "sha256": "48987c5e47bf83923a8485cc1d9f0ac516148f83367a6257c4848ce148926ee1", "expected_words": [1006806096, 876740620, 2353135616, 65011720, 675414016], "notes": ["The SLTI in the return delay slot converts the signed AI status to a FIFO-full Boolean."]},
+        {"handler": "recomp_os_ai_device_busy", "body_size": 48, "sha256": "94d8674f022e85b272c7575b4a263fd32588717bb737e3a99536d3c589db394f", "expected_words": [1007592528, 2378432524, 1006731264, 666763256]}
       ],
       "sdk_signatures": [
         {"body_size": 20, "crc32_prefix": 2678091314, "crc32_body": 2101338865, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -2812,6 +2813,11 @@
       "callees": ["__osContRamWrite", "__osPfsSelectBank", "pfsallocatefile_text_08FC", "pfsallocatefile_text_0978", "pfsallocatefile_text_0994"]
     },
     "__osContAddressCrc": {
+      "native_signatures": [
+        {"handler": "recomp_os_cont_address_crc", "body_size": 72, "sha256": "09cd19f39dfa44d2cc1c62af44818942f04faf68e0010bf786d3d8010298ec1b", "expected_words": [6177, 604307471, 811728912, 135211]},
+        {"handler": "recomp_os_cont_address_crc", "body_size": 176, "sha256": "319998fd133973f4cd3526a0c0980d764034ad6ae652895f7b18bac0f4b89d93", "expected_words": [666763248, 814022655, 2745171983, 2946498568]},
+        {"handler": "recomp_os_cont_address_crc", "body_size": 208, "sha256": "1cdc56689d589fe71eaf976c7218931310686c08bf2031dfd177089d53f72831", "expected_words": [2946760704, 814678015, 29368357, 6181]}
+      ],
       "sdk_signatures": [
         {"body_size": 72, "crc32_prefix": 3475160632, "crc32_body": 669703031, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 108, "crc32_prefix": 1005676205, "crc32_body": 290415615, "references": [["targ26", "crc_text_0038", [36]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -2837,6 +2843,11 @@
       "callees": ["__osSiGetAccess", "__osSiRawStartDma", "__osSiRelAccess", "contchannelreset_text_0038", "contchannelreset_text_0078", "contchannelreset_text_00F0", "osRecvMesg"]
     },
     "__osContDataCrc": {
+      "native_signatures": [
+        {"handler": "recomp_os_cont_data_crc", "body_size": 100, "sha256": "bdb9601c6627893c6f1ed3440ea02c5a144e0014a2795bf5ac0cf1dcb8ccab50", "expected_words": [6177, 16417, 604700549, 604569632]},
+        {"handler": "recomp_os_cont_data_crc", "body_size": 148, "sha256": "230ee9ec94de62ddf9b4fc581d53c66c4ede11da3a91b054028815e1e3d1c7f4", "expected_words": [8398885, 6181, 604110880, 604242048]},
+        {"handler": "recomp_os_cont_data_crc", "body_size": 208, "sha256": "bbfa6798a2048b18ffe28c5d1b22a152d7274c197ac4e90fff8f7aed13ac3fdf", "expected_words": [666763248, 2745171983, 2946498568, 604897287]}
+      ],
       "sdk_signatures": [
         {"body_size": 100, "crc32_prefix": 3390441072, "crc32_body": 2540481720, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 124, "crc32_prefix": 1723153720, "crc32_body": 1453505008, "references": [["targ26", "crc_text_00A8", [40]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -3317,6 +3328,11 @@
       ]
     },
     "__osIdCheckSum": {
+      "native_signatures": [
+        {"handler": "recomp_os_id_checksum", "body_size": 68, "sha256": "bdd7a8bcefa6ed2359a5c561d67b1c4f4df8cb972924b20c5af0bcf607df8776", "expected_words": [612827164, 2764046336, 2761949184, 2491613184]},
+        {"handler": "recomp_os_id_checksum", "body_size": 104, "sha256": "6af53aa37bbc984589264392e1d170b4b923726c4736d69f61867edfbf93fd92", "expected_words": [666763256, 2812280838, 2764046336, 2496528384]},
+        {"handler": "recomp_os_id_checksum", "body_size": 252, "sha256": "327f12615dbd5bedd25a25311f2a53e443dc580756ac4bf8f6a378f534a09b1f", "expected_words": [2764046336, 2761949184, 2491547648, 612827140]}
+      ],
       "sdk_signatures": [
         {"body_size": 68, "crc32_prefix": 2736325928, "crc32_body": 2507090735, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 72, "crc32_prefix": 1161532902, "crc32_body": 1298942508, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -3693,6 +3709,20 @@
       "callees": ["pfsgetstatus_text_018C", "pfsgetstatus_text_01AC", "pfsgetstatus_text_01CC", "pfsgetstatus_text_01EC"]
     },
     "__osPfsSelectBank": {
+      "native_signatures": [
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 76, "sha256": "0f02578b0e4c67dcfde7260678c6623793cef0aed7078cfd8dfbe47ba40a742d", "expected_words": [666763200, 2948530232, 8398881, 664993816], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 76, "sha256": "1f4ee88b29358c091bff955346d26487cbecb326551377c2a5219f3769570268", "expected_words": [666763200, 2948530232, 8398881, 664993816], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 76, "sha256": "3e75fac7cb6cbf36d0eba97296898bd4b59c2c0383ae8d9a41c183455ceff438", "expected_words": [666763200, 2948530232, 8398881, 664993816], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 76, "sha256": "48d6cdb6d4e6a741721bfd235c12dab4dd3e382485b21ba1e6e5e14b04735cb3", "expected_words": [666763200, 2948530232, 8398881, 664993816], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 76, "sha256": "611c568b9fe7e8e2813c76602e8ef28fe454a88ac62c5927e6f6c8554b686ec8", "expected_words": [666763200, 2948530232, 8398881, 664993816], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 76, "sha256": "fc2ed638297110a3a6b0a6c6abe459db70fc920eed831420a2a0e9bb975e6ad4", "expected_words": [666763200, 2948530232, 8398881, 664993816], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_bank", "body_size": 100, "sha256": "bd284f230100be9e0cca0e1843fd4804b67f212ff4e1b94e1f6813000fb81987", "expected_words": [666763192, 2947547192, 8421409, 2947612732], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_bank", "body_size": 100, "sha256": "dbb7d7649cefe8db1f17daef33dc210920dfd80c63be1d99030a591b17609f24", "expected_words": [666763192, 2947547192, 8421409, 2947612732], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 108, "sha256": "2fcea9f3709bb8e07db85aaaf77236aff6d078f7d2fecb1e44a6177a3b1e8bab", "expected_words": [666763192, 2948530204, 2946760776, 2946498592], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 108, "sha256": "5a5fa62b4b121b720ab8d18182a2c6d28a158b8d10b5958d09c68807c24a5994", "expected_words": [666763192, 2948530204, 2946760776, 2946498592], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 108, "sha256": "95caa9411be34433345cb54885e2de279e6916eaa1dc49da6549fdf9817c1ea3", "expected_words": [666763192, 2948530204, 2946760776, 2946498592], "jal_callees": ["__osContRamWrite"]},
+        {"handler": "recomp_os_pfs_select_current_bank", "body_size": 108, "sha256": "b5b284813c0136780ffee4f0c6640e0eb527b25efec0419a5768db536629ee2b", "expected_words": [666763192, 2948530204, 2946760776, 2946498592], "jal_callees": ["__osContRamWrite"]}
+      ],
       "sdk_signatures": [
         {"body_size": 76, "crc32_prefix": 703254961, "crc32_body": 4209560313, "references": [["targ26", "__osContRamWrite", [56]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 100, "crc32_prefix": 3943972226, "crc32_body": 1277072457, "references": [["targ26", "__osContRamWrite", [64]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4172,6 +4202,11 @@
       "callers": ["osSpTaskLoad", "osSpTaskStartGo", "osSpTaskYield"]
     },
     "__osSumcalc": {
+      "native_signatures": [
+        {"handler": "recomp_os_sumcalc", "body_size": 56, "sha256": "2dc9e8815e9fbebc815aeeaaecfcb3ac60eaa2210b6cdb9272a60d79cb079687", "expected_words": [666763256, 12321, 413138952, 6177]},
+        {"handler": "recomp_os_sumcalc", "body_size": 92, "sha256": "b0bd16a938ace6cc15173eaa521d073515ab4f6f57c999650c91545c6223d96c", "expected_words": [666763248, 2946498568, 2946760708, 413138960]},
+        {"handler": "recomp_os_sumcalc", "body_size": 116, "sha256": "644c77e8e57f1900995155fe9af1b9333b57f476eed29b64c483e9fbc6a7f256", "expected_words": [6181, 8392741, 413138966, 12325]}
+      ],
       "sdk_signatures": [
         {"body_size": 44, "crc32_prefix": 1330145731, "crc32_body": 745033630, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 52, "crc32_prefix": 2244059665, "crc32_body": 3171423986, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -20430,11 +20465,6 @@
         {"handler": "recomp_os_ai_get_length", "body_size": 12, "sha256": "7cefba84f102a6e268df8818decafba648ac8c164c1ca2b9febf799b5a559671", "expected_words": [1007592528, 65011720, 2378301444]},
         {"handler": "recomp_os_ai_get_length", "body_size": 16, "sha256": "679568a8280a1cc54387664b9e46dd53d246ce010538ce2e3327ac214a9b4e75", "expected_words": [1006806096, 876740612, 65011720, 2353135616]}
       ],
-      "inline_load_signatures": [
-        {"handler": "recomp_read_ai_length", "body_size": 460, "sha256": "71eb60d7749ab7adfa6a0ed0901f86699fa4d0c4d2f08c7dba5f302a8fbbf3d6", "expected_words": [1007058953], "notes": ["Perfect Dark audio manager"], "sites": [{"offset": 84, "expected_word": 2379153412}]},
-        {"handler": "recomp_read_ai_length", "body_size": 556, "sha256": "0ccabf4750562b5e4fcd9ed0470bc6e10bb5aab211258c1ed3b4c2ceaeaeb360", "expected_words": [666763200], "notes": ["Conker audio manager"], "sites": [{"offset": 48, "expected_word": 2378366980}]},
-        {"handler": "recomp_read_ai_length", "body_size": 780, "sha256": "f89b78623ec4330ad7c7b7997522d11a21217e24823dec9e5f0805c8d9207a5b", "expected_words": [666763232], "notes": ["Duke Nukem 64 audio manager"], "sites": [{"offset": 604, "expected_word": 2381905924}]}
-      ],
       "sdk_signatures": [
         {"body_size": 12, "crc32_prefix": 3899492681, "crc32_body": 3712712661, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 16, "crc32_prefix": 243515747, "crc32_body": 666618081, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -22878,9 +22908,6 @@
       ],
       "constant_word_accesses": [
         {"body_size": 148, "sha256": "a632c97eb5d1ba0faecae621b465b65c6cf534a31e4b4be4e44e19856c7163a6", "expected_words": [1007583262], "address": 2757754896, "sites": [{"offset": 36, "expected_word": 2381840400, "value": 0}]},
-        {"body_size": 160, "sha256": "ddfecffe0b252df721a4efd95a42036179a98b8c807ffa3d70fea8f76f9193ce", "expected_words": [666763232], "address": 2757754896, "sites": [{"offset": 80, "expected_word": 2357329920, "value": 0}]},
-        {"body_size": 256, "sha256": "a4d65ea2b7d3ad352e01f4580990c823f2c535918a4ae9c8b1af470c67f17c47", "expected_words": [666763224], "address": 2757754896, "sites": [{"offset": 48, "expected_word": 2355232768, "value": 0}, {"offset": 72, "expected_word": 2355232768, "value": 0}, {"offset": 84, "expected_word": 2355232768, "value": 0}]},
-        {"body_size": 908, "sha256": "a3084ba78799673e46e5a2db8c1038cffdeb975fdd78da3ab529530f05777f65", "expected_words": [666763192], "address": 2757754896, "sites": [{"offset": 324, "expected_word": 2376204288, "value": 0}]},
         {"body_size": 1292, "sha256": "275cc1ac4083032970d9e9bfb7acc3a5c9e78b4d6643958d95ac32120d61a9c2", "expected_words": [666763216], "address": 2757754896, "sites": [{"offset": 36, "expected_word": 2359427072, "value": 0}, {"offset": 128, "expected_word": 2359427072, "value": 0}, {"offset": 160, "expected_word": 2355232768, "value": 0}, {"offset": 212, "expected_word": 2353135616, "value": 0}, {"offset": 240, "expected_word": 2355232768, "value": 0}, {"offset": 332, "expected_word": 2353135616, "value": 0}, {"offset": 360, "expected_word": 2355232768, "value": 0}, {"offset": 440, "expected_word": 2898460672, "value": 2}, {"offset": 544, "expected_word": 2890203136, "value": 2}, {"offset": 984, "expected_word": 2894200832, "value": 2}]},
         {"body_size": 1364, "sha256": "44a8e8b85fa7fa323860348bafae0b206c5ba13c8b86459269294bed2f894c28", "expected_words": [666763208], "address": 2757754896, "sites": [{"offset": 16, "expected_word": 2356674560, "value": 0}, {"offset": 108, "expected_word": 2356740096, "value": 0}, {"offset": 144, "expected_word": 2356084736, "value": 0}, {"offset": 164, "expected_word": 2356084736, "value": 0}, {"offset": 188, "expected_word": 2356019200, "value": 0}, {"offset": 212, "expected_word": 2356740096, "value": 0}, {"offset": 232, "expected_word": 2356740096, "value": 0}, {"offset": 300, "expected_word": 2356019200, "value": 0}, {"offset": 324, "expected_word": 2356740096, "value": 0}, {"offset": 344, "expected_word": 2356740096, "value": 0}, {"offset": 380, "expected_word": 2892365824, "value": 2}, {"offset": 500, "expected_word": 2892365824, "value": 2}, {"offset": 924, "expected_word": 2892365824, "value": 2}, {"offset": 964, "expected_word": 2892365824, "value": 2}]},
         {"body_size": 1700, "sha256": "b246c9a1863eb834f050811787ad939f6a4d66eafd418a6954a1e50460609390", "expected_words": [1007583238], "address": 2757754896, "sites": [{"offset": 60, "expected_word": 2370502672, "value": 0}, {"offset": 132, "expected_word": 2401828880, "value": 0}, {"offset": 160, "expected_word": 2374828048, "value": 0}, {"offset": 220, "expected_word": 2370502672, "value": 0}, {"offset": 248, "expected_word": 2379743248, "value": 0}, {"offset": 364, "expected_word": 2367225872, "value": 0}, {"offset": 392, "expected_word": 2372665360, "value": 0}, {"offset": 452, "expected_word": 2907242512, "value": 2}, {"offset": 608, "expected_word": 2936930320, "value": 2}, {"offset": 1232, "expected_word": 2907242512, "value": 2}]},

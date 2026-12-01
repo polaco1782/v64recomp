@@ -8,6 +8,16 @@ function_wrappers = [
   {section = ".main", vram = 0x8005962c, size = 0x6bc, sha256 = "e1f7c8c2ae9e697fa9d9c97edcdbb483fb3fc91d21c852a21148e3d8151c68cf", handler = "duke_fov_visibility_hook"},
 ]
 
+[[word_load_hooks]]
+section = ".main"
+vram = 0x80057fdc
+size = 0x30c
+sha256 = "f89b78623ec4330ad7c7b7997522d11a21217e24823dec9e5f0805c8d9207a5b"
+handler = "recomp_duke_ai_length"
+sites = [
+  {pc = 0x80058238, expected_word = 0x8df90004, register = 25},
+]
+
 [game]
 name = "Duke Nukem 64 (US)"
 rom_sha1 = "98d6778004becc672eba0a5e887f6e3f3d1b5c15"

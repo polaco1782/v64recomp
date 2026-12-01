@@ -183,7 +183,6 @@ typedef struct RecompAiState {
 } RecompAiState;
 
 RecompAiState recomp_ai_state(Runtime *);
-uint32_t recomp_read_ai_length(Runtime *, uint32_t address);
 /* Next VI or AI completion in counter ticks, or UINT64_MAX when inactive.
  * Query after running the scheduler; this does not itself deliver events. */
 uint64_t recomp_platform_next_deadline(Runtime *);
@@ -287,6 +286,12 @@ void recomp_os_vi_get_current_framebuffer(Runtime *, MipsContext *);
 void recomp_os_vi_get_next_framebuffer(Runtime *, MipsContext *);
 void recomp_os_vi_get_current_mode(Runtime *, MipsContext *);
 void recomp_os_set_int_mask_at(Runtime *, MipsContext *, uint32_t global_address);
+void recomp_os_cont_address_crc(Runtime *, MipsContext *);
+void recomp_os_cont_data_crc(Runtime *, MipsContext *);
+void recomp_os_sumcalc(Runtime *, MipsContext *);
+void recomp_os_id_checksum(Runtime *, MipsContext *);
+void recomp_os_pfs_select_bank(Runtime *, MipsContext *);
+void recomp_os_pfs_select_current_bank(Runtime *, MipsContext *);
 void recomp_os_pfs_init_pak(Runtime *, MipsContext *);
 void recomp_os_pfs_is_plug(Runtime *, MipsContext *);
 void recomp_os_pfs_get_status(Runtime *, MipsContext *);

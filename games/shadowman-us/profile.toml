@@ -8,6 +8,16 @@ hooks = [
   {symbol = "osMapTLB", vram = 0x1079e0, kind = "replace_function", handler = "recomp_shadowman_map_tlb", expected_words = [0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0xf84824, 0x112f0019, 0x37390018]},
 ]
 
+[[word_load_hooks]]
+section = ".system"
+vram = 0x00106a90
+size = 0xa0
+sha256 = "ddfecffe0b252df721a4efd95a42036179a98b8c807ffa3d70fea8f76f9193ce"
+address = 0xa4600010
+sites = [
+  {pc = 0x00106ae0, expected_word = 0x8c820000, register = 2, value = 0},
+]
+
 [game]
 name = "Shadow Man (US)"
 rom_sha1 = "cfb99dd949fdb2b2a0002ef595ab1813fe865b2c"

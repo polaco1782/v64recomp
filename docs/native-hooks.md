@@ -66,27 +66,21 @@ them for game-specific customization and special game or hardware behavior.
 For example, GoldenEye and Shadow Man retain their custom cache/TLB and startup
 adapters. Existing fingerprints still validate those overrides.
 
-Register inline OS reads under their service in `tools/symbols.json` using
-`inline_load_signatures`. Each signature identifies the containing function by
-size, prefix and full-body SHA-256, then specifies its `lw` instructions by
-byte offset and exact word. Generation resolves these offsets against the
-discovered function and verifies instruction ownership and destination.
-Game-specific reads such as Conker's cartridge check can use
-`[[word_load_hooks]]` in the game's profile. The generated call passes the effective
-guest address to
-`uint32_t handler(Runtime *, uint32_t address)` and sign-extends the returned
-word. A load in a branch-likely delay slot runs only on the taken path.
-Each handler checks the address before reading its native data source.
-
-Duke Nukem 64, Perfect Dark and Conker use checked loads for the same polled
-DMA length as `osAiGetLength`. Conker's cartridge check reads the attached ROM
-and executes the original comparison. Bad Apple's pinned movie sequences
+Keep inline hardware accesses owned by a game in its `profile.toml`.
+Each `[[word_load_hooks]]` entry verifies the containing function's size and
+SHA-256 and the exact instruction, address and register for each site. A hook
+can check a fixed address and value in generated game code or pass the
+effective address to a game handler. Branch-likely delay slots execute on the
+taken path. Duke, Perfect Dark and Conker read the shared audio queue length
+from their respective audio managers. Conker also reads a cartridge integrity
+word and executes the original comparison. Bad Apple's pinned movie sequences
 submit PCM and RDP work directly.
 
 Native cartridge transfers complete before guest execution resumes.
-`osPiGetStatus` therefore returns zero. For inline polls and acknowledgements,
+`osPiGetStatus` therefore returns zero. For SDK-owned inline polls and acknowledgements,
 `constant_word_accesses` in `tools/symbols.json` binds individual instructions
-after matching the complete owner. At execution the generated C checks the
+after matching the complete owner. Conker, Shadow Man and Turok 2 declare
+their own PI polls in their game profiles. At execution the generated C checks the
 effective address. A load returns the recorded word. A store checks the
 recorded value and completes without updating a register. Branch and delay
 slot rules apply to both. The shared CPU memory path has no PI register map.
@@ -97,6 +91,16 @@ control shadow, notify the PI queue if it has space, and restore bits
 after the message arrives and can run at the next dispatch. The
 `jal_body` signature checks the complete notification callee and identifies
 the linked event slot or table inside it.
+
+Controller Pak bank selection uses two verified SDK interfaces. Older callers
+supply a PFS handle with the desired bank at offset `0x65`. Newer callers pass
+the bank in `a1`, and the SDK updates that byte after a successful write.
+A bank-selection binding requires a verified `__osContRamWrite` target at its
+linked call. A game override of that writer takes precedence. The Pak byte sum
+and ID checksum operate on guest memory, including the SDK's halfword writes
+to both ID checksum outputs. The SDK address and data CRC routines use the same
+Joybus polynomials as the native Pak service. The SDK address argument is a
+block number, and the data CRC covers exactly 32 bytes.
 
 Raw PI DMA delivers one PI event after the transfer. Each checked
 `osPiRawStartDma` reads the linked `osRomBase` that the IPL initializes.

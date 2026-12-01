@@ -238,10 +238,10 @@ in `tools/symbols.json`. Each native record includes `handler`, `body_size`,
 Use the range hash from `inspect_rom.py --offset ... --size <full-body-size>`;
 the size must come from analysis. A 16-byte callback fingerprint is insufficient
 for a native replacement. Implement missing shared services in `runtime/` with
-declarations in `include/`. For an inline OS register read, add an
-`inline_load_signatures` record under the same service in `tools/symbols.json`.
-Verify the complete containing body, the address producer and each load offset.
-Reserve game TOML hooks for game-specific behavior.
+declarations in `include/`. For an inline register access in a game routine, keep
+its checked instruction sites in that game's profile and any native adapter in
+the game directory. Use the shared catalog for verified SDK-owned routines.
+Verify the complete containing body, address producer and each instruction.
 
 Callbacks often enter through pointers in data or through `jalr`, so direct-call
 discovery can miss them. Investigate pointer source, loader and surrounding code
