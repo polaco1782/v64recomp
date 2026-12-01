@@ -170,6 +170,35 @@ void recomp_os_drive_rom_init(Runtime *rt, MipsContext *ctx) {
     rom_handle(rt, ctx, platform(rt)->config.drive_handle, true);
 }
 
+void recomp_os_leo_disk_init(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head,
+                             uint32_t disk_handle) {
+    RECOMP_TRACE_OS(rt, ctx);
+    recomp_store8(rt, handle + 4, 2); /* 64DD disk, PI domain 2 */
+    recomp_store8(rt, handle + 5, 3); /* latency */
+    recomp_store8(rt, handle + 6, 6); /* page size */
+    recomp_store8(rt, handle + 7, 2); /* release */
+    recomp_store8(rt, handle + 8, 6); /* pulse */
+    recomp_store8(rt, handle + 9, 1);
+    recomp_store32(rt, handle + 12, UINT32_C(0xa5000000));
+    recomp_store32(rt, handle + 16, 0);
+    recomp_fill_ram(rt, handle + 20, 0, 0x60);
+
+    recomp_os_disable_int(rt, ctx);
+    uint32_t enabled = (uint32_t)ctx->gpr[2];
+    recomp_store32(rt, handle, recomp_load32(rt, table_head));
+    recomp_store32(rt, table_head, handle);
+    recomp_store32(rt, disk_handle, handle);
+    mips_set(ctx, 4, enabled);
+    recomp_os_restore_int(rt, ctx);
+    result(ctx, (int32_t)handle);
+}
+
+// The GCC body links the type field and subtracts four to recover the handle.
+void recomp_os_leo_disk_init_from_type(Runtime *rt, MipsContext *ctx, uint32_t type_field, uint32_t table_head,
+                                       uint32_t disk_handle) {
+    recomp_os_leo_disk_init(rt, ctx, type_field - 4, table_head, disk_handle);
+}
+
 // Read an aligned cartridge ROM word through a PI handle into guest memory.
 void recomp_os_epi_read_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);

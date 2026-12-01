@@ -19,6 +19,7 @@ enum {
     PAK_BLOCK_SIZE = 32,
     JOYBUS_PACKET_SIZE = 64,
     PFS_ERR_NOPACK = 1,
+    PFS_ERR_NEW_PACK = 2,
     PFS_ERR_INCONSISTENT = 3,
     PFS_ERR_CONTRFAIL = 4,
     PFS_ERR_INVALID = 5,
@@ -650,65 +651,97 @@ void recomp_os_pfs_select_bank(Runtime *rt, MipsContext *ctx) {
     result(ctx, status);
 }
 
-static void transfer_pak(Runtime *rt, MipsContext *ctx, bool write_data) {
-    RecompIO *s = io(rt);
-    unsigned port = arg(ctx, 1), block = (uint16_t)arg(ctx, 2);
-    int32_t status = pak_transfer_status(rt, arg(ctx, 0), port);
-    if (status != 0) {
-        result(ctx, status);
-        return;
-    }
-    uint32_t address = arg(ctx, 3);
-    ControllerPak *pak = s->paks[port];
-    if (block > PAK_SIZE / PAK_BLOCK_SIZE) {
-        result(ctx, PFS_ERR_INVALID);
-        return;
-    }
+static int32_t pak_block_status(Runtime *rt, uint32_t queue, unsigned port, unsigned block, uint32_t address) {
+    int32_t status = pak_transfer_status(rt, queue, port);
+    if (status)
+        return status;
+    if (block > PAK_SIZE / PAK_BLOCK_SIZE)
+        return PFS_ERR_INVALID;
     recomp_ram_address(rt, address, PAK_BLOCK_SIZE);
+    if (block < PAK_SIZE / PAK_BLOCK_SIZE && io(rt)->paks[port]->bank)
+        return PFS_ERR_DEVICE;
+    return 0;
+}
+
+static int32_t read_pak_block(Runtime *rt, uint32_t queue, unsigned port, unsigned block, uint32_t address) {
+    int32_t status = pak_block_status(rt, queue, port, block, address);
+    if (status)
+        return status;
+    RecompIO *s = io(rt);
+    ControllerPak *pak = s->paks[port];
     if (block == PAK_SIZE / PAK_BLOCK_SIZE) {
-        /* 0x8000 is the bank-select register, outside the save image. */
-        if (write_data)
-            pak->bank = (uint8_t)recomp_load(rt, address, 1);
-        else
-            for (unsigned n = 0; n < PAK_BLOCK_SIZE; n++)
-                recomp_store(rt, address + n, pak->bank, 1);
-        result(ctx, 0);
-        return;
-    }
-    if (pak->bank) {
-        result(ctx, PFS_ERR_DEVICE);
-        return;
-    }
-    if (write_data) {
-        int force = (int32_t)recomp_load(rt, (uint32_t)ctx->gpr[29] + 16, 4);
-        if (force != 1 && block > 0 && block < 7) {
-            result(ctx, 0);
-            return;
-        }
-        uint8_t data[PAK_BLOCK_SIZE];
         for (unsigned n = 0; n < PAK_BLOCK_SIZE; n++)
-            data[n] = recomp_load8(rt, address + n);
-        if (!save_pak_block(s, pak, block * PAK_BLOCK_SIZE, data)) {
-            result(ctx, PFS_ERR_CONTRFAIL);
-            return;
-        }
+            recomp_store8(rt, address + n, pak->bank);
     } else {
         recomp_copy_to_ram(rt, address, pak->bytes + block * PAK_BLOCK_SIZE, PAK_BLOCK_SIZE);
         s->stats.pak_reads++;
     }
-    result(ctx, 0);
+    return 0;
 }
 
-// Read a 32-byte Controller Pak block or its bank register into guest RAM.
+// Read a Controller Pak block or its bank register into guest memory.
 void recomp_os_cont_ram_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    transfer_pak(rt, ctx, false);
+    result(ctx, read_pak_block(rt, arg(ctx, 0), arg(ctx, 1), (uint16_t)arg(ctx, 2), arg(ctx, 3)));
 }
 
 // Write a Controller Pak block or bank register, honoring the force flag for protected blocks.
 void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    transfer_pak(rt, ctx, true);
+    unsigned port = arg(ctx, 1), block = (uint16_t)arg(ctx, 2);
+    uint32_t address = arg(ctx, 3);
+    int32_t status = pak_block_status(rt, arg(ctx, 0), port, block, address);
+    if (status) {
+        result(ctx, status);
+        return;
+    }
+    RecompIO *s = io(rt);
+    ControllerPak *pak = s->paks[port];
+    if (block == PAK_SIZE / PAK_BLOCK_SIZE) {
+        pak->bank = recomp_load8(rt, address);
+    } else {
+        int force = (int32_t)recomp_load32(rt, (uint32_t)ctx->gpr[29] + 16);
+        if (force == 1 || block == 0 || block >= 7) {
+            uint8_t data[PAK_BLOCK_SIZE];
+            for (unsigned n = 0; n < PAK_BLOCK_SIZE; n++)
+                data[n] = recomp_load8(rt, address + n);
+            if (!save_pak_block(s, pak, block * PAK_BLOCK_SIZE, data))
+                status = PFS_ERR_CONTRFAIL;
+        }
+    }
+    result(ctx, status);
+}
+
+static int32_t check_pak_id(Runtime *rt, uint32_t pfs, uint32_t scratch) {
+    if (recomp_load8(rt, pfs + 0x65)) {
+        /* These SDKs clear activebank even when selecting bank zero fails. */
+        recomp_store8(rt, pfs + 0x65, 0);
+        int32_t status = select_pak_bank(rt, pfs, 0);
+        if (status)
+            return status;
+    }
+    uint32_t queue = recomp_load32(rt, pfs + 4), port = recomp_load32(rt, pfs + 8);
+    int32_t status = read_pak_block(rt, queue, port, 1, scratch);
+    if (status == PFS_ERR_NEW_PACK)
+        status = read_pak_block(rt, queue, port, 1, scratch);
+    if (status)
+        return status;
+    for (unsigned n = 0; n < PAK_BLOCK_SIZE; n++)
+        if (recomp_load8(rt, pfs + 12 + n) != recomp_load8(rt, scratch + n))
+            return PFS_ERR_NEW_PACK;
+    return 0;
+}
+
+void recomp_os_check_id(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, check_pak_id(rt, arg(ctx, 0), (uint32_t)ctx->gpr[29] - 0x28));
+}
+
+void recomp_os_check_id_unoptimized(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t pfs = arg(ctx, 0), stack = (uint32_t)ctx->gpr[29];
+    recomp_store32(rt, stack, pfs);
+    result(ctx, check_pak_id(rt, pfs, stack - 0x24));
 }
 
 // Set the number of controller channels to poll, capped at four.

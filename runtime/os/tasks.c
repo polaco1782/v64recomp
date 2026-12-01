@@ -262,14 +262,23 @@ static void poll_sp_on_host(Runtime *rt, void *unused) {
     poll_tasks(rt);
 }
 
+static bool sp_running(Runtime *rt) {
+    if (rt->tasks && rt->tasks->active)
+        recomp_on_host(rt, poll_sp_on_host, NULL);
+    return rt->tasks && rt->tasks->active;
+}
+
+void recomp_os_rmon_rcp_running(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, sp_running(rt));
+}
+
 // Poll for SP completion and return -1 if an active task still prevents the pre-NMI reset.
 void recomp_os_after_pre_nmi(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* Each compiled bootstrap starts at IMEM offset zero. The SDK can
      * reset to that entry as soon as SP halts, even with DP outstanding. */
-    if (rt->tasks && rt->tasks->active)
-        recomp_on_host(rt, poll_sp_on_host, NULL);
-    mips_set(ctx, 2, rt->tasks && rt->tasks->active ? mips_s32(UINT32_MAX) : 0);
+    result(ctx, sp_running(rt) ? -1 : 0);
 }
 
 static void wait_sp_load_on_host(Runtime *rt, void *opaque) {

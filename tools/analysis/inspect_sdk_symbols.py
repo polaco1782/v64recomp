@@ -61,8 +61,8 @@ def hardware_accesses(raw: bytes, address: int) -> list[dict]:
 
 def handler_definitions(game: str | None) -> dict[str, list[str]]:
     """Source definitions, not declarations or a claim that the build links them."""
-    paths = list((PROJECT / 'runtime').glob('*.[cC]'))
-    paths += list((PROJECT / 'runtime').glob('*.cpp'))
+    paths = list((PROJECT / 'runtime').rglob('*.[cC]'))
+    paths += list((PROJECT / 'runtime').rglob('*.cpp'))
     if game:
         paths += [p for p in (PROJECT / 'games' / game).rglob('*') if p.suffix in ('.c', '.cpp')]
     definitions = defaultdict(list)

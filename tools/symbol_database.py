@@ -71,7 +71,16 @@ def normalize_native(record: dict) -> dict:
         callees = record['jal_callees']
         if not isinstance(callees, list) or not callees or len(callees) > size // 4:
             raise RecompError('native JAL callees must be a nonempty list within the body')
-        result['jal_callees'] = [name(callee, 'native JAL callee') for callee in callees]
+        result['jal_callees'] = []
+        for callee in callees:
+            if isinstance(callee, dict):
+                if (set(callee) != {'symbol', 'handler'} or not isinstance(callee['handler'], str)
+                        or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', callee['handler'])):
+                    raise RecompError('native JAL callee requires a symbol and a C handler')
+                callee = dict(symbol=name(callee['symbol']), handler=callee['handler'])
+            else:
+                callee = name(callee, 'native JAL callee')
+            result['jal_callees'].append(callee)
     if 'allow_boot_callees' in record:
         if record['allow_boot_callees'] is not True or 'jal_callees' not in result:
             raise RecompError('boot callees require a checked native JAL list')

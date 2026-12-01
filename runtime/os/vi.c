@@ -17,10 +17,38 @@ RecompViState recomp_vi_state(Runtime *rt) {
     return platform(rt)->vi;
 }
 
+/* The native VI manager advances one field per configured period. Sample
+ * that clock without polling the scheduler or delivering a retrace event. */
+static unsigned current_half_line(Runtime *rt) {
+    RecompPlatform *p = platform(rt);
+    if (!p->vi.mode)
+        return 0;
+    unsigned last = (p->vi_next_global ? p->scanout.v_sync : recomp_load32(rt, p->vi.mode + 16)) & 0x3ff;
+    if (!last)
+        return 0;
+    uint64_t period = p->config.vi_period_ticks;
+    uint64_t start = p->vi.manager_created ? p->next_vi - period : 0;
+    uint64_t elapsed = recomp_count64(rt) - start;
+    unsigned field = 0;
+    if (p->vi.special_features & VI_CTRL_SERRATE)
+        field = p->field ^ (unsigned)((elapsed / period) & 1);
+    unsigned lines = (last - field) / 2 + 1;
+    unsigned index = (unsigned)((double)(elapsed % period) * lines / (double)period);
+    /* Very large virtual periods can round the final tick up in double. */
+    if (index >= lines)
+        index = lines - 1;
+    return index * 2 + field;
+}
+
+void recomp_os_vi_get_current_line(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    result(ctx, (int32_t)current_half_line(rt));
+}
+
 // Return the current video field parity.
 void recomp_os_vi_get_current_field(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, (int32_t)platform(rt)->field);
+    result(ctx, (int32_t)(current_half_line(rt) & 1));
 }
 
 bool recomp_vi_latched_registers(Runtime *rt, RecompViRegisters *out) {
@@ -171,17 +199,18 @@ static uint32_t vi_initial_mode(uint32_t tv, uint32_t pal, uint32_t mpal, uint32
 }
 
 void recomp_os_vi_init(Runtime *rt, MipsContext *ctx, uint32_t contexts, uint32_t current_global, uint32_t pal,
-                       uint32_t mpal, uint32_t ntsc, RecompFunction swap) {
+                       uint32_t mpal, uint32_t ntsc, uint32_t tv_global, RecompFunction swap) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t tv = recomp_load32(rt, UINT32_C(0x80000300));
+    uint32_t tv = recomp_load32(rt, tv_global);
     initialize_vi_contexts(rt, ctx, contexts, current_global, vi_initial_mode(tv, pal, mpal, ntsc),
                            UINT32_C(0x80000000), swap);
 }
 
 void recomp_os_vi_init_clock(Runtime *rt, MipsContext *ctx, uint32_t contexts, uint32_t current_global, uint32_t pal,
-                             uint32_t mpal, uint32_t ntsc, uint32_t clock_global, RecompFunction swap) {
+                             uint32_t mpal, uint32_t ntsc, uint32_t clock_global, uint32_t tv_global,
+                             RecompFunction swap) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t tv = recomp_load32(rt, UINT32_C(0x80000300));
+    uint32_t tv = recomp_load32(rt, tv_global);
     recomp_store32(rt, clock_global, recomp_vi_clock_for_tv(tv));
     initialize_vi_contexts(rt, ctx, contexts, current_global, vi_initial_mode(tv, pal, mpal, ntsc), 0, swap);
 }

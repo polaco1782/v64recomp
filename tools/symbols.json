@@ -2765,6 +2765,18 @@
       "callees": ["__osContRamRead", "__osPfsSelectBank", "__osSumcalc", "pfsdeletefile_text_0474", "pfsdeletefile_text_065C", "pfsdeletefile_text_0708", "pfsdeletefile_text_0724"]
     },
     "__osCheckId": {
+      "native_signatures": [
+        {"handler": "recomp_os_check_id", "body_size": 196, "sha256": "0c3333b803b39cb0a4a587dcc061efe307d98b8fd1b7d092cb0dbf7a6f440e4d", "expected_words": [666763208, 2947547184, 8421409, 2948530228, 2449604709, 272629766], "local_jump_targets": [180, 180], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id", "body_size": 196, "sha256": "10a48fc04cf883396839e5cc17474bcc290378eeb692ba5f2daef68b9db00665", "expected_words": [666763208, 2947547184, 8421409, 2948530228, 2449604709, 272629766], "local_jump_targets": [180, 180], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id", "body_size": 196, "sha256": "c3bc376d162ec1da196de377ccacc64f72f50a4973a0d6304e523fb2cef4c46c", "expected_words": [666763208, 2947547184, 8421409, 2948530228, 2449604709, 272629766], "local_jump_targets": [180, 180], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id", "body_size": 196, "sha256": "c599d7633f7844f919da75d4b290c77448467b9da1d5932e30e1f19e43626839", "expected_words": [666763208, 2947547184, 8421409, 2948530228, 2449604709, 272629766], "local_jump_targets": [180, 180], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id", "body_size": 196, "sha256": "cbcb4ae1d1fcff4dc81c345aaeea6f38fa2a574ac276a7c52d627c7d50a0b693", "expected_words": [666763208, 2947547184, 8421409, 2948530228, 2449604709, 272629766], "local_jump_targets": [180, 180], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id", "body_size": 196, "sha256": "f2cc6343c7abe36aecf3660a1f9a5ae091f7d090e62343eafb033158beda438b", "expected_words": [666763208, 2947547184, 8421409, 2948530228, 2449604709, 272629766], "local_jump_targets": [180, 180], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id_unoptimized", "body_size": 252, "sha256": "478e36c66b41e46f3eea15bc88370a73c165519192ecab92c988a4ce4f649e8f", "expected_words": [666763200, 2946760768, 2410545216, 2948530196, 2446262373, 299892746], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id_unoptimized", "body_size": 252, "sha256": "560dd452997776c4df2d6d03cc89ee919e79ea91dd4131037f14574ad2d2b539", "expected_words": [666763200, 2946760768, 2410545216, 2948530196, 2446262373, 299892746], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id_unoptimized", "body_size": 252, "sha256": "6b476497586913514ee7d70d55402b9c96fa9d7f16bb95a9cec320ddf29ee6b1", "expected_words": [666763200, 2946760768, 2410545216, 2948530196, 2446262373, 299892746], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]},
+        {"handler": "recomp_os_check_id_unoptimized", "body_size": 252, "sha256": "d3f7a38dbcd7177b0041dd678b8e43c4983fa335c2ed5dc4e6fff08b123315ae", "expected_words": [666763200, 2946760768, 2410545216, 2948530196, 2446262373, 299892746], "jal_callees": [{"symbol": "__osPfsSelectBank", "handler": "recomp_os_pfs_select_current_bank"}, "__osContRamRead", "__osContRamRead"]}
+      ],
       "sdk_signatures": [
         {"body_size": 144, "crc32_prefix": 1732731950, "crc32_body": 2861127656, "references": [["targ26", "__osContRamRead", [28]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 156, "crc32_prefix": 456310098, "crc32_body": 3502181221, "references": [["targ26", "__osContRamRead", [28]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4354,12 +4366,12 @@
     },
     "__osViInit": {
       "native_signatures": [
-        {"handler": "recomp_os_vi_init", "body_size": 260, "sha256": "5af96954f10e4461629c64c1c39d72ce2606cc727ac2dc5a6714458b669fb605", "expected_words": [666763240, 2947547152, 1007714314, 638597600, 33562657, 2948530196], "local_jump_targets": [148, 148], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 40, 44, 108, 116, 128, 136, 140, 144]},
+        {"handler": "recomp_os_vi_init", "body_size": 260, "sha256": "5af96954f10e4461629c64c1c39d72ce2606cc727ac2dc5a6714458b669fb605", "expected_words": [666763240, 2947547152, 1007714314, 638597600, 33562657, 2948530196], "local_jump_targets": [148, 148], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 40, 44, 108, 116, 128, 136, 140, 144, 32, 36]},
         {"handler": "recomp_os_vi_init_ntsc_flag", "body_size": 272, "sha256": "736ae07ac6e8db45beba07147088676f178429145720812c87920b85fc3db312", "expected_words": [666763240, 2948530196, 1006927874, 612663264, 201350928, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 140, 144, 100, 104, 72, 80, 116, 128]},
-        {"handler": "recomp_os_vi_init", "body_size": 316, "sha256": "6aee0b8b37bb627f59e8d4223602ca95ed918dfec724be6ed142414358dde2fe", "expected_words": [666763240, 2948530196, 1006927872, 612657632, 201329680, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 132, 136, 176, 180, 200, 204]},
-        {"handler": "recomp_os_vi_init", "body_size": 316, "sha256": "f0a509c146f57ed807a8ee23a52da7c4a4592eb21b002e65ef158460adabff39", "expected_words": [666763240, 2948530196, 1006927881, 612654240, 201610564, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 132, 136, 176, 180, 200, 204]},
-        {"handler": "recomp_os_vi_init", "body_size": 316, "sha256": "f4b84b7b7960c2a858bcd558efc57feccd541c9c1129c61ba0a6a6621cb8e03d", "expected_words": [666763240, 2948530196, 1006927878, 612632752, 201403440, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 132, 136, 176, 180, 200, 204]},
-        {"handler": "recomp_os_vi_init_clock", "body_size": 332, "sha256": "6e01b0a6e9f3920e9822d0d94dbf7e7f447ecb313d9e4ec07334ef20e981c13e", "expected_words": [666763240, 2948530196, 1006927875, 612679040, 201361852, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 100, 104, 160, 164, 200, 204, 116, 128]}
+        {"handler": "recomp_os_vi_init", "body_size": 316, "sha256": "6aee0b8b37bb627f59e8d4223602ca95ed918dfec724be6ed142414358dde2fe", "expected_words": [666763240, 2948530196, 1006927872, 612657632, 201329680, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 132, 136, 176, 180, 200, 204, 104, 112]},
+        {"handler": "recomp_os_vi_init", "body_size": 316, "sha256": "f0a509c146f57ed807a8ee23a52da7c4a4592eb21b002e65ef158460adabff39", "expected_words": [666763240, 2948530196, 1006927881, 612654240, 201610564, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 132, 136, 176, 180, 200, 204, 104, 112]},
+        {"handler": "recomp_os_vi_init", "body_size": 316, "sha256": "f4b84b7b7960c2a858bcd558efc57feccd541c9c1129c61ba0a6a6621cb8e03d", "expected_words": [666763240, 2948530196, 1006927878, 612632752, 201403440, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 132, 136, 176, 180, 200, 204, 104, 112]},
+        {"handler": "recomp_os_vi_init_clock", "body_size": 332, "sha256": "6e01b0a6e9f3920e9822d0d94dbf7e7f447ecb313d9e4ec07334ef20e981c13e", "expected_words": [666763240, 2948530196, 1006927875, 612679040, 201361852, 604307552], "jal_callees": ["bzero", "__osViSwapContext"], "callee_function": 1, "address_offsets": [8, 12, 32, 36, 100, 104, 160, 164, 200, 204, 116, 128, 72, 80]}
       ],
       "sdk_signatures": [
         {"body_size": 224, "crc32_prefix": 3934509463, "crc32_body": 3472052498, "references": [["hi16", "__osViCurr", [32, 60]], ["hi16", "__osViNext", [40, 92, 132, 168, 180]], ["hi16", "osViClock", [116, 156]], ["hi16", "osViModeNtscLan1", [100]], ["hi16", "osViModePalLan1", [140]], ["hi16", "osViNtscEnabled", [72]], ["hi16", "vi_data_0000", [8, 24]], ["lo16", "__osViCurr", [36, 64]], ["lo16", "__osViNext", [48, 96, 136, 172, 188]], ["lo16", "osViClock", [128, 164]], ["lo16", "osViModeNtscLan1", [104]], ["lo16", "osViModePalLan1", [144]], ["lo16", "osViNtscEnabled", [80]], ["lo16", "vi_data_0000", [12, 28]], ["targ26", "__osViSwapContext", [200]], ["targ26", "bzero", [16]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4900,6 +4912,9 @@
       "callees": ["__osPiGetAccess", "__osPiRelAccess", "osPiRawWriteIo"]
     },
     "__rmonRCPrunning": {
+      "native_signatures": [
+        {"handler": "recomp_os_rmon_rcp_running", "body_size": 36, "sha256": "f729409b36649c2f1398287774df41ce7c68995a09589fdceb44c3e58895cbaa", "expected_words": [4129, 1007199236, 2366111760, 822607875, 352321538, 0]}
+      ],
       "sdk_signatures": [
         {"body_size": 36, "crc32_prefix": 373151443, "crc32_body": 1676008280, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 36, "crc32_prefix": 4281666878, "crc32_body": 2408407292, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]}
@@ -22530,6 +22545,11 @@
       "callees": ["__osDisableInt", "__osEnqueueAndYield", "__osError", "__osPopThread", "__osRestoreInt", "jammesg_text_0060", "jammesg_text_00CC", "jammesg_text_00D4", "jammesg_text_0108", "jammesg_text_0110", "jammesg_text_0128", "jammesg_text_019C", "osStartThread"]
     },
     "osLeoDiskInit": {
+      "native_signatures": [
+        {"handler": "recomp_os_leo_disk_init", "body_size": 152, "sha256": "8a9ef62197449b8767e5bf2880164167d725977b45457098e374fa037d66ede2", "expected_words": [666763232, 2947547160, 1007714334, 638609264, 2948530204, 604110850], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "allow_boot_callees": true, "address_offsets": [8, 12, 96, 100, 112, 120]},
+        {"handler": "recomp_os_leo_disk_init_from_type", "body_size": 244, "sha256": "ec3a69cadf9220a23ad64eadf652bbdcaadcdd035d7705a2acc9bb72431fc607", "expected_words": [666763232, 1007133792, 887554084, 1007199328, 889716776, 1007002720], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "address_offsets": [40, 44, 184, 188, 204, 208]},
+        {"handler": "recomp_os_leo_disk_init", "body_size": 256, "sha256": "9704aeb2f474764651fcbc4157a0f91a4063e11a579f6eb1367fc6f67adbb4d3", "expected_words": [604897282, 1006731270, 2687385428, 1006731270, 1007658240, 2888777564], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "address_offsets": [144, 152, 184, 188, 220, 224]}
+      ],
       "sdk_signatures": [
         {"body_size": 152, "crc32_prefix": 3625556288, "crc32_body": 4213587480, "references": [["hi16", "__LeoDiskHandle", [8, 40]], ["hi16", "__osDiskHandle", [112]], ["hi16", "__osPiTable", [96]], ["lo16", "__LeoDiskHandle", [12, 76]], ["lo16", "__osDiskHandle", [120]], ["lo16", "__osPiTable", [100]], ["targ26", "__osDisableInt", [88]], ["targ26", "__osRestoreInt", [124]], ["targ26", "bzero", [80]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 224, "crc32_prefix": 3673395798, "crc32_body": 1527437107, "references": [["hi16", "__LeoDiskHandle", [12, 24, 36, 48, 60, 72, 84, 92, 100, 140, 148, 164, 188]], ["hi16", "__osDiskHandle", [172]], ["hi16", "__osPiTable", [132, 156]], ["lo16", "__LeoDiskHandle", [16, 28, 40, 52, 64, 76, 88, 96, 104, 144, 152, 168, 196]], ["lo16", "__osDiskHandle", [176]], ["lo16", "__osPiTable", [136, 160]], ["targ26", "__osDisableInt", [120]], ["targ26", "__osRestoreInt", [180]], ["targ26", "bzero", [112]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -23996,6 +24016,9 @@
       "callees": ["__osDisableInt", "__osError", "__osRestoreInt", "vigetcurrframebuf_text_004C", "vigetcurrframebuf_text_0064"]
     },
     "osViGetCurrentLine": {
+      "native_signatures": [
+        {"handler": "recomp_os_vi_get_current_line", "body_size": 12, "sha256": "d8a9b07385decbc8b2787a08b9a82d9aaf957d33ecaaa14ba9f4bfa33c752fb8", "expected_words": [1007592512, 65011720, 2378301456]}
+      ],
       "sdk_signatures": [
         {"body_size": 12, "crc32_prefix": 2290949835, "crc32_body": 1800530393, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 16, "crc32_prefix": 1958314652, "crc32_body": 1653636422, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},

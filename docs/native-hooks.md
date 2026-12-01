@@ -102,6 +102,12 @@ to both ID checksum outputs. The SDK address and data CRC routines use the same
 Joybus polynomials as the native Pak service. The SDK address argument is a
 block number, and the data CRC covers exactly 32 bytes.
 
+The checked `__osCheckId` variants select bank zero, read ID block one, and
+compare all 32 bytes with the ID cached in the guest filesystem handle. They
+retry a read once on `PFS_ERR_NEW_PACK` and return that error on a mismatch.
+Their `jal_callees` entry pins the symbol and handler for the one-argument
+`__osPfsSelectBank`. Other SDKs pass the bank as a second argument.
+
 The SI and PI access routines use their SDK queues in guest memory. Creation
 seeds a one-message queue. Acquire blocks until it receives the token, and
 release sends it back without blocking. The compiler variants use different
@@ -133,6 +139,12 @@ and reads repeat the low 16 address bits. Other device protocols require a
 device-specific implementation. The absent-device read value follows the
 undriven bus after address selection. [PI bus reference](https://github.com/ares-emulator/ares/blob/master/ares/n64/pi/bus.hpp)
 
+In 1080°, Nightmare Creatures and Ocarina of Time, `osLeoDiskInit` initializes the 64DD disk
+handle in guest RAM, including the domain timing bytes and the cleared
+transfer record. It links the handle into the PI table under the SDK interrupt
+mask and returns its guest address. The native PI service reads the device
+handle directly and has no separate timing-register writes.
+
 The signatures preserve the SDK variant's
 handle selection or timing cache. Nightmare Creatures' absolute jumps must
 also reach the recorded offsets inside the matched body.
@@ -145,7 +157,8 @@ device attached on the retail configuration.
 
 The checked `__osViInit` routines initialize two 48-byte guest contexts, set the
 retrace counts and latch black output through the linked `__osViSwapContext`.
-Their bindings supply each linked mode address independently. Newer SDKs use
+Their bindings supply the linked TV selector and each mode address. In 1080°
+the loader relocates those operands when it places the boot module. Newer SDKs use
 a KSEG0 framebuffer at startup. Older versions leave it at zero and set
 `osViClock` according to the TV standard. GoldenEye uses its linked NTSC flag
 to select between two modes. Conker uses the three-way IPL TV type selection.
@@ -159,12 +172,18 @@ vertical-start adjustment. On the first explicit swap, an empty guest mode
 inherits the settings already supplied to the native manager. Subsequent VI
 setters update the pending guest context. While VI output is black, the
 renderer can leave a placeholder framebuffer unresolved. Interlaced retraces
-advance the field sampled by `osViGetCurrentField`.
+advance the scanout field. The checked `osViGetCurrentLine` in 1080° scales
+elapsed guest ticks within the native field period to the active mode's
+half-line range. A read can observe a field rollover between scheduler polls.
+`osViGetCurrentField` samples the low bit of the same value. The 1080° wait
+at `0x800de668` polls until half-line 480. [SDK function reference](https://ultra64.ca/files/documentation/online-manuals/man/n64man/os/osViGetCurrentLine.html)
 
 The checked `osAfterPreNMI` wrappers pass zero to `__osSpSetPc`. Both the
 wrapper and its JAL destination must match their full ROM fingerprints in the
 same section. The native service checks for SP completion and returns −1 while
 SP is running. The next compiled RSP bootstrap starts at offset zero.
+Nightmare Creatures’ checked `__rmonRCPrunning` reads the same SP task state,
+returning one while SP is running and zero once it halts or yields.
 The checked SDK interrupt-mask routines use the same mechanism to locate
 `__OSGlobalIntMask` and filter the CPU and RCP masks.
 
