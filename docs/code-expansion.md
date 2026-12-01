@@ -96,11 +96,11 @@ nop                         # return delay slot
 The byte store subtracts `0x2A00`, narrowing the guest address to 32 bits, so it
 clears the byte at `0x8032D600`. This is an N64 address, not a host pointer.
 
-The current emitter produces these statements for the first two instructions:
+In the measured build, the first two instructions performed these operations.
 
 ```c
-mips_set(ctx, 1, UINT64_C(0xffffffff80330000));
-recomp_store(runtime, ctx->gpr[1] - 0x2a00, UINT64_C(0), 1);
+mips_reg_at(ctx) = UINT64_C(0xffffffff80330000);
+recomp_store(runtime, mips_reg_at(ctx) - 0x2a00, UINT64_C(0), 1);
 ```
 
 The generated function also captures the incoming guest return address, executes
@@ -115,17 +115,16 @@ semantic/frame-pointer flags above produced this relevant assembly excerpt
 ```asm
 mov    ecx, 0x1                          # width = 1 byte
 xor    edx, edx                          # value = 0
-mov    QWORD PTR [rsi+0x8], 0xffffffff80330000  # ctx->gpr[1]
+mov    QWORD PTR [rsi+0x8], 0xffffffff80330000  # mips_reg_at(ctx)
 mov    r13, QWORD PTR [rsi+0xf8]           # preserve guest return address
 mov    esi, 0x8032d600                    # folded guest store address
 call   recomp_store                     # runtime remains in rdi
 ```
 
-There is no runtime subtraction for the store address: the host compiler
-propagated the constant through the inline `mips_set` helper and folded the
-calculation. It still writes guest `$at`, because that register value is part of
-the guest state. `recomp_store` resolves the guest mapping and performs the
-supported access checks and word-swapped memory write.
+The host compiler propagated the constant from the register assignment and
+folded the address subtraction. It still writes guest `$at` because the register
+is part of the guest state. `recomp_store` resolves the guest mapping and
+performs the supported access checks and word-swapped memory write.
 
 The complete standalone function occupied **118 bytes of `.text` for 16 bytes
 of original MIPS**, or **7.375×**. That includes its prologue, epilogue and checked
@@ -164,11 +163,11 @@ instruction dispatch does not remove these behavioral requirements.
 ### Expose simple operations to the host compiler
 
 Guest register indices, immediate operands and access widths are constants in
-generated C. Small helpers in [`include/recomp.h`](../include/recomp.h), including
-`mips_set`, are inline. That lets the compiler fold constants, discard writes to
-guest register zero, eliminate redundant expressions and keep intermediate
-values in host registers where aliasing and calls permit it. The SM64 example
-shows constant propagation across two original instructions.
+generated C. The emitter discards writes to guest register zero while preserving
+side effects such as memory reads. For other registers, direct assignments let
+the host compiler fold constants, eliminate redundant expressions and keep
+intermediate values in host registers where aliasing and calls permit it. The
+SM64 example shows constant propagation across two original instructions.
 
 Release fixed-width loads inline the small direct-RAM path for both constant
 and variable guest addresses. Mapped addresses and cartridge ROM retain shared

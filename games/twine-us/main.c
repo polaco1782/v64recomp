@@ -22,7 +22,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     /* mainproc's first call follows osStartThread's preemption of IPL. */
     if (!boot_retired && address == 0x800a2d90 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)ctx->gpr[31] == 0x800009c0, "unexpected TWINE IPL handoff", address);
+        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x800009c0, "unexpected TWINE IPL handoff", address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
         boot_retired = true;
     }

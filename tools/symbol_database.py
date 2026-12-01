@@ -37,13 +37,23 @@ def normalize_native(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid native signature')
     if set(record) - {'handler', 'body_size', 'sha256', 'expected_words', 'notes', 'address_offsets', 'jal_callees',
-                      'local_jump_targets', 'jal_body', 'callee_function', 'allow_boot_callees'}:
+                      'local_jump_targets', 'jal_body', 'jal_offsets', 'callee_function', 'allow_boot_callees',
+                      'alternate_entry'}:
         raise RecompError('unknown native signature fields')
     handler = record.get('handler')
     if not isinstance(handler, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', handler):
         raise RecompError('invalid native handler')
     result = dict(handler=handler, **body_identity(record))
     size = result['body_size']
+    if 'alternate_entry' in record:
+        entry = record['alternate_entry']
+        if not isinstance(entry, dict) or set(entry) != {'offset', 'handler'}:
+            raise RecompError('alternate native entry requires a body offset and handler')
+        offset = integer(entry['offset'], 'alternate native entry offset')
+        if not 0 < offset < size or offset % 4 or not isinstance(entry['handler'], str) or not re.fullmatch(
+                r'[A-Za-z_][A-Za-z_0-9]*', entry['handler']):
+            raise RecompError('invalid alternate native entry')
+        result['alternate_entry'] = dict(offset=offset, handler=entry['handler'])
     if 'jal_body' in record:
         callee = record['jal_body']
         if not isinstance(callee, dict) or set(callee) - {'body_size', 'sha256', 'address_offsets'} or not {'body_size', 'sha256'} <= set(callee):
@@ -81,6 +91,13 @@ def normalize_native(record: dict) -> dict:
             else:
                 callee = name(callee, 'native JAL callee')
             result['jal_callees'].append(callee)
+    if 'jal_offsets' in record:
+        offsets = record['jal_offsets']
+        if (not isinstance(offsets, list) or not offsets or len(offsets) != len(result.get('jal_callees', []))
+                or any(type(i) is not int or not 0 <= i < size or i % 4 for i in offsets)
+                or offsets != sorted(set(offsets))):
+            raise RecompError('native JAL offsets must identify one distinct instruction per callee')
+        result['jal_offsets'] = offsets
     if 'allow_boot_callees' in record:
         if record['allow_boot_callees'] is not True or 'jal_callees' not in result:
             raise RecompError('boot callees require a checked native JAL list')
@@ -111,7 +128,7 @@ def normalize_native(record: dict) -> dict:
 def normalize_inline_load(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid inline load signature')
-    if 'address_offsets' in record or 'jal_callees' in record or 'local_jump_targets' in record or 'jal_body' in record or 'callee_function' in record or 'allow_boot_callees' in record:
+    if 'address_offsets' in record or 'jal_callees' in record or 'jal_offsets' in record or 'local_jump_targets' in record or 'jal_body' in record or 'callee_function' in record or 'allow_boot_callees' in record or 'alternate_entry' in record:
         raise RecompError('inline load cannot bind a native address argument or callees')
     body = normalize_native({k: v for k, v in record.items() if k != 'sites'})
     sites = record.get('sites')
@@ -240,7 +257,8 @@ def reorganize(database: dict) -> dict:
             identity = (record['body_size'], record['sha256'])
             owner = (symbol, record['handler'], tuple(record.get('address_offsets', [])),
                      tuple(record.get('jal_callees', [])), tuple(record.get('local_jump_targets', [])), record.get('jal_body'),
-                     record.get('callee_function'), record.get('allow_boot_callees', False))
+                     record.get('callee_function'), record.get('allow_boot_callees', False), tuple(record.get('jal_offsets', [])),
+                     record.get('alternate_entry'))
             if identity in native_owners and native_owners[identity] != owner:
                 raise RecompError('conflicting native bindings for a complete body')
             prefix = tuple(record['expected_words'])

@@ -13,12 +13,12 @@ void recomp_carmageddon_ipl_complete(Runtime *rt, MipsContext *ctx) {
      * before SI queues exist and returns with the final SI busy check clear. */
     recomp_game_require(rt->platform_initialized && recomp_thread_id(rt, 0) == -1, "unexpected IPL acknowledgement",
                         ctx->pc);
-    mips_set(ctx, 2, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (address == 0x8008cde4 && recomp_thread_id(rt, 0) == 0x66) {
-        recomp_game_require((uint32_t)recomp_thread_context(rt, 0)->gpr[31] == 0x8008ce78, "unexpected IPL handoff",
+        recomp_game_require((uint32_t)mips_reg_ra(recomp_thread_context(rt, 0)) == 0x8008ce78, "unexpected IPL handoff",
                             address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
         rt->prepare_call = NULL;

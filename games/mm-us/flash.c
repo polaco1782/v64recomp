@@ -29,26 +29,27 @@ void mm_flash_init(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     recomp_queue_create(rt, 0x801fbe10, 0x801fbe28, 1);
     recomp_store32(rt, 0x801fbe2c, 1);
     recomp_store32(rt, 0x801fbe30, 0x00c2001e);
-    mips_set(ctx, 2, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 void mm_flash_read(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     (void)original;
-    uint32_t page = (uint32_t)ctx->gpr[5], pages = (uint32_t)ctx->gpr[6];
+    uint32_t page = (uint32_t)mips_reg_a1(ctx), pages = (uint32_t)mips_reg_a2(ctx);
     if (!recomp_load32(rt, 0x801fbe2c) || page >= FLASH_PAGES || pages > FLASH_PAGES - page) {
-        mips_set(ctx, 2, mips_s32(-1));
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     if (pages)
-        recomp_copy_to_ram(rt, (uint32_t)ctx->gpr[4], image + page * PAGE_BYTES, pages * PAGE_BYTES);
-    mips_set(ctx, 2, 0);
+        recomp_copy_to_ram(rt, (uint32_t)mips_reg_a0(ctx), image + page * PAGE_BYTES, pages * PAGE_BYTES);
+    mips_reg_v0(ctx) = 0;
 }
 
 void mm_flash_program(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     (void)original;
-    uint32_t address = (uint32_t)ctx->gpr[4], page = (uint32_t)ctx->gpr[5], pages = (uint32_t)ctx->gpr[6];
+    uint32_t address = (uint32_t)mips_reg_a0(ctx), page = (uint32_t)mips_reg_a1(ctx),
+             pages = (uint32_t)mips_reg_a2(ctx);
     if (!recomp_load32(rt, 0x801fbe2c) || page >= FLASH_PAGES || page % SECTOR_PAGES || pages > FLASH_PAGES - page) {
-        mips_set(ctx, 2, mips_s32(-1));
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     // The retail routine erases one sector before programming its pages.
@@ -62,9 +63,9 @@ void mm_flash_program(Runtime *rt, MipsContext *ctx, RecompFunction original) {
             sector[i] &= recomp_load8(rt, address + i);
     }
     if (!recomp_save_image(save_path, pending, sizeof(pending))) {
-        mips_set(ctx, 2, mips_s32(-1));
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     memcpy(image, pending, sizeof(image));
-    mips_set(ctx, 2, 0);
+    mips_reg_v0(ctx) = 0;
 }

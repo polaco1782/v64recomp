@@ -5,11 +5,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <inttypes.h>
 #include <string.h>
 
-static FILE *trace;
-static uint64_t moves, polls, samples, rows;
 static bool enabled, in_move;
 static bool gamepad_enabled, in_dual_input;
 static RecompCameraStick aim_stick;
@@ -120,26 +117,8 @@ void goldeneye_input_menu_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
     original(rt, ctx);
 }
 
-static void observe(Runtime *rt, MipsContext *ctx, const char *event) {
-    if (!trace || rows++ >= 30000)
-        return;
-    uint32_t p = player(rt);
-    fprintf(trace,
-            "%s,%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64
-            ",%08x,%08x,%u,%u,%u,%.6f,%.6f,%u,%u,%u,%u,%u,%u,%u,%.6f,%.6f,%u\n",
-            event, recomp_count64(rt), moves, polls, samples, (uint32_t)ctx->gpr[31], p,
-            p ? recomp_load32(rt, p + GE_INPUT_DEAD) : 0, p ? recomp_load32(rt, p + GE_INPUT_WATCH_STATE) : 0,
-            p ? recomp_load32(rt, p + GE_INPUT_AIM_MODE) : 0, p ? read_float(rt, p + GE_INPUT_YAW) : 0,
-            p ? read_float(rt, p + GE_INPUT_PITCH) : 0, (uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5],
-            (uint32_t)ctx->gpr[6], (uint32_t)ctx->gpr[7], recomp_load32(rt, GE_INPUT_CAMERA),
-            recomp_load32(rt, GE_INPUT_CONTROLS_LOCKED), recomp_load32(rt, GE_INPUT_TANK),
-            p ? read_float(rt, p + GE_INPUT_SIDE_SPEED) : 0, p ? read_float(rt, p + GE_INPUT_FORWARD_SPEED) : 0,
-            p ? recomp_load32(rt, p + GE_INPUT_CONTROL_STYLE) : 0);
-}
-
 void goldeneye_input_init(Runtime *rt) {
     (void)rt;
-    moves = polls = samples = rows = 0;
     sensitivity = 0.08;
     in_move = false;
     enabled = !getenv("RECOMP_GOLDENEYE_MOUSE") || strcmp(getenv("RECOMP_GOLDENEYE_MOUSE"), "0");
@@ -169,21 +148,10 @@ void goldeneye_input_init(Runtime *rt) {
         gamepad_enabled = false;
         read_replay();
     }
-    const char *path = getenv("RECOMP_GOLDENEYE_INPUT_TRACE");
-    if (path && *path) {
-        trace = fopen(path, "w");
-        recomp_game_require(trace != NULL, "cannot open GoldenEye input trace", 0);
-        fputs("event,ticks,moves,polls,samples,return_pc,player,dead,watch,aim,yaw,pitch,a0,a1,a2,a3,camera,locked,"
-              "tank,side_speed,forward_speed,style\n",
-              trace);
-    }
 #endif
 }
 
 void goldeneye_input_destroy(void) {
-    if (trace)
-        fclose(trace);
-    trace = NULL;
 #ifdef RECOMP_DEBUG
     if (replay)
         fclose(replay);
@@ -191,19 +159,7 @@ void goldeneye_input_destroy(void) {
 #endif
 }
 
-void goldeneye_input_poll_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    polls++;
-    original(rt, ctx);
-}
-
-void goldeneye_input_samples_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    samples++;
-    original(rt, ctx);
-}
-
 void goldeneye_input_move_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    moves++;
-    observe(rt, ctx, "move");
     bool previous = in_move;
     in_move = true;
     original(rt, ctx);
@@ -211,27 +167,25 @@ void goldeneye_input_move_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
 }
 
 void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    observe(rt, ctx, "input");
-    bool active = in_move && (uint32_t)ctx->gpr[31] == GE_INPUT_PROCESS_RETURN && goldeneye_input_playable(rt);
+    bool active = in_move && (uint32_t)mips_reg_ra(ctx) == GE_INPUT_PROCESS_RETURN && goldeneye_input_playable(rt);
     if (active && gamepad_enabled && aim_stick.active && (!enabled || !mouse.pending.active)) {
         uint32_t p = player(rt), style = recomp_load32(rt, p + GE_INPUT_CONTROL_STYLE);
         // Native 2.2 Galore: primary stick looks; secondary stick walks/strafes.
         // Supply the second stick only at its checked joy calls, without making
         // a second player/controller visible to the menus or save system.
-        move_x = (int8_t)ctx->gpr[4];
-        move_y = (int8_t)ctx->gpr[5];
-        aim_buttons = ((uint16_t)ctx->gpr[6] & 0x0010) ? 0x2000 : 0;
+        move_x = (int8_t)mips_reg_a0(ctx);
+        move_y = (int8_t)mips_reg_a1(ctx);
+        aim_buttons = ((uint16_t)mips_reg_a2(ctx) & 0x0010) ? 0x2000 : 0;
         recomp_store32(rt, p + GE_INPUT_CONTROL_STYLE, GE_INPUT_DUAL_STYLE);
-        ctx->gpr[4] = mips_s32((uint32_t)(int32_t)lroundf(aim_stick.x * 80));
+        mips_reg_a0(ctx) = mips_s32((uint32_t)(int32_t)lroundf(aim_stick.x * 80));
         // Native 2.2's positive Y looks down, matching SDL's downward Y.
-        ctx->gpr[5] = mips_s32((uint32_t)(int32_t)lroundf(aim_stick.y * 80));
+        mips_reg_a1(ctx) = mips_s32((uint32_t)(int32_t)lroundf(aim_stick.y * 80));
         bool previous = in_dual_input;
         in_dual_input = true;
         original(rt, ctx);
         in_dual_input = previous;
         recomp_store32(rt, p + GE_INPUT_CONTROL_STYLE, style);
         recomp_mouse_clear(&mouse);
-        observe(rt, ctx, "gamepad_input");
         return;
     }
 #ifdef RECOMP_DEBUG
@@ -274,8 +228,8 @@ void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
     GE_INPUT_ORIGINAL_ANGLES(rt, &scratch);
     uint32_t style = recomp_load32(rt, p + GE_INPUT_CONTROL_STYLE);
     recomp_store32(rt, p + GE_INPUT_CONTROL_STYLE, 1); // 1.2 Solitaire, session-only during this call.
-    ctx->gpr[4] = ctx->gpr[5] = 0;
-    uint16_t buttons = (uint16_t)ctx->gpr[6];
+    mips_reg_a0(ctx) = mips_reg_a1(ctx) = 0;
+    uint16_t buttons = (uint16_t)mips_reg_a2(ctx);
     if (frame.move_x < 0)
         buttons |= 0x0002;
     if (frame.move_x > 0)
@@ -290,10 +244,9 @@ void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
         buttons = (buttons & ~(0x8000 | 0x2000 | 0x4000)) | 0x8000;
         if (frame.wheel > 0)
             buttons |= 0x2000;
-        ctx->gpr[7] = (uint16_t)ctx->gpr[7] & ~(0x8000 | 0x2000);
+        mips_reg_a3(ctx) = (uint16_t)mips_reg_a3(ctx) & ~(0x8000 | 0x2000);
     }
-    ctx->gpr[6] = buttons;
-    observe(rt, ctx, "mouse_input");
+    mips_reg_a2(ctx) = buttons;
     original(rt, ctx);
     recomp_store32(rt, p + GE_INPUT_CONTROL_STYLE, style);
     // The original still owns actions, collision and aim mode. Discard its
@@ -304,32 +257,26 @@ void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
         write_float(rt, p + GE_INPUT_PITCH_SPEED, 0);
     } else
         recomp_mouse_clear(&mouse);
-    observe(rt, ctx, "mouse");
 }
 
 void goldeneye_input_stick_x_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool supply = in_dual_input && (uint32_t)ctx->gpr[31] == GE_INPUT_SECONDARY_X_RETURN;
+    bool supply = in_dual_input && (uint32_t)mips_reg_ra(ctx) == GE_INPUT_SECONDARY_X_RETURN;
     original(rt, ctx);
     if (supply)
-        mips_set(ctx, 2, mips_s32((uint32_t)(int32_t)move_x));
+        mips_reg_v0(ctx) = mips_s32((uint32_t)(int32_t)move_x);
 }
 
 void goldeneye_input_stick_y_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool supply = in_dual_input && (uint32_t)ctx->gpr[31] == GE_INPUT_SECONDARY_Y_RETURN;
+    bool supply = in_dual_input && (uint32_t)mips_reg_ra(ctx) == GE_INPUT_SECONDARY_Y_RETURN;
     original(rt, ctx);
     if (supply)
-        mips_set(ctx, 2, mips_s32((uint32_t)(int32_t)move_y));
+        mips_reg_v0(ctx) = mips_s32((uint32_t)(int32_t)move_y);
 }
 
 void goldeneye_input_buttons_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool supply = in_dual_input && (uint32_t)ctx->gpr[31] == GE_INPUT_SECONDARY_BUTTONS_RETURN;
-    uint16_t mask = (uint16_t)ctx->gpr[5];
+    bool supply = in_dual_input && (uint32_t)mips_reg_ra(ctx) == GE_INPUT_SECONDARY_BUTTONS_RETURN;
+    uint16_t mask = (uint16_t)mips_reg_a1(ctx);
     original(rt, ctx);
     if (supply)
-        mips_set(ctx, 2, aim_buttons & mask);
-}
-
-void goldeneye_input_angles_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    observe(rt, ctx, "angles");
-    original(rt, ctx);
+        mips_reg_v0(ctx) = aim_buttons & mask;
 }

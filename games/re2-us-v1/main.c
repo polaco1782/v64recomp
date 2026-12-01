@@ -37,14 +37,14 @@ static void verify_main(Runtime *rt) {
  * Refuse enabled requests instead of silently discarding a debug exception. */
 void recomp_re2_disable_watch(Runtime *rt, MipsContext *ctx) {
     (void)rt;
-    recomp_game_require(((uint32_t)ctx->gpr[4] & 7) == 0, "RE2 enabled CPU watchpoints require native support",
+    recomp_game_require(((uint32_t)mips_reg_a0(ctx) & 7) == 0, "RE2 enabled CPU watchpoints require native support",
                         ctx->pc);
 }
 
 void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
     bool handoff = recomp_thread_id(rt, 0) == -1;
     if (handoff)
-        recomp_game_require((uint32_t)ctx->gpr[4] == 0x8010b700 && (uint32_t)ctx->gpr[31] == 0x8004d388,
+        recomp_game_require((uint32_t)mips_reg_a0(ctx) == 0x8010b700 && (uint32_t)mips_reg_ra(ctx) == 0x8004d388,
                             "unexpected RE2 IPL thread start", ctx->pc);
     recomp_os_start_thread(rt, ctx);
     if (handoff)
@@ -52,7 +52,7 @@ void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
 }
 
 void recomp_re2_cache_allocate(Runtime *rt, MipsContext *ctx) {
-    uint32_t start = (uint32_t)ctx->gpr[4], end = (uint32_t)ctx->gpr[5];
+    uint32_t start = (uint32_t)mips_reg_a0(ctx), end = (uint32_t)mips_reg_a1(ctx);
     /* Its unsigned comparison happens after the first increment/CACHE. The
      * audio allocator also calls it with end < start; that still touches just
      * one line and returns start + 16. */
@@ -62,8 +62,8 @@ void recomp_re2_cache_allocate(Runtime *rt, MipsContext *ctx) {
     (void)recomp_ram_address(rt, start, bytes);
     /* CACHE 0x0d creates exclusive D-cache lines. Host RAM is already coherent;
      * it neither zeroes bytes nor writes data. Preserve the loop's GPR results. */
-    mips_set(ctx, 2, mips_s32(start + (uint32_t)bytes));
-    mips_set(ctx, 1, 0);
+    mips_reg_v0(ctx) = mips_s32(start + (uint32_t)bytes);
+    mips_reg_at(ctx) = 0;
 }
 
 static uint64_t guest_time(void *opaque) {
@@ -98,14 +98,14 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     const MipsContext *call =
         address == 0x800045dc || address == BOOT_INFLATE_CLEANUP ? recomp_thread_context(rt, 0) : NULL;
     if (address == 0x800045dc && call &&
-        ((uint32_t)call->gpr[31] == 0x8004cc38 || (uint32_t)call->gpr[31] == 0x80032840)) {
+        ((uint32_t)mips_reg_ra(call) == 0x8004cc38 || (uint32_t)mips_reg_ra(call) == 0x80032840)) {
         recomp_game_require(!loading_compressed, "concurrent RE2 overlay decompression", address);
-        loading_address = (uint32_t)call->gpr[6];
-        loading_compressed = (uint32_t)call->gpr[7];
+        loading_address = (uint32_t)mips_reg_a2(call);
+        loading_compressed = (uint32_t)mips_reg_a3(call);
         loading_size = 0;
         loading_source = UINT32_MAX;
         for (unsigned i = 0; i < sizeof(re2_overlays) / sizeof(re2_overlays[0]); i++)
-            if (!re2_overlays[i].patched && re2_overlays[i].cartridge == (uint32_t)call->gpr[5] &&
+            if (!re2_overlays[i].patched && re2_overlays[i].cartridge == (uint32_t)mips_reg_a1(call) &&
                 re2_overlays[i].compressed_size == loading_compressed) {
                 loading_size = re2_overlays[i].size;
                 loading_source = i;
@@ -118,8 +118,8 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         }
     }
     if (address == BOOT_INFLATE_CLEANUP && call &&
-        ((uint32_t)call->gpr[31] == 0x8004cc48 || (uint32_t)call->gpr[31] == 0x80032850)) {
-        uint32_t stream = (uint32_t)call->gpr[4];
+        ((uint32_t)mips_reg_ra(call) == 0x8004cc48 || (uint32_t)mips_reg_ra(call) == 0x80032850)) {
+        uint32_t stream = (uint32_t)mips_reg_a0(call);
         uint32_t produced = (uint32_t)recomp_load(rt, stream + 0x14, 4);
         recomp_game_require(loading_compressed && produced && (!loading_size || produced == loading_size) &&
                                 (uint64_t)loading_address + produced <= UINT32_MAX &&
@@ -146,7 +146,8 @@ static void prepare_call(Runtime *rt, uint32_t address) {
      * Activate before dispatch validates the first .main target. */
     if (!main_loaded && address == BOOT_INFLATE_CLEANUP) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require(ctx && (uint32_t)ctx->gpr[31] == 0x80000660, "unexpected RE2 main-image handoff", address);
+        recomp_game_require(ctx && (uint32_t)mips_reg_ra(ctx) == 0x80000660, "unexpected RE2 main-image handoff",
+                            address);
         verify_main(rt);
     }
     /* Thread creation also looks up its entry while IPL still owns execution.

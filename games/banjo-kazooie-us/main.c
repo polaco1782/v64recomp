@@ -17,7 +17,7 @@ static uint64_t wall_origin;
 void recomp_banjo_get_sr(Runtime *rt, MipsContext *ctx) {
     /* CPU interrupt-mask bits come from the current native scheduler thread.
      * The guest executes with CU1 enabled, outside EXL/ERL. */
-    ctx->gpr[2] = UINT32_C(0x20000000) | (rt->interrupt_mask & 0xff00u) | (rt->interrupts_disabled ? 0u : 1u);
+    mips_reg_v0(ctx) = UINT32_C(0x20000000) | (rt->interrupt_mask & 0xff00u) | (rt->interrupts_disabled ? 0u : 1u);
 }
 
 void recomp_banjo_ucode_load(Runtime *rt, MipsContext *ctx) {
@@ -29,9 +29,9 @@ void recomp_banjo_ucode_load(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, 0x80283380, 0, 4);
     recomp_store(rt, 0x80283384, 0, 4);
     recomp_store(rt, 0x80283388, 0, 4);
-    ctx->gpr[4] = (int32_t)0x80283280;
-    ctx->gpr[5] = (int32_t)0xb0000b70;
-    ctx->gpr[6] = 0x100;
+    mips_reg_a0(ctx) = (int32_t)0x80283280;
+    mips_reg_a1(ctx) = (int32_t)0xb0000b70;
+    mips_reg_a2(ctx) = 0x100;
     recomp_lookup(rt, 0x802405f0)(rt, ctx);
 }
 

@@ -17,8 +17,8 @@ static uint32_t ticker, drawer;
 void doom64_input_loop(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Doom nests MiniLoop for submenus and during the intermission stop callback.
     uint32_t previous_ticker = ticker, previous_drawer = drawer;
-    ticker = (uint32_t)ctx->gpr[6];
-    drawer = (uint32_t)ctx->gpr[7];
+    ticker = (uint32_t)mips_reg_a2(ctx);
+    drawer = (uint32_t)mips_reg_a3(ctx);
     original(rt, ctx);
     ticker = previous_ticker;
     drawer = previous_drawer;
@@ -111,7 +111,7 @@ void doom64_player_tick(Runtime *rt, MipsContext *ctx, RecompFunction original) 
 }
 
 void doom64_move_player(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if ((tick_dx || tick_dy) && (uint32_t)ctx->gpr[4] == DOOM_INPUT_PLAYER) {
+    if ((tick_dx || tick_dy) && (uint32_t)mips_reg_a0(ctx) == DOOM_INPUT_PLAYER) {
         uint32_t actor = recomp_load32(rt, DOOM_INPUT_PLAYER);
         uint32_t automap = recomp_load32(rt, DOOM_INPUT_PLAYER + 0x144);
         if (tick_dx && !(automap & 4)) {

@@ -32,7 +32,7 @@ static void write_matrix_word(Runtime *rt, uint32_t address, uint32_t word) {
 }
 
 void quake2_fov_world(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (view_scale == 1 || (uint32_t)ctx->gpr[31] != Q2_FOV_WORLD_RETURN || !quake2_world_playable(rt)) {
+    if (view_scale == 1 || (uint32_t)mips_reg_ra(ctx) != Q2_FOV_WORLD_RETURN || !quake2_world_playable(rt)) {
         original(rt, ctx);
         return;
     }
@@ -54,7 +54,7 @@ void quake2_fov_world(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void quake2_fov_frustum(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (world_scale == 1 || (uint32_t)ctx->gpr[31] != Q2_FOV_FRUSTUM_RETURN) {
+    if (world_scale == 1 || (uint32_t)mips_reg_ra(ctx) != Q2_FOV_FRUSTUM_RETURN) {
         original(rt, ctx);
         return;
     }

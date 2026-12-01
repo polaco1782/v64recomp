@@ -289,9 +289,6 @@
     <ClCompile Include="$(RecompRoot)runtime\memory.c">
       <Filter>Source Files\runtime</Filter>
     </ClCompile>
-    <ClInclude Include="$(RecompRoot)runtime\os\abi.h">
-      <Filter>Header Files\runtime\os</Filter>
-    </ClInclude>
     <ClCompile Include="$(RecompRoot)runtime\os\ai.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>

@@ -1587,6 +1587,10 @@
       "callees": ["cosf_text_00F0", "cosf_text_0148", "cosf_text_0228"]
     },
     "__createSpeedParam": {
+      "native_signatures": [
+        {"handler": "recomp_os_create_speed_param_handles", "body_size": 116, "sha256": "804e894708eab939852cbf0e9fd07354b610253c59a97244b32f63c7a8170682", "expected_words": [1006796809, 608305824, 604176391, 2688745476, 1007592544, 2379153428], "address_offsets": [0, 4, 44, 56]},
+        {"handler": "recomp_os_create_speed_param", "body_size": 156, "sha256": "ec6ee54fbf1360bdd3630ef1ce8654cb5eb073f52ef9e7bf3464c6430dcd9040", "expected_words": [604897287, 1006731265, 2687406004, 1007658080, 2381840404, 1006731265], "address_offsets": [4, 8, 80, 84]}
+      ],
       "sdk_signatures": [
         {"body_size": 156, "crc32_prefix": 1094597030, "crc32_body": 970164170, "references": [["hi16", "__Dom1SpeedParam", [4, 20, 36, 52, 68]], ["hi16", "__Dom2SpeedParam", [80, 96, 112, 128, 144]], ["lo16", "__Dom1SpeedParam", [8, 28, 44, 60, 76]], ["lo16", "__Dom2SpeedParam", [84, 104, 120, 136, 152]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 160, "crc32_prefix": 2829923928, "crc32_body": 3903316594, "references": [["hi16", "__Dom1SpeedParam", [64]], ["hi16", "__Dom2SpeedParam", [112]], ["lo16", "__Dom1SpeedParam", [68]], ["lo16", "__Dom2SpeedParam", [116]]], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4194,6 +4198,7 @@
     "__osSpDeviceBusy": {
       "native_signatures": [
         {"handler": "recomp_os_sp_device_busy", "body_size": 24, "sha256": "fd0a3402b8b79b21fdc4cced62867ada1720ac539eea3e7736846caeab47270f", "expected_words": [1006806020, 876740624, 2353135616], "notes": ["nightmare-us s0:0x8008f6d0. Returns a Boolean for SP_STATUS & 0x1c (DMA busy, DMA full or IO full)."]},
+        {"handler": "recomp_os_sp_device_busy", "body_size": 36, "sha256": "5aa824d59774a22ce8f0630330b8cb1b59c9b0c7f86704cc5366e82e6d7d7791", "expected_words": [1007592452, 2378301456, 810483740], "notes": ["mm-us .boot:0x8008fa00. Returns one if any SP DMA busy, DMA full or IO full bit is set."]},
         {"handler": "recomp_os_sp_device_busy", "body_size": 44, "sha256": "5b8a49766e2e41e50b893cb38c81db6ebaaacf069cefe96035b118b0d9f9c4f0", "expected_words": [1007592452, 2378432528, 666763256], "notes": ["1080-us s6:0x80119840, goldeneye-us s1:0x70018fc0, oot-us-v12 s1:0x800d2c30, perfectdark-us-v11 s1:0x7004b5e0. Returns a Boolean for SP_STATUS & 0x1c (DMA busy, DMA full or IO full)."]}
       ],
       "sdk_signatures": [
@@ -4208,6 +4213,10 @@
       "callees": ["sp_text_0038"]
     },
     "__osSpGetStatus": {
+      "native_signatures": [
+        {"handler": "recomp_os_sp_get_status", "body_size": 12, "sha256": "cdffef6fd78fbd686568fee0acd532ccb940758f852cb83e15e44aba19a741ed", "expected_words": [1007592452, 65011720, 2378301456]},
+        {"handler": "recomp_os_sp_get_status", "body_size": 16, "sha256": "2e827923487755f449dbe9074b0d6fbc69a89128fd74ab6f1b1d25c100006a03", "expected_words": [1006806020, 876740624, 65011720]}
+      ],
       "sdk_signatures": [
         {"body_size": 12, "crc32_prefix": 637460546, "crc32_body": 3895442386, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 16, "crc32_prefix": 1177705334, "crc32_body": 3640675172, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4268,6 +4277,18 @@
       "callees": ["__assert", "__osSpDeviceBusy", "sprawwrite_text_0048", "sprawwrite_text_007C"]
     },
     "__osSpSetPc": {
+      "native_signatures": [
+        {"handler": "recomp_os_sp_set_pc", "body_size": 44, "sha256": "518ce8f458dfa72e44ab6a1ea59427141835eb245afa210b9848a6c0890fbaf8", "expected_words": [1007592452, 2378301456, 1008247816], "notes": ["mm-us .boot:0x80096510. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "12a57c7a4befd2856ced5ebb836b705d3ec82b356bef757a77278bc1ed02c269", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["donald-duck-us .boot:0x800113f0. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "13ad25f7dd44ab1c47af1e259bc4782a9511950ad6644998bd7f42350d8bd199", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["carmageddon64-us .main:0x80089b80. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "46203240286f218da067b3bc0512b6c58abab16de248802bfa7901c99e14c0b1", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["rayman2-us .boot:0x80011350. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "52c3bdc57d614c510690523280764f2ebf738b0d5dc4aff8f3d3b897727fd682", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["duke-zero-hour-us .main:0x800b5ae0. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "539aca29e32d7d62d82c4ab6fff559fefaca23b39f593dade5246a21a719e014", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["re2-us-v1 .boot:0x8000dae0. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "63dde8afd76b34833c36c78711e2a9ba19cd0195e5e0f8d0e4b44d9a1256a439", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["nightmare-us s0:0x80093960. Checks SP_STATUS_HALT before writing SP_PC. osSpTaskLoad selects the compiled bootstrap at IMEM offset zero."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "9f2fe08333672cb34c9e404f8f0a8ab40cd3036632ee02a519309d7b2bee5a5a", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["quake2-us .main:0x8005c4f0. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 48, "sha256": "e8586d3ed248feea36938856c174ffd2996628e5873d4183a57960228cfa3588", "expected_words": [1006806020, 876740624, 2353135616], "local_jump_targets": [40], "notes": ["twine-us .main:0x800a9290. Checks SP_STATUS_HALT before writing the task bootstrap entry to SP_PC."]},
+        {"handler": "recomp_os_sp_set_pc", "body_size": 52, "sha256": "af66ed65d77fde1aae49eedb1374b1c64c2305b9dfb37653f1b09d17adb34bdc", "expected_words": [1007592452, 2378498064, 666763256], "notes": ["Verified in 1080-us, banjo-kazooie-us, conker-us, doom64-us, duke-us, goldeneye-us, hexen-us, oot-us-v12, perfectdark-us-v11, quake-us, sm64-us and turok-us-v12. osSpTaskLoad passes 0x04001000 and osAfterPreNMI passes zero. Both select the compiled bootstrap."]}
+      ],
       "sdk_signatures": [
         {"body_size": 44, "crc32_prefix": 14494610, "crc32_body": 1641244979, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 44, "crc32_prefix": 1177705334, "crc32_body": 322086446, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4280,6 +4301,11 @@
       "callees": ["spsetpc_text_0028", "spsetpc_text_0040"]
     },
     "__osSpSetStatus": {
+      "native_signatures": [
+        {"handler": "recomp_os_sp_set_status", "body_size": 12, "sha256": "330eebe5bb4046809fe403996cd6dd002c11b2a46fc3cba6ab4a6dd9611e273b", "expected_words": [1007592452, 65011720, 2915303440]},
+        {"handler": "recomp_os_sp_set_status", "body_size": 16, "sha256": "87f4554b65720db3a616e71c1e06b8c2f95731c91b14d0bffeb4b618a8b379d4", "expected_words": [1006806020, 876740624, 65011720]},
+        {"handler": "recomp_os_sp_set_status", "body_size": 20, "sha256": "065a70ecec174a0843614f5e647fcdef099a897b51543467641ed3bcca2ce111", "expected_words": [1006806020, 876740624, 2890137600]}
+      ],
       "sdk_signatures": [
         {"body_size": 12, "crc32_prefix": 637460546, "crc32_body": 1284532318, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 16, "crc32_prefix": 1177705334, "crc32_body": 2109708520, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
@@ -4815,6 +4841,10 @@
       "callees": ["__osPiGetAccess", "__osPiRelAccess", "osPiRawReadIo"]
     },
     "__rmonIdleRCP": {
+      "native_signatures": [
+        {"handler": "recomp_os_rmon_idle_rcp", "body_size": 68, "sha256": "a3fae8e4545aeafe4a37df7262f5a54e14a1f621e7a9b895c38c69cf5ff4774b", "expected_words": [1006937092, 881066008, 2357329920], "alternate_entry": {"offset": 36, "handler": "recomp_os_rmon_wait_idle"}},
+        {"handler": "recomp_os_rmon_idle_rcp", "body_size": 68, "sha256": "da19e19ad4a1b3d122186bcfc6cb3d550bfb45a062788a728e2a056b3a6f93ec", "expected_words": [1006937092, 881066008, 2357329920], "alternate_entry": {"offset": 36, "handler": "recomp_os_rmon_wait_idle"}}
+      ],
       "sdk_signatures": [
         {"body_size": 68, "crc32_prefix": 3189443724, "crc32_body": 1380360381, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]},
         {"body_size": 68, "crc32_prefix": 3189443724, "crc32_body": 1971867066, "references": [], "sources": ["n64sym-ccf4600f3389f1a84bde23339225cf372fdf7712"]}
@@ -4913,6 +4943,7 @@
     },
     "__rmonRCPrunning": {
       "native_signatures": [
+        {"handler": "recomp_os_rmon_rcp_running", "body_size": 36, "sha256": "513e8f86e4cae04589afadb28155ab85fa7c6da3440aeca9d4410f4cbcce9a8a", "expected_words": [1007199236, 2366111760, 4133], "notes": ["1080-us .kernel:0x80008430. Returns one when both SP halt and broke bits are clear."]},
         {"handler": "recomp_os_rmon_rcp_running", "body_size": 36, "sha256": "f729409b36649c2f1398287774df41ce7c68995a09589fdceb44c3e58895cbaa", "expected_words": [4129, 1007199236, 2366111760, 822607875, 352321538, 0]}
       ],
       "sdk_signatures": [
@@ -22445,7 +22476,7 @@
         {"handler": "recomp_os_initialize", "body_size": 544, "sha256": "629fee2334d7f117640d0a4ebe9cd271b8604602507f5010be7aec13e44a54d6", "expected_words": [666763232, 604110849, 2948530200, 2946498580, 1006731282, 2887920024, 202012664, 0], "notes": ["Turok 2 US 1.0 fb0400f21e3f043939ab56500c7b12a3231006f1 at 0x0029b1f0. Full SN64 SDK body, o32 arguments, linked calls and globals reviewed; FR=1 thread context."]},
         {"handler": "recomp_os_initialize", "body_size": 552, "sha256": "6ec27f9125fc6dcca89e517bd4dbea5e00808d9336eacc40aa2fd8e691e8da58", "expected_words": [666763232, 604110849, 2948530200, 1006731291, 201512180, 2887969004, 1006903296, 201512280], "notes": ["Zero Hour US SDK variant; verified complete body, relocated SDK calls/globals."]},
         {"handler": "recomp_os_initialize", "body_size": 560, "sha256": "00af546ce08fe36436226ecac6fedbfe135a8ed0863ec83d96e7f5c6f872c7e0", "expected_words": [666763208, 2948530204, 604897281, 1006731318, 2947547160, 2946498608, 202154440, 2888724544]},
-        {"handler": "recomp_os_initialize", "body_size": 608, "sha256": "71a16d07edef09635466cdd10f7bca575ad868c16cce99be219e8f3cb908c8ef", "expected_words": [666763208, 2948530204, 604897281, 1006731273, 2947612696, 2947547156, 201403188, 2888698464]},
+        {"handler": "recomp_os_initialize_pi_timing", "body_size": 608, "sha256": "71a16d07edef09635466cdd10f7bca575ad868c16cce99be219e8f3cb908c8ef", "expected_words": [666763208, 2948530204, 604897281, 1006731273, 2947612696, 2947547156, 201403188, 2888698464], "jal_callees": ["__createSpeedParam"], "jal_offsets": [348], "callee_function": 0},
         {"handler": "recomp_os_initialize", "body_size": 652, "sha256": "11d9b997a39d0eba9d328168459c7e8e4ac4b8ca53bd16fafdf3d03443e64dfa", "expected_words": [666763208, 2948530204, 604897281, 1006731304], "notes": ["Banjo-Kazooie US rev 0 core1 0x80263c10: second linked SDK initialization; complete relocated body reviewed against boot copy and authorized reference."]},
         {"handler": "recomp_os_initialize", "body_size": 652, "sha256": "2698287eef0a568c7fa0ea70086c35035c6e8c2d42e89afd27ef193d7f2880c2", "expected_words": [666763208, 2948530204, 604897281, 1006731270, 2947547160, 2946498608, 201612200, 2888706112], "notes": ["1080 Snowboarding JU rev 0 (79cd1166c365e5809dec9b62e6d40d6032d5db3a): complete checked relocated bootup USO body at 0x80116940; standard o32 SDK ABI reviewed."]},
         {"handler": "recomp_os_initialize", "body_size": 652, "sha256": "4e70e2461a75ae6862ba39442e74d1cd411d7cbe2787d2e0db6ade51f40f1ee0", "expected_words": [666763208, 2948530204, 604897281, 1006731264], "notes": ["Banjo-Kazooie US rev 0 boot 0x80001d70: complete body compared to authorized SDK reference; relocated OS globals, SI/PI, exception and clock initialization reviewed."]},
@@ -22455,7 +22486,7 @@
         {"handler": "recomp_os_initialize", "body_size": 672, "sha256": "7404f421775a1ed7aeb35ffcd307ba0713a66e683ed9f4abb99fc07876e4143f", "expected_words": [666763200, 2948530204, 604897281, 1006731275], "notes": ["Doom 64 US 1.0 at 0x8003a4a0."]},
         {"handler": "recomp_os_initialize", "body_size": 672, "sha256": "789588dd8685ed729a9d81d9aa2a675cf87660e380320c09548985dc32c0bd16", "expected_words": [666763200, 2948530204, 604897281, 1006731283, 2947547160, 2946498616, 201496932, 2888723136], "notes": ["Turok US v1.2: full body reviewed; SDK call targets and relocated globals verified."]},
         {"handler": "recomp_os_initialize", "body_size": 672, "sha256": "853e38c0f3d587f1f6e1f70d7fb0c4b640fbfcaf314727d7975b757c1b8dc4e4", "expected_words": [666763200, 2948530204, 604897281, 1006731268, 2947547160, 2946498616, 201362064, 2888706272]},
-        {"handler": "recomp_os_initialize", "body_size": 680, "sha256": "f0742125e9da61e4e6c9378878e84c175d88af542a3fe0ac539752450c5217b7", "expected_words": [666763208, 2948530204, 604897281, 1006731265, 2947547160, 2946498608, 201330044, 2888732576], "notes": ["Verified NTSC 1.2 SDK body (Ocarina of Time)."]},
+        {"handler": "recomp_os_initialize_pi_timing", "body_size": 680, "sha256": "f0742125e9da61e4e6c9378878e84c175d88af542a3fe0ac539752450c5217b7", "expected_words": [666763208, 2948530204, 604897281, 1006731265, 2947547160, 2946498608, 201330044, 2888732576], "jal_callees": ["__createSpeedParam"], "jal_offsets": [384], "callee_function": 0, "notes": ["Verified NTSC 1.2 SDK body (Ocarina of Time)."]},
         {"handler": "recomp_os_initialize", "body_size": 800, "sha256": "26dd594f958dbc2ce4af149dd9dfcb352a347aa306bdd5ec612cf30a6c2fee59", "expected_words": [666763224, 2948530208, 2947612700, 2947547160, 201459128, 2946498580, 1006903296, 201459168], "notes": ["Nightmare Creatures US linked SDK variants; complete original ROM bodies."]}
       ],
       "sdk_signatures": [
@@ -22547,6 +22578,7 @@
     "osLeoDiskInit": {
       "native_signatures": [
         {"handler": "recomp_os_leo_disk_init", "body_size": 152, "sha256": "8a9ef62197449b8767e5bf2880164167d725977b45457098e374fa037d66ede2", "expected_words": [666763232, 2947547160, 1007714334, 638609264, 2948530204, 604110850], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "allow_boot_callees": true, "address_offsets": [8, 12, 96, 100, 112, 120]},
+        {"handler": "recomp_os_leo_disk_init_legacy", "body_size": 236, "sha256": "259d96ec0ef04255df6f39ca9a793371659925d8a44a4ca6bed6b770d3490a66", "expected_words": [604897282, 1006731271, 2687406084, 1006731271, 1007658240, 2888798220], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "address_offsets": [128, 136, 164, 168, 200, 204]},
         {"handler": "recomp_os_leo_disk_init_from_type", "body_size": 244, "sha256": "ec3a69cadf9220a23ad64eadf652bbdcaadcdd035d7705a2acc9bb72431fc607", "expected_words": [666763232, 1007133792, 887554084, 1007199328, 889716776, 1007002720], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "address_offsets": [40, 44, 184, 188, 204, 208]},
         {"handler": "recomp_os_leo_disk_init", "body_size": 256, "sha256": "9704aeb2f474764651fcbc4157a0f91a4063e11a579f6eb1367fc6f67adbb4d3", "expected_words": [604897282, 1006731270, 2687385428, 1006731270, 1007658240, 2888777564], "jal_callees": ["bzero", "__osDisableInt", "__osRestoreInt"], "address_offsets": [144, 152, 184, 188, 220, 224]}
       ],

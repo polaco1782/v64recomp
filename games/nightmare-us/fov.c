@@ -29,11 +29,11 @@ void nightmare_fov_init(RecompRenderer *renderer) {
 }
 
 void nightmare_fov_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (requested_vertical && (uint32_t)ctx->gpr[31] == NC_FOV_PERSPECTIVE_RETURN &&
-        (uint32_t)ctx->gpr[6] == UINT32_C(0x42500000) && (uint32_t)ctx->gpr[7] == UINT32_C(0x3faaaaab) &&
+    if (requested_vertical && (uint32_t)mips_reg_ra(ctx) == NC_FOV_PERSPECTIVE_RETURN &&
+        (uint32_t)mips_reg_a2(ctx) == UINT32_C(0x42500000) && (uint32_t)mips_reg_a3(ctx) == UINT32_C(0x3faaaaab) &&
         nightmare_world_playable(rt)) {
         // Update the original matrix producer, not a renderer's copy.
-        ctx->gpr[6] = mips_s32(requested_vertical);
+        mips_reg_a2(ctx) = mips_s32(requested_vertical);
     }
     original(rt, ctx);
 }

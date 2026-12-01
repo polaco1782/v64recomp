@@ -81,9 +81,9 @@ void quake2_input_submit(RecompMouseFrame frame) {
 void quake2_input_dispatch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t previous = current_client;
     current_client = 0;
-    if ((uint32_t)ctx->gpr[31] == Q2_INPUT_DISPATCH_RETURN && quake2_input_playable(rt) &&
-        (uint32_t)ctx->gpr[4] == recomp_load32(rt, Q2_INPUT_CLIENTS))
-        current_client = (uint32_t)ctx->gpr[4];
+    if ((uint32_t)mips_reg_ra(ctx) == Q2_INPUT_DISPATCH_RETURN && quake2_input_playable(rt) &&
+        (uint32_t)mips_reg_a0(ctx) == recomp_load32(rt, Q2_INPUT_CLIENTS))
+        current_client = (uint32_t)mips_reg_a0(ctx);
     else
         recomp_mouse_clear(&mouse);
     original(rt, ctx);
@@ -94,9 +94,9 @@ void quake2_input_dispatch_hook(Runtime *rt, MipsContext *ctx, RecompFunction or
 }
 
 void quake2_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t command = (uint32_t)ctx->gpr[4];
+    uint32_t command = (uint32_t)mips_reg_a0(ctx);
     if (!current_client || command != current_client + Q2_INPUT_COMMAND ||
-        (uint32_t)ctx->gpr[31] != Q2_INPUT_COMMAND_RETURN || !quake2_input_playable(rt)) {
+        (uint32_t)mips_reg_ra(ctx) != Q2_INPUT_COMMAND_RETURN || !quake2_input_playable(rt)) {
         recomp_mouse_clear(&mouse);
         original(rt, ctx);
         return;

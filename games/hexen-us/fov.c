@@ -106,11 +106,11 @@ void hexen_fov_adjust(int steps) {
 void hexen_fov_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // The support-code intro has its own 45-degree perspective call. Only the
     // verified world matrix uses this override; orthographic HUD/map calls do not.
-    bool world =
-        (uint32_t)ctx->gpr[31] == HEXEN_FOV_PROJECTION_RETURN && (uint32_t)ctx->gpr[4] == HEXEN_FOV_PROJECTION_MATRIX;
+    bool world = (uint32_t)mips_reg_ra(ctx) == HEXEN_FOV_PROJECTION_RETURN &&
+                 (uint32_t)mips_reg_a0(ctx) == HEXEN_FOV_PROJECTION_MATRIX;
     if (world) {
-        recomp_game_require((uint32_t)ctx->gpr[6] == HEXEN_FOV_VERTICAL_BITS &&
-                                (uint32_t)ctx->gpr[7] == HEXEN_FOV_ASPECT_BITS,
+        recomp_game_require((uint32_t)mips_reg_a2(ctx) == HEXEN_FOV_VERTICAL_BITS &&
+                                (uint32_t)mips_reg_a3(ctx) == HEXEN_FOV_ASPECT_BITS,
                             "Hexen FOV projection ABI mismatch", HEXEN_FOV_PROJECTION_RETURN);
     }
     original(rt, ctx);

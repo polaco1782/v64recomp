@@ -125,7 +125,7 @@ void bad_apple_play(Runtime *rt, MipsContext *ctx) {
     RecompFunction decode_rle = recomp_lookup(rt, 0x80001218);
     while (movie.running) {
         if (movie.frames % MOVIE_FRAMES == 0)
-            mips_set(ctx, 7, mips_s32(UINT32_C(0xb126eed8)));
+            mips_reg_a3(ctx) = mips_s32(UINT32_C(0xb126eed8));
         decode_lzss(rt, ctx);
         decode_rle(rt, ctx);
     }

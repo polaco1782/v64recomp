@@ -14,6 +14,43 @@ function_wrappers = [
   {section = ".boot", vram = 0x80084db0, size = 0x26c, sha256 = "8f9c0219df58ca4d19f50b3af1205688d8e9576437bc86928f80a321b946d7f2", handler = "mm_overlay_relocate"},
 ]
 
+[[word_load_hooks]]
+section = ".boot"
+vram = 0x80081830
+size = 0x6c
+sha256 = "9cbd9e2b2d44a9170da5490dcbd4d8ea8f7637c5aa095ec2b85f5512574a5e28"
+handler = "recomp_mm_sp_status"
+sites = [{pc = 0x80081840, expected_word = 0x8dc70010, register = 7}]
+
+# The scheduler stops the current audio or graphics task before sending its completion message.
+[[word_load_hooks]]
+section = ".code"
+vram = 0x80176394
+size = 0x15c
+sha256 = "78a9316d49d8333699d1143a4756f140ed704acf51d28cc16804180a603d6fdf"
+handler = "recomp_mm_sp_status"
+store_handler = "recomp_mm_halt_sp"
+sites = [
+  {pc = 0x801763d8, expected_word = 0x8e2f0000, register = 15},
+  {pc = 0x801763fc, expected_word = 0xae390000, register = 25},
+  {pc = 0x80176400, expected_word = 0x8e280000, register = 8},
+  {pc = 0x8017643c, expected_word = 0x8e2a0000, register = 10},
+]
+
+[[word_load_hooks]]
+section = ".code"
+vram = 0x801764f0
+size = 0x19c
+sha256 = "027f30946914ccacf3eb4568d0798886813bff8bd0b360577fc24dd2a4a70095"
+handler = "recomp_mm_sp_status"
+store_handler = "recomp_mm_halt_sp"
+sites = [
+  {pc = 0x80176534, expected_word = 0x8e2f0000, register = 15},
+  {pc = 0x80176558, expected_word = 0xae390000, register = 25},
+  {pc = 0x8017655c, expected_word = 0x8e280000, register = 8},
+  {pc = 0x80176598, expected_word = 0x8e2a0000, register = 10},
+]
+
 [game]
 name = "The Legend of Zelda: Majora's Mask (US)"
 rom = "../../local/mm.us.z64"

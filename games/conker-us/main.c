@@ -150,8 +150,8 @@ static void prepare_call(Runtime *rt, uint32_t address) {
 void recomp_conker_start_thread(Runtime *rt, MipsContext *ctx) {
     Game *game = (Game *)rt;
     if (game->booting)
-        recomp_game_require((uint32_t)ctx->gpr[4] == 0x800318b0, "Conker unexpected boot thread",
-                            (uint32_t)ctx->gpr[4]);
+        recomp_game_require((uint32_t)mips_reg_a0(ctx) == 0x800318b0, "Conker unexpected boot thread",
+                            (uint32_t)mips_reg_a0(ctx));
     recomp_os_start_thread(rt, ctx);
     if (game->booting)
         longjmp(game->boot_return, 1);
@@ -164,7 +164,7 @@ void recomp_conker_boot_tlb(Runtime *rt, MipsContext *ctx) {
 }
 
 void recomp_conker_unmap_range(Runtime *rt, MipsContext *ctx) {
-    unsigned first = (uint32_t)ctx->gpr[4], last = (uint32_t)ctx->gpr[5];
+    unsigned first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
     recomp_game_require(first <= last && last < 32, "Conker invalid unmap range", first);
     for (unsigned i = first; i <= last; i++)
         rt->page_mappings[i] = (RecompPageMapping){0};
@@ -172,12 +172,12 @@ void recomp_conker_unmap_range(Runtime *rt, MipsContext *ctx) {
 
 void recomp_conker_get_status(Runtime *rt, MipsContext *ctx) {
     Game *game = (Game *)rt;
-    mips_set(ctx, 2, mips_s32(game->boot_status));
+    mips_reg_v0(ctx) = mips_s32(game->boot_status);
 }
 
 void recomp_conker_set_status(Runtime *rt, MipsContext *ctx) {
     Game *game = (Game *)rt;
-    uint32_t status = (uint32_t)ctx->gpr[4];
+    uint32_t status = (uint32_t)mips_reg_a0(ctx);
     recomp_game_require((status & 0x24000000) == 0x24000000, "Conker requires CU1 and independent FPRs", status);
     game->boot_status = status;
     ctx->fpu_fr1 = true;
@@ -185,9 +185,9 @@ void recomp_conker_set_status(Runtime *rt, MipsContext *ctx) {
 }
 
 void recomp_conker_rom_read(Runtime *rt, MipsContext *ctx) {
-    uint32_t offset = (uint32_t)ctx->gpr[4];
-    uint32_t destination = (uint32_t)ctx->gpr[5];
-    uint32_t bytes = ((uint32_t)ctx->gpr[6] + 1) & ~1u;
+    uint32_t offset = (uint32_t)mips_reg_a0(ctx);
+    uint32_t destination = (uint32_t)mips_reg_a1(ctx);
+    uint32_t bytes = ((uint32_t)mips_reg_a2(ctx) + 1) & ~1u;
     recomp_game_require(!(offset & 1) && !(destination & 1) && bytes && offset < rt->rom_size &&
                             bytes <= rt->rom_size - offset,
                         "Conker invalid polled cartridge read", offset);
@@ -202,11 +202,11 @@ void recomp_conker_rom_read(Runtime *rt, MipsContext *ctx) {
 void recomp_conker_cache_init(Runtime *rt, MipsContext *ctx) {
     /* Replace privileged Context/Wired setup; preserve the original game allocator,
      * argument layout and allocation failure retry, rather than reserving guessed RAM. */
-    unsigned count = (unsigned)ctx->gpr[4];
+    unsigned count = (unsigned)mips_reg_a0(ctx);
     unsigned previous = (unsigned)recomp_load(rt, 0x8003be78, 2);
     recomp_store(rt, 0x8003be80, 0x1fc, 2);
     recomp_store(rt, 0x8003be82, 0x3ff, 2);
-    uint32_t sp = (uint32_t)ctx->gpr[29];
+    uint32_t sp = (uint32_t)mips_reg_sp(ctx);
     MipsContext call = *ctx;
     call.gpr[29] = mips_s32(sp - 0x20);
     uint32_t physical;
@@ -233,7 +233,7 @@ void recomp_conker_cache_init(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(call.gpr[2] != 0, "Conker page bitmap allocation failed", count);
     recomp_store(rt, 0x8003be70, call.gpr[2], 4);
     recomp_store(rt, 0x8003be7c, (uint32_t)call.gpr[2] + (count + 7) / 8 - 1, 4);
-    mips_set(ctx, 2, call.gpr[2]);
+    mips_reg_v0(ctx) = call.gpr[2];
 }
 
 static uint64_t guest_time(void *opaque) {

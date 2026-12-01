@@ -293,6 +293,11 @@ void recomp_rsp_init(RecompRspState *s, uint8_t *ram, size_t ram_size, const Rec
 }
 
 bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
+    uint32_t status = 0;
+    return recomp_rsp_start_with_status(s, task, &status);
+}
+
+bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], uint32_t *status) {
     s->halted = false;
     s->error = NULL;
     s->instructions = s->rdp_count = s->write_count = 0;
@@ -300,6 +305,7 @@ bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
     s->next_pc = 4;
     memset(s->gpr, 0, sizeof(s->gpr));
     memset(s->cp0, 0, sizeof(s->cp0));
+    s->cp0[4] = *status;
     memset(s->dmem, 0, sizeof(s->dmem));
     memset(s->native, 255, sizeof(s->native));
     memset(s->blocks, 0, sizeof(s->blocks));
@@ -316,6 +322,8 @@ bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
     }
     bind_blocks(s);
     s->program->run(s);
+    if (!s->error)
+        *status = s->cp0[4];
     return !s->error && s->halted;
 }
 

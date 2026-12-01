@@ -84,9 +84,9 @@ bool oot_update_aspect(void *opaque, float aspect) {
 
 void oot_world_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // a1 points to the view's perspective normalizer; a3 holds the viewport aspect.
-    if (wide_aspect_bits && (uint32_t)ctx->gpr[31] == OOT_CTL_PERSPECTIVE_RETURN &&
-        (uint32_t)ctx->gpr[5] == play + OOT_CTL_VIEW + OOT_CTL_VIEW_NORM && normal_setting(rt, main_camera(rt)))
-        ctx->gpr[7] = wide_aspect_bits;
+    if (wide_aspect_bits && (uint32_t)mips_reg_ra(ctx) == OOT_CTL_PERSPECTIVE_RETURN &&
+        (uint32_t)mips_reg_a1(ctx) == play + OOT_CTL_VIEW + OOT_CTL_VIEW_NORM && normal_setting(rt, main_camera(rt)))
+        mips_reg_a3(ctx) = wide_aspect_bits;
     original(rt, ctx);
 }
 
@@ -180,8 +180,8 @@ bool oot_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
 }
 
 void oot_play_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if ((uint32_t)ctx->gpr[31] == OOT_CTL_PLAY_RETURN) {
-        play = (uint32_t)ctx->gpr[4];
+    if ((uint32_t)mips_reg_ra(ctx) == OOT_CTL_PLAY_RETURN) {
+        play = (uint32_t)mips_reg_a0(ctx);
         if ((mouse_enabled || gamepad_camera_enabled) && poll_live_input)
             recomp_on_host(rt, poll_live_input, NULL);
     }
@@ -192,7 +192,7 @@ void oot_play_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original
 
 void oot_camera_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Vec3s return uses a hidden result pointer in a0; Camera* is in a1.
-    uint32_t camera = (uint32_t)ctx->gpr[5], previous = updating_camera;
+    uint32_t camera = (uint32_t)mips_reg_a1(ctx), previous = updating_camera;
     bool previous_seen = orbit_seen;
     updating_camera = camera;
     orbit_seen = false;
@@ -213,7 +213,7 @@ void oot_camera_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction origin
 }
 
 void oot_normal_camera_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t camera = (uint32_t)ctx->gpr[4], caller = (uint32_t)ctx->gpr[31];
+    uint32_t camera = (uint32_t)mips_reg_a0(ctx), caller = (uint32_t)mips_reg_ra(ctx);
     if (camera == updating_camera)
         orbit_seen = true;
     original(rt, ctx);

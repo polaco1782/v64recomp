@@ -99,7 +99,7 @@ bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
 
 void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t entity = live_entity(rt);
-    if (!enabled || !entity || (uint32_t)ctx->gpr[31] != Q_CTL_COMMAND_RETURN ||
+    if (!enabled || !entity || (uint32_t)mips_reg_ra(ctx) != Q_CTL_COMMAND_RETURN ||
         recomp_load32(rt, Q_CTL_CURRENT_CLIENT) != Q_CTL_CLIENTS || recomp_load32(rt, Q_CTL_CURRENT_ENTITY) != entity) {
         recomp_mouse_clear(&mouse);
         original(rt, ctx);
@@ -154,7 +154,8 @@ void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) 
 }
 
 void quake_frustum_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool world = (uint32_t)ctx->gpr[31] == Q_CTL_FRUSTUM_RETURN && (uint32_t)ctx->gpr[4] == Q_CTL_PROJECTION_MATRIX;
+    bool world =
+        (uint32_t)mips_reg_ra(ctx) == Q_CTL_FRUSTUM_RETURN && (uint32_t)mips_reg_a0(ctx) == Q_CTL_PROJECTION_MATRIX;
     original(rt, ctx);
     if (world) {
         for (unsigned i = 0; i < 16; i++)
@@ -195,7 +196,7 @@ void quake_render_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void quake_planes_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (!wide_render || (uint32_t)ctx->gpr[31] != Q_CTL_PLANES_RETURN) {
+    if (!wide_render || (uint32_t)mips_reg_ra(ctx) != Q_CTL_PLANES_RETURN) {
         original(rt, ctx);
         return;
     }

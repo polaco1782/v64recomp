@@ -35,7 +35,7 @@ static uint32_t oot_relocated(Runtime *rt, uint32_t section, uint32_t address) {
 }
 
 void recomp_oot_overlay_relocate(Runtime *rt, MipsContext *ctx) {
-    uint32_t base = (uint32_t)ctx->gpr[4], table = (uint32_t)ctx->gpr[5], vram = (uint32_t)ctx->gpr[6];
+    uint32_t base = (uint32_t)mips_reg_a0(ctx), table = (uint32_t)mips_reg_a1(ctx), vram = (uint32_t)mips_reg_a2(ctx);
     OotOverlay *o = NULL;
     for (size_t i = 0; i < sizeof(oot_overlays) / sizeof(oot_overlays[0]); i++)
         if (oot_overlays[i].vram == vram)

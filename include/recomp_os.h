@@ -9,6 +9,7 @@ extern "C" {
 
 // OS initialization
 void recomp_os_initialize(Runtime *, MipsContext *);
+void recomp_os_initialize_pi_timing(Runtime *, MipsContext *, RecompFunction init_pi_timing);
 void recomp_os_get_mem_size(Runtime *, MipsContext *);
 
 // Interrupts, threads, queues and events
@@ -91,8 +92,12 @@ void recomp_os_vi_get_current_mode(Runtime *, MipsContext *);
 // Cartridge and disk interfaces
 void recomp_leo_drive_exist(Runtime *, MipsContext *);
 void recomp_os_cart_rom_init(Runtime *, MipsContext *);
+void recomp_os_create_speed_param(Runtime *, MipsContext *, uint32_t cart_type, uint32_t dom2_type);
+void recomp_os_create_speed_param_handles(Runtime *, MipsContext *, uint32_t cart, uint32_t dom2);
 void recomp_os_drive_rom_init(Runtime *, MipsContext *);
 void recomp_os_leo_disk_init(Runtime *, MipsContext *, uint32_t handle, uint32_t table_head, uint32_t disk_handle);
+void recomp_os_leo_disk_init_legacy(Runtime *, MipsContext *, uint32_t handle, uint32_t table_head,
+                                    uint32_t disk_handle);
 void recomp_os_leo_disk_init_from_type(Runtime *, MipsContext *, uint32_t type_field, uint32_t table_head,
                                        uint32_t disk_handle);
 void recomp_os_epi_read_io(Runtime *, MipsContext *);
@@ -151,7 +156,12 @@ void recomp_os_eeprom_write(Runtime *, MipsContext *);
 
 // Signal and display processors
 void recomp_os_rmon_rcp_running(Runtime *, MipsContext *);
+void recomp_os_rmon_idle_rcp(Runtime *, MipsContext *);
+void recomp_os_rmon_wait_idle(Runtime *, MipsContext *);
 void recomp_os_after_pre_nmi(Runtime *, MipsContext *);
+void recomp_os_sp_set_pc(Runtime *, MipsContext *);
+void recomp_os_sp_get_status(Runtime *, MipsContext *);
+void recomp_os_sp_set_status(Runtime *, MipsContext *);
 void recomp_os_sp_task_load(Runtime *, MipsContext *);
 void recomp_os_sp_task_start_go(Runtime *, MipsContext *);
 void recomp_os_sp_task_yield(Runtime *, MipsContext *);

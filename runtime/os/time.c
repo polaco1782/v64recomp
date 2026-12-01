@@ -240,7 +240,7 @@ uint64_t recomp_clock_frequency(Runtime *rt) {
 // Return the low 32 bits of the emulated CPU counter.
 void recomp_os_get_count(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    mips_set(ctx, 2, mips_s32((uint32_t)recomp_count64(rt)));
+    mips_reg_v0(ctx) = mips_s32((uint32_t)recomp_count64(rt));
 }
 
 // Return the 64-bit guest OS time in counter ticks.
@@ -248,14 +248,14 @@ void recomp_os_get_time(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint64_t value = recomp_get_time(rt);
     /* o32 returns a 64-bit value in V0 (high word), V1 (low word). */
-    mips_set(ctx, 2, mips_s32((uint32_t)(value >> 32)));
-    mips_set(ctx, 3, mips_s32((uint32_t)value));
+    mips_reg_v0(ctx) = mips_s32((uint32_t)(value >> 32));
+    mips_reg_v1(ctx) = mips_s32((uint32_t)value);
 }
 
 // Set the guest OS clock to the supplied 64-bit tick value.
 void recomp_os_set_time(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    recomp_set_time(rt, ((uint64_t)(uint32_t)ctx->gpr[4] << 32) | (uint32_t)ctx->gpr[5]);
+    recomp_set_time(rt, ((uint64_t)(uint32_t)mips_reg_a0(ctx) << 32) | (uint32_t)mips_reg_a1(ctx));
 }
 
 // Schedule a timer message, repeating it when the interval is nonzero.
@@ -263,16 +263,16 @@ void recomp_os_set_timer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     /* A0 timer, A1 padding, A2/A3 countdown, stack+16 interval,
      * stack+24 queue, stack+28 message. All guest words remain big-endian. */
-    uint32_t sp = (uint32_t)ctx->gpr[29];
-    uint64_t countdown = ((uint64_t)(uint32_t)ctx->gpr[6] << 32) | (uint32_t)ctx->gpr[7];
-    recomp_timer_set(rt, (uint32_t)ctx->gpr[4], countdown, recomp_load(rt, sp + 16, 8),
+    uint32_t sp = (uint32_t)mips_reg_sp(ctx);
+    uint64_t countdown = ((uint64_t)(uint32_t)mips_reg_a2(ctx) << 32) | (uint32_t)mips_reg_a3(ctx);
+    recomp_timer_set(rt, (uint32_t)mips_reg_a0(ctx), countdown, recomp_load(rt, sp + 16, 8),
                      (uint32_t)recomp_load(rt, sp + 24, 4), (uint32_t)recomp_load(rt, sp + 28, 4));
-    mips_set(ctx, 2, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Cancel a guest timer and return -1 if it was inactive.
 void recomp_os_stop_timer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    bool stopped = recomp_timer_stop(rt, (uint32_t)ctx->gpr[4]);
-    mips_set(ctx, 2, stopped ? 0 : mips_s32(UINT32_MAX));
+    bool stopped = recomp_timer_stop(rt, (uint32_t)mips_reg_a0(ctx));
+    mips_reg_v0(ctx) = stopped ? 0 : mips_s32(UINT32_MAX);
 }

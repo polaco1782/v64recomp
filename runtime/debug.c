@@ -55,15 +55,84 @@ void recomp_debug_log(const char *category, const char *format, ...) {
     errno = saved_errno;
 }
 
+typedef struct OsCallCount {
+    const char *name;
+    uint64_t count;
+} OsCallCount;
+
+typedef struct RecompStatsReport {
+    uint64_t interval_ns, start_ns;
+    uint32_t every_presentations;
+    const MipsContext *bound_context;
+    const char *bound_name;
+    size_t handlers;
+    OsCallCount calls[];
+} RecompStatsReport;
+
+void recomp_debug_start_stats(Runtime *rt, uint32_t presentations, uint32_t seconds) {
+    free(rt->stats.report);
+    rt->stats.report = NULL;
+    if (!presentations && !seconds)
+        return;
+    RecompStatsReport *report = calloc(1, sizeof(*report));
+    if (!report)
+        recomp_fail("cannot allocate debug statistics", 0);
+    report->every_presentations = presentations;
+    report->interval_ns = seconds * UINT64_C(1000000000);
+    report->start_ns = recomp_monotonic_ns();
+    rt->stats.report = report;
+}
+
+void recomp_debug_name_os(Runtime *rt, const MipsContext *ctx, const char *name) {
+    RecompStatsReport *report = rt->stats.report;
+    if (report) {
+        report->bound_context = ctx;
+        report->bound_name = name;
+    }
+}
+
+void recomp_debug_count_os(Runtime *rt, const MipsContext *ctx, const char *name, size_t *slot) {
+    rt->stats.os_calls++;
+    RecompStatsReport *report = rt->stats.report;
+    if (!report)
+        return;
+    /* Consume the checked name at entry, before the handler can block or call
+     * another OS routine. Direct host calls retain the native handler name. */
+    if (report->bound_context == ctx && report->bound_name) {
+        name = report->bound_name;
+        report->bound_context = NULL;
+        report->bound_name = NULL;
+    }
+    /* Cache the index at the handler. Check the name because another runtime
+     * on this thread can encounter its handlers in a different order. */
+    if (*slot >= report->handlers || report->calls[*slot].name != name) {
+        size_t i = 0;
+        while (i < report->handlers && strcmp(report->calls[i].name, name))
+            ++i;
+        if (i == report->handlers) {
+            /* Both generated names and native __func__ strings have static storage. */
+            report = realloc(report, sizeof(*report) + (i + 1) * sizeof(*report->calls));
+            if (!report)
+                recomp_fail("cannot allocate OS call counters", 0);
+            rt->stats.report = report;
+            report->calls[i] = (OsCallCount){.name = name};
+            report->handlers++;
+        }
+        *slot = i;
+    }
+    report->calls[*slot].count++;
+}
+
 /* Snapshot hardware on the owner thread. In particular, recomp_ai_state()
  * polls devices and could deliver an interrupt just by printing statistics. */
-void recomp_debug_present(Runtime *rt) {
+static void print_stats(Runtime *rt) {
     RecompDebugStats *s = &rt->stats;
-    if (!s->every || ++s->presentations % s->every)
-        return;
+    RecompStatsReport *report = s->report;
     RecompAiState ai = rt->platform ? rt->platform->ai : (RecompAiState){0};
     RecompTaskStats tasks = rt->tasks ? recomp_task_stats(rt) : (RecompTaskStats){0};
     RecompIOStats io = rt->io ? recomp_io_stats(rt) : (RecompIOStats){0};
+    int saved_errno = errno;
+    flockfile(stderr);
     recomp_debug_log("stats",
                      "present=%" PRIu64 " vi=%" PRIu64 " ai=%" PRIu64 " ai_done=%" PRIu64 " ai_full=%" PRIu64
                      " ai_events=%" PRIu64 " ai_bytes=%" PRIu64 " dl=%" PRIu64 " audio_tasks=%" PRIu64 " tasks=%" PRIu64
@@ -80,6 +149,37 @@ void recomp_debug_present(Runtime *rt) {
                      s->dispatches, s->checkpoints, s->sends, s->receives, s->timers, s->pi_transfers, s->pi_bytes,
                      io.si_events, io.reads_completed, io.queries_completed, io.eeprom_reads, io.eeprom_writes,
                      io.pak_reads, io.pak_writes, io.persistence_failures);
+    for (size_t i = 0; i < report->handlers; i++) {
+        OsCallCount *call = &report->calls[i];
+        if (call->count) {
+            fprintf(stderr, "%s %" PRIu64 "\n", call->name, call->count);
+            call->count = 0;
+        }
+    }
+    funlockfile(stderr);
+    errno = saved_errno;
+}
+
+void recomp_debug_poll_stats(Runtime *rt) {
+    RecompStatsReport *report = rt->stats.report;
+    if (!report || !report->interval_ns)
+        return;
+    uint64_t now = recomp_monotonic_ns();
+    uint64_t elapsed = now - report->start_ns;
+    if (elapsed >= report->interval_ns) {
+        /* Coalesce missed deadlines after a host stall. */
+        report->start_ns = now - elapsed % report->interval_ns;
+        print_stats(rt);
+    }
+}
+
+void recomp_debug_present(Runtime *rt) {
+    rt->stats.presentations++;
+    RecompStatsReport *report = rt->stats.report;
+    if (report && report->every_presentations && rt->stats.presentations % report->every_presentations == 0)
+        print_stats(rt);
+    else
+        recomp_debug_poll_stats(rt);
 }
 
 void recomp_debug_trace_call(uint32_t address) {
@@ -93,8 +193,9 @@ void recomp_debug_os(Runtime *rt, const MipsContext *ctx, const char *name, uint
     recomp_debug_log("os",
                      "%s count=%" PRIu64 " caller=%s id=%" PRId32 " thread=0x%08" PRIx32 " pc=0x%08" PRIx32
                      " ra=0x%08" PRIx32 " a0..a3=[0x%08" PRIx32 ",0x%08" PRIx32 ",0x%08" PRIx32 ",0x%08" PRIx32 "]",
-                     name, count, guest ? "guest" : "host", id, object, ctx->pc, (uint32_t)ctx->gpr[31],
-                     (uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], (uint32_t)ctx->gpr[7]);
+                     name, count, guest ? "guest" : "host", id, object, ctx->pc, (uint32_t)mips_reg_ra(ctx),
+                     (uint32_t)mips_reg_a0(ctx), (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx),
+                     (uint32_t)mips_reg_a3(ctx));
 }
 
 /* Game diagnostics run on the serialized guest execution thread. Keep live

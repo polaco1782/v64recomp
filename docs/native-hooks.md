@@ -53,6 +53,12 @@ used. Neither that source tree nor a matching ELF/map is a build dependency.
 Recognition is deliberately specific to known compiler/SDK bodies. A changed
 instruction or delay slot prevents automatic replacement.
 
+In 1080° and Nightmare Creatures, the RMON single-step routine branches into
+the wait loop inside `__rmonIdleRCP`. Its `alternate_entry` binds the loop at
+offset `0x24` after verifying the full 68-byte routine. The main entry halts
+the SP and disables break interrupts. The alternate entry waits for HALT or
+BROKE and returns the observed bits, preserving the single-step command.
+
 For every new game, reuse the shared catalog for ordinary OS and library calls.
 Do not duplicate recognized calls in the game's TOML. If a plain call uses an
 unrecognized SDK/compiler variant, verify its behavior and complete ROM body,
@@ -70,8 +76,11 @@ Keep inline hardware accesses owned by a game in its `profile.toml`.
 Each `[[word_load_hooks]]` entry verifies the containing function's size and
 SHA-256 and the exact instruction, address and register for each site. A hook
 can check a fixed address and value in generated game code or pass the
-effective address to a game handler. Branch-likely delay slots execute on the
-taken path. Duke, Perfect Dark and Conker read the shared audio queue length
+effective address to a game handler. A group with a `store_handler` passes the
+effective address and the low 32 bits of the source register to that handler
+for each checked `sw`. Majora's Mask uses this to halt an SP task while its
+translated scheduler handles the queue and completion messages. Branch-likely
+delay slots execute on the taken path. Duke, Perfect Dark and Conker read the shared audio queue length
 from their respective audio managers. Conker also reads a cartridge integrity
 word and executes the original comparison. Bad Apple's pinned movie sequences
 submit PCM and RDP work directly.
@@ -126,7 +135,15 @@ SRAM storage with queued DMA. Extended DMA obtains the cartridge base from
 the PI handle and the length from the fifth o32 argument.
 1080° and Nightmare Creatures update the SDK's current handle pointer for the
 selected domain. Ocarina of Time and Perfect Dark update the cached timing
-fields when the handle type changes. For a native routine that needs a linked
+fields when the handle type changes. Their `osInitialize` calls the checked
+`__createSpeedParam` during cartridge boot. It sets both handle types to 7,
+copies the IPL cartridge timings into the first handle and writes the four
+reset timing bytes into the second. The catalog's `jal_offsets` selects the
+call to this helper inside the full initializer fingerprint. Both bodies must
+match before the generated initializer can call it.
+[IPL2 cartridge timing setup](https://github.com/decompals/N64-IPL/blob/master/src/pifrom.s)
+
+For a native routine that needs a linked
 guest global, `address_offsets` identifies the LUI and signed load, store or ADDIU
 displacement within its fingerprinted body. The pairs supply the linked
 globals in handler argument order. The generated binding reads any
@@ -144,6 +161,9 @@ handle in guest RAM, including the domain timing bytes and the cleared
 transfer record. It links the handle into the PI table under the SDK interrupt
 mask and returns its guest address. The native PI service reads the device
 handle directly and has no separate timing-register writes.
+GoldenEye's earlier `osLeoDiskInit` preserves the byte at handle offset 9
+and the word at offset 16. Its first 52 bytes initialize the handle before
+the stack frame is allocated.
 
 The signatures preserve the SDK variant's
 handle selection or timing cache. Nightmare Creatures' absolute jumps must

@@ -140,7 +140,26 @@ static int32_t submit_pi(Runtime *rt, uint32_t mb) {
 void recomp_leo_drive_exist(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)rt;
-    result(ctx, 0); /* No 64DD device is attached to the native platform. */
+    mips_reg_v0(ctx) = 0; /* No 64DD device is attached to the native platform. */
+}
+
+/* __createSpeedParam is private to osInitialize. At cartridge boot IPL2
+ * has configured domain 1 from the ROM header. Domain 2 is at reset. */
+void recomp_os_create_speed_param(Runtime *rt, MipsContext *ctx, uint32_t cart_type, uint32_t dom2_type) {
+    RECOMP_TRACE_OS(rt, ctx);
+    if (platform(rt)->initialized)
+        recomp_fail("PI timing initialization after OS startup", ctx->pc);
+    recomp_store8(rt, cart_type, 7);
+    recomp_store8(rt, cart_type + 1, rt->rom[3]);
+    recomp_store8(rt, cart_type + 2, rt->rom[1] & 15);
+    recomp_store8(rt, cart_type + 3, (rt->rom[1] >> 4) & 3);
+    recomp_store8(rt, cart_type + 4, rt->rom[2]);
+    recomp_store8(rt, dom2_type, 7);
+    recomp_fill_ram(rt, dom2_type + 1, 0, 4);
+}
+
+void recomp_os_create_speed_param_handles(Runtime *rt, MipsContext *ctx, uint32_t cart, uint32_t dom2) {
+    recomp_os_create_speed_param(rt, ctx, cart + 4, dom2 + 4);
 }
 
 static void rom_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, bool drive) {
@@ -155,7 +174,7 @@ static void rom_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, bool driv
         recomp_store(rt, handle + 8, rt->rom[2], 1);
         recomp_store(rt, handle + 12, drive ? 0xa6000000 : 0xb0000000, 4);
     }
-    result(ctx, (int32_t)handle);
+    mips_reg_v0(ctx) = mips_s32(handle);
 }
 
 // Initialize the cartridge ROM's PI handle on first use and return its guest address.
@@ -170,27 +189,40 @@ void recomp_os_drive_rom_init(Runtime *rt, MipsContext *ctx) {
     rom_handle(rt, ctx, platform(rt)->config.drive_handle, true);
 }
 
-void recomp_os_leo_disk_init(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head,
-                             uint32_t disk_handle) {
-    RECOMP_TRACE_OS(rt, ctx);
+static void init_disk_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head, uint32_t disk_handle,
+                             bool set_domain_and_speed) {
     recomp_store8(rt, handle + 4, 2); /* 64DD disk, PI domain 2 */
     recomp_store8(rt, handle + 5, 3); /* latency */
     recomp_store8(rt, handle + 6, 6); /* page size */
     recomp_store8(rt, handle + 7, 2); /* release */
     recomp_store8(rt, handle + 8, 6); /* pulse */
-    recomp_store8(rt, handle + 9, 1);
+    if (set_domain_and_speed) {
+        recomp_store8(rt, handle + 9, 1);
+        recomp_store32(rt, handle + 16, 0);
+    }
     recomp_store32(rt, handle + 12, UINT32_C(0xa5000000));
-    recomp_store32(rt, handle + 16, 0);
     recomp_fill_ram(rt, handle + 20, 0, 0x60);
 
     recomp_os_disable_int(rt, ctx);
-    uint32_t enabled = (uint32_t)ctx->gpr[2];
+    uint32_t enabled = (uint32_t)mips_reg_v0(ctx);
     recomp_store32(rt, handle, recomp_load32(rt, table_head));
     recomp_store32(rt, table_head, handle);
     recomp_store32(rt, disk_handle, handle);
-    mips_set(ctx, 4, enabled);
+    mips_reg_a0(ctx) = enabled;
     recomp_os_restore_int(rt, ctx);
-    result(ctx, (int32_t)handle);
+    mips_reg_v0(ctx) = mips_s32(handle);
+}
+
+void recomp_os_leo_disk_init(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head,
+                             uint32_t disk_handle) {
+    RECOMP_TRACE_OS(rt, ctx);
+    init_disk_handle(rt, ctx, handle, table_head, disk_handle, true);
+}
+
+void recomp_os_leo_disk_init_legacy(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head,
+                                    uint32_t disk_handle) {
+    RECOMP_TRACE_OS(rt, ctx);
+    init_disk_handle(rt, ctx, handle, table_head, disk_handle, false);
 }
 
 // The GCC body links the type field and subtracts four to recover the handle.
@@ -202,33 +234,33 @@ void recomp_os_leo_disk_init_from_type(Runtime *rt, MipsContext *ctx, uint32_t t
 // Read an aligned cartridge ROM word through a PI handle into guest memory.
 void recomp_os_epi_read_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t handle = arg(ctx, 0), offset = arg(ctx, 1);
+    uint32_t handle = mips_reg_a0(ctx), offset = mips_reg_a1(ctx);
     if (recomp_load(rt, handle + 12, 4) != UINT32_C(0xb0000000) || offset % 4 || !recomp_pi_rom_range(rt, &offset, 4)) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     uint32_t value = 0;
     for (unsigned i = 0; i < 4; i++)
         value = (value << 8) | rt->rom[offset + i];
-    recomp_store(rt, arg(ctx, 2), value, 4);
-    result(ctx, 0);
+    recomp_store(rt, mips_reg_a2(ctx), value, 4);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Submit a ROM or SRAM DMA request to the PI manager using the supplied device handle.
 void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
-    uint32_t handle = arg(ctx, 0), mb = arg(ctx, 1);
-    uint32_t base = (uint32_t)recomp_load(rt, handle + 12, 4), direction = arg(ctx, 2);
+    uint32_t handle = mips_reg_a0(ctx), mb = mips_reg_a1(ctx);
+    uint32_t base = (uint32_t)recomp_load(rt, handle + 12, 4), direction = mips_reg_a2(ctx);
     bool sram = (base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram;
     if (!p->pi_created || direction > 1 || (direction && !sram) || (!sram && base != UINT32_C(0xb0000000))) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     recomp_ram_address(rt, mb, 24);
     recomp_store(rt, mb, 15 + direction, 2);
     recomp_store(rt, mb + 20, handle, 4);
-    result(ctx, submit_pi(rt, mb));
+    mips_reg_v0(ctx) = mips_s32(submit_pi(rt, mb));
 }
 
 // Initialize the PI manager and its guest command queue on first use.
@@ -237,8 +269,8 @@ void recomp_os_create_pi_manager(Runtime *rt, MipsContext *ctx) {
     RecompPlatform *p = platform(rt);
     if (p->pi_created)
         return;
-    recomp_queue_create(rt, arg(ctx, 1), arg(ctx, 2), (int32_t)mips_i32(ctx->gpr[7]));
-    p->pi_queue = arg(ctx, 1);
+    recomp_queue_create(rt, mips_reg_a1(ctx), mips_reg_a2(ctx), (int32_t)mips_i32(mips_reg_a3(ctx)));
+    p->pi_queue = mips_reg_a1(ctx);
     p->pi_created = true;
 }
 
@@ -246,48 +278,48 @@ void recomp_os_create_pi_manager(Runtime *rt, MipsContext *ctx) {
 void recomp_os_pi_get_cmd_queue(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
-    mips_set(ctx, 2, mips_s32(p->pi_created ? p->pi_queue : 0));
+    mips_reg_v0(ctx) = mips_s32(p->pi_created ? p->pi_queue : 0);
 }
 
 // Build and submit a cartridge ROM read request with the caller's completion queue.
 void recomp_os_pi_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
-    if (!p->pi_created || arg(ctx, 2) != 0) {
-        result(ctx, -1);
+    if (!p->pi_created || mips_reg_a2(ctx) != 0) {
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
-    uint32_t sp = (uint32_t)ctx->gpr[29], mb = arg(ctx, 0), offset = arg(ctx, 3);
+    uint32_t sp = (uint32_t)mips_reg_sp(ctx), mb = mips_reg_a0(ctx), offset = mips_reg_a3(ctx);
     uint32_t address = (uint32_t)recomp_load(rt, sp + 16, 4), size = (uint32_t)recomp_load(rt, sp + 20, 4);
     uint32_t queue = (uint32_t)recomp_load(rt, sp + 24, 4);
     if (!size || !recomp_pi_rom_range(rt, &offset, size)) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     recomp_ram_address(rt, mb, 20);
     recomp_ram_address(rt, address, size);
     recomp_store(rt, mb, 11, 2);
-    recomp_store(rt, mb + 2, (uint8_t)arg(ctx, 1), 1);
+    recomp_store(rt, mb + 2, (uint8_t)mips_reg_a1(ctx), 1);
     recomp_store(rt, mb + 4, queue, 4);
     recomp_store(rt, mb + 8, address, 4);
-    recomp_store(rt, mb + 12, arg(ctx, 3), 4);
+    recomp_store(rt, mb + 12, mips_reg_a3(ctx), 4);
     recomp_store(rt, mb + 16, size, 4);
-    result(ctx, submit_pi(rt, mb));
+    mips_reg_v0(ctx) = mips_s32(submit_pi(rt, mb));
 }
 
 // Read an aligned cartridge ROM word directly into the caller's guest buffer.
 void recomp_os_pi_raw_read_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t offset = arg(ctx, 0);
+    uint32_t offset = mips_reg_a0(ctx);
     if (offset % 4 || !recomp_pi_rom_range(rt, &offset, 4)) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     uint32_t value = 0;
     for (unsigned i = 0; i < 4; i++)
         value = (value << 8) | rt->rom[offset + i];
-    recomp_store(rt, arg(ctx, 1), value, 4);
-    result(ctx, 0);
+    recomp_store(rt, mips_reg_a1(ctx), value, 4);
+    mips_reg_v0(ctx) = 0;
 }
 
 static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t size, uint32_t direction) {
@@ -325,15 +357,16 @@ static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t
 void recomp_os_pi_raw_start_dma_at(Runtime *rt, MipsContext *ctx, uint32_t rom_base_address) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t base = recomp_load32(rt, rom_base_address);
-    result(ctx, raw_pi_dma(rt, base | arg(ctx, 1), arg(ctx, 2), arg(ctx, 3), arg(ctx, 0)));
+    mips_reg_v0(ctx) =
+        mips_s32(raw_pi_dma(rt, base | mips_reg_a1(ctx), mips_reg_a2(ctx), mips_reg_a3(ctx), mips_reg_a0(ctx)));
 }
 
 // Transfer data by raw PI DMA using the base address in the device handle.
 void recomp_os_epi_raw_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t base = recomp_load32(rt, arg(ctx, 0) + 12);
-    uint32_t size = recomp_load32(rt, (uint32_t)ctx->gpr[29] + 16);
-    result(ctx, raw_pi_dma(rt, base | arg(ctx, 2), arg(ctx, 3), size, arg(ctx, 1)));
+    uint32_t base = recomp_load32(rt, mips_reg_a0(ctx) + 12);
+    uint32_t size = recomp_load32(rt, (uint32_t)mips_reg_sp(ctx) + 16);
+    mips_reg_v0(ctx) = mips_s32(raw_pi_dma(rt, base | mips_reg_a2(ctx), mips_reg_a3(ctx), size, mips_reg_a1(ctx)));
 }
 
 static uint32_t pi_domain_slot(Runtime *rt, uint32_t handle, uint32_t table) {
@@ -351,7 +384,7 @@ static void select_pi_handle(Runtime *rt, uint32_t handle, uint32_t table) {
 
 // Select the active handle for its PI domain, then perform the raw DMA transfer.
 void recomp_os_epi_raw_start_dma_handle(Runtime *rt, MipsContext *ctx, uint32_t table) {
-    select_pi_handle(rt, arg(ctx, 0), table);
+    select_pi_handle(rt, mips_reg_a0(ctx), table);
     recomp_os_epi_raw_start_dma(rt, ctx);
 }
 
@@ -365,7 +398,7 @@ static void update_pi_timing(Runtime *rt, uint32_t handle, uint32_t table) {
 
 // Refresh the domain timing for the device type, then perform the raw PI DMA transfer.
 void recomp_os_epi_raw_start_dma_timing(Runtime *rt, MipsContext *ctx, uint32_t table) {
-    update_pi_timing(rt, arg(ctx, 0), table);
+    update_pi_timing(rt, mips_reg_a0(ctx), table);
     recomp_os_epi_raw_start_dma(rt, ctx);
 }
 
@@ -403,23 +436,23 @@ static void pi_raw_word(Runtime *rt, MipsContext *ctx, uint32_t device, uint32_t
             recomp_fail("unaligned raw PI word destination", output);
         recomp_store32(rt, output, word);
     }
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 static void epi_raw_word(Runtime *rt, MipsContext *ctx, bool write) {
-    pi_raw_word(rt, ctx, recomp_load32(rt, arg(ctx, 0) + 12) | arg(ctx, 1), arg(ctx, 2), write);
+    pi_raw_word(rt, ctx, recomp_load32(rt, mips_reg_a0(ctx) + 12) | mips_reg_a1(ctx), mips_reg_a2(ctx), write);
 }
 
 // Write one PI word using the cartridge base stored in guest memory.
 void recomp_os_pi_raw_write_io_at(Runtime *rt, MipsContext *ctx, uint32_t rom_base) {
     RECOMP_TRACE_OS(rt, ctx);
-    pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | arg(ctx, 0), arg(ctx, 1), true);
+    pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | mips_reg_a0(ctx), mips_reg_a1(ctx), true);
 }
 
 // Read one PI word using the cartridge base stored in guest memory.
 void recomp_os_pi_raw_read_io_at(Runtime *rt, MipsContext *ctx, uint32_t rom_base) {
     RECOMP_TRACE_OS(rt, ctx);
-    pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | arg(ctx, 0), arg(ctx, 1), false);
+    pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | mips_reg_a0(ctx), mips_reg_a1(ctx), false);
 }
 
 // Return zero for the GIO interrupt request on a retail system without a development board.
@@ -428,7 +461,7 @@ void recomp_os_gio_raw_interrupt(Runtime *rt, MipsContext *ctx) {
     /* The retail cartridge configuration has no GIO development board at
      * 0xb8000000. Both PI waits complete synchronously, leaving zero in v0. */
     (void)rt;
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Write one PI word at the offset relative to the supplied device handle.
@@ -440,28 +473,28 @@ void recomp_os_epi_raw_write_io(Runtime *rt, MipsContext *ctx) {
 // Select the active handle for its PI domain, then read one device word.
 void recomp_os_epi_raw_read_io_handle(Runtime *rt, MipsContext *ctx, uint32_t table) {
     RECOMP_TRACE_OS(rt, ctx);
-    select_pi_handle(rt, arg(ctx, 0), table);
+    select_pi_handle(rt, mips_reg_a0(ctx), table);
     epi_raw_word(rt, ctx, false);
 }
 
 // Select the active handle for its PI domain, then write one device word.
 void recomp_os_epi_raw_write_io_handle(Runtime *rt, MipsContext *ctx, uint32_t table) {
     RECOMP_TRACE_OS(rt, ctx);
-    select_pi_handle(rt, arg(ctx, 0), table);
+    select_pi_handle(rt, mips_reg_a0(ctx), table);
     epi_raw_word(rt, ctx, true);
 }
 
 // Refresh the domain timing for the device type, then read one PI word.
 void recomp_os_epi_raw_read_io_timing(Runtime *rt, MipsContext *ctx, uint32_t table) {
     RECOMP_TRACE_OS(rt, ctx);
-    update_pi_timing(rt, arg(ctx, 0), table);
+    update_pi_timing(rt, mips_reg_a0(ctx), table);
     epi_raw_word(rt, ctx, false);
 }
 
 // Refresh the domain timing for the device type, then write one PI word.
 void recomp_os_epi_raw_write_io_timing(Runtime *rt, MipsContext *ctx, uint32_t table) {
     RECOMP_TRACE_OS(rt, ctx);
-    update_pi_timing(rt, arg(ctx, 0), table);
+    update_pi_timing(rt, mips_reg_a0(ctx), table);
     epi_raw_word(rt, ctx, true);
 }
 
@@ -488,5 +521,5 @@ void recomp_os_leo_abnormal_resume_table(Runtime *rt, MipsContext *ctx, uint32_t
 void recomp_os_pi_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)rt;
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }

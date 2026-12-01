@@ -188,7 +188,7 @@ static void orbit(Runtime *rt, uint32_t goal, uint32_t focus, uint32_t yaw_addre
 }
 
 void banjo_camera_goal(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t caller = (uint32_t)ctx->gpr[31], goal = (uint32_t)ctx->gpr[4];
+    uint32_t caller = (uint32_t)mips_reg_ra(ctx), goal = (uint32_t)mips_reg_a0(ctx);
     if (caller == BK_FOLLOW_GOAL_RETURN && last_camera == CAMERA_FOLLOW)
         orbit(rt, goal, goal + 12, BK_FOLLOW_YAW);
     else if (caller == BK_CLIMB_GOAL_RETURN && last_camera == CAMERA_CLIMB)
@@ -201,7 +201,7 @@ void banjo_camera_goal(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 void banjo_world_fov(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     wide_world_display_list = 0;
     if (fov_scale != 1.0 && playing(rt) && read_float(rt, BK_VIEWPORT_FOVY) == 40.0f) {
-        const uint32_t display_list = (uint32_t)ctx->gpr[4];
+        const uint32_t display_list = (uint32_t)mips_reg_a0(ctx);
         write_float(rt, BK_VIEWPORT_FOVY, (float)(2.0 * atan(tan(20.0 * radians) * fov_scale) / radians));
         original(rt, ctx);
         write_float(rt, BK_VIEWPORT_FOVY, 40.0f);
@@ -211,7 +211,7 @@ void banjo_world_fov(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void banjo_world_projection(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    const uint32_t caller = (uint32_t)ctx->gpr[31];
+    const uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     if (expansion > 1.0 && (caller == BK_WORLD_VIEWPORT_FIRST_RETURN || caller == BK_WORLD_VIEWPORT_SECOND_RETURN) &&
         widescreen_playing(rt)) {
         const float aspect = read_float(rt, BK_VIEWPORT_ASPECT);
@@ -229,12 +229,12 @@ void banjo_zoombox_backdrop(Runtime *rt, MipsContext *ctx, RecompFunction origin
     // The backdrop uses the stock lens to turn screen coordinates into a
     // model position. Reset the display-list lens as well, before the first
     // backdrop; the portrait then restores stock perspective after its ortho draw.
-    if (wide_world_display_list && (uint32_t)ctx->gpr[5] == wide_world_display_list &&
-        (uint32_t)ctx->gpr[31] == BK_ZOOMBOX_BACKDROP_RETURN) {
+    if (wide_world_display_list && (uint32_t)mips_reg_a1(ctx) == wide_world_display_list &&
+        (uint32_t)mips_reg_ra(ctx) == BK_ZOOMBOX_BACKDROP_RETURN) {
         MipsContext viewport = *ctx;
-        viewport.gpr[4] = ctx->gpr[5]; // Gfx **
-        viewport.gpr[5] = ctx->gpr[6]; // Mtx **
-        viewport.gpr[29] -= 16;        // Separate o32 argument home area.
+        viewport.gpr[4] = mips_reg_a1(ctx); // Gfx **
+        viewport.gpr[5] = mips_reg_a2(ctx); // Mtx **
+        viewport.gpr[29] -= 16;             // Separate o32 argument home area.
         wide_world_display_list = 0;
         recomp_lookup(rt, BK_LOAD_VIEWPORT_PERSPECTIVE)(rt, &viewport);
     }

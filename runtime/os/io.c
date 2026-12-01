@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
-#include "abi.h"
+#include "runtime.h"
+#include "runtime_debug.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -164,17 +165,17 @@ static uint8_t pak_data_crc(const uint8_t data[PAK_BLOCK_SIZE]) {
 void recomp_os_cont_address_crc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)rt;
-    result(ctx, pak_address_crc(arg(ctx, 0) << 5));
+    mips_reg_v0(ctx) = mips_s32(pak_address_crc(mips_reg_a0(ctx) << 5));
 }
 
 // Compute the eight-bit data CRC of a 32-byte Controller Pak block in guest memory.
 void recomp_os_cont_data_crc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t address = arg(ctx, 0);
+    uint32_t address = mips_reg_a0(ctx);
     uint8_t data[PAK_BLOCK_SIZE];
     for (unsigned i = 0; i < sizeof(data); i++)
         data[i] = recomp_load8(rt, address + i);
-    result(ctx, pak_data_crc(data));
+    mips_reg_v0(ctx) = mips_s32(pak_data_crc(data));
 }
 
 static bool joybus_controller(RecompIO *s, unsigned port, unsigned tx, unsigned rx, const uint8_t *in, uint8_t *out) {
@@ -296,12 +297,12 @@ static void joybus_run(Runtime *rt, RecompIO *s) {
 void recomp_os_si_raw_start_dma(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
-    unsigned direction = arg(ctx, 0);
+    unsigned direction = mips_reg_a0(ctx);
     if (si_busy(s) || direction > 1) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
-    uint32_t addr = arg(ctx, 1) & ~7u;
+    uint32_t addr = mips_reg_a1(ctx) & ~7u;
     uint32_t physical = direction ? recomp_ram_address(rt, addr, JOYBUS_PACKET_SIZE)
                                   : recomp_ram_address_write_slow(rt, addr, JOYBUS_PACKET_SIZE);
     s->raw_si_address = physical | UINT32_C(0x80000000);
@@ -310,13 +311,13 @@ void recomp_os_si_raw_start_dma(Runtime *rt, MipsContext *ctx) {
             s->raw_packet[n] = (uint8_t)recomp_load8(rt, s->raw_si_address + n);
     start_si(rt, s, addr);
     s->raw_si = direction ? SI_WRITE_PACKET : SI_READ_PACKET;
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Report whether a serial interface transfer is in progress.
 void recomp_os_si_device_busy(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, si_busy(io(rt)));
+    mips_reg_v0(ctx) = mips_s32(si_busy(io(rt)));
 }
 
 static bool pak_filesystem_valid(const uint8_t *bytes) {
@@ -520,19 +521,19 @@ RecompIOStats recomp_io_stats(Runtime *rt) {
 void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
-    uint32_t pfs = arg(ctx, 1), port = arg(ctx, 2);
+    uint32_t pfs = mips_reg_a1(ctx), port = mips_reg_a2(ctx);
     if (port >= 4) {
-        result(ctx, PFS_ERR_INVALID);
+        mips_reg_v0(ctx) = mips_s32(PFS_ERR_INVALID);
         return;
     }
     if (!pak_present(s, port)) {
-        result(ctx, PFS_ERR_NOPACK);
+        mips_reg_v0(ctx) = mips_s32(PFS_ERR_NOPACK);
         return;
     }
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
     recomp_ram_address(rt, pfs, 0x68);
     recomp_store(rt, pfs, 0, 4);
-    recomp_store(rt, pfs + 4, arg(ctx, 0), 4);
+    recomp_store(rt, pfs + 4, mips_reg_a0(ctx), 4);
     recomp_store(rt, pfs + 8, port, 4);
     ControllerPak *pak = s->paks[port];
     const uint8_t *id = pak->bytes + 32;
@@ -540,16 +541,16 @@ void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
     pak_id_checksum(id, &sum, &inverse);
     if (sum != pak_u16(id + 28) || inverse != pak_u16(id + 30)) {
         recomp_store(rt, pfs, 4, 4); /* PFS_ID_BROKEN; preserve the on-disk image. */
-        result(ctx, PFS_ERR_ID_FATAL);
+        mips_reg_v0(ctx) = mips_s32(PFS_ERR_ID_FATAL);
         return;
     }
     if (!(pak_u16(id + 24) & 1) || id[26] != 1) {
-        result(ctx, PFS_ERR_DEVICE);
+        mips_reg_v0(ctx) = mips_s32(PFS_ERR_DEVICE);
         return;
     }
     /* Report damaged filesystems without silently repairing or discarding saves. */
     if (!pak_filesystem_valid(pak->bytes)) {
-        result(ctx, PFS_ERR_INCONSISTENT);
+        mips_reg_v0(ctx) = mips_s32(PFS_ERR_INCONSISTENT);
         return;
     }
     recomp_copy_to_ram(rt, pfs + 12, id, 32);
@@ -566,7 +567,7 @@ void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
     recomp_store(rt, pfs, 1, 4); /* PFS_INITIALIZED */
     RECOMP_LOG("save", "Controller Pak init port=%" PRIu32 " result=ok storage=%s", port,
                pak->path ? pak->path : "memory");
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Write a bitmask identifying controller ports with a Controller Pak attached.
@@ -577,32 +578,32 @@ void recomp_os_pfs_is_plug(Runtime *rt, MipsContext *ctx) {
     for (unsigned n = 0; n < 4; n++)
         if (pak_present(s, n))
             mask |= (uint8_t)(1u << n);
-    recomp_store(rt, arg(ctx, 1), mask, 1);
-    result(ctx, 0);
+    recomp_store(rt, mips_reg_a1(ctx), mask, 1);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Return the Controller Pak presence or error status for one port.
 void recomp_os_pfs_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    unsigned port = arg(ctx, 1);
-    result(ctx, port >= 4 ? PFS_ERR_INVALID : pak_present(io(rt), port) ? 0 : PFS_ERR_NOPACK);
+    unsigned port = mips_reg_a1(ctx);
+    mips_reg_v0(ctx) = mips_s32(port >= 4 ? PFS_ERR_INVALID : pak_present(io(rt), port) ? 0 : PFS_ERR_NOPACK);
 }
 
 // Return the 16-bit sum of the bytes in a guest buffer.
 void recomp_os_sumcalc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t address = arg(ctx, 0);
-    int32_t length = (int32_t)mips_i32(ctx->gpr[5]);
+    uint32_t address = mips_reg_a0(ctx);
+    int32_t length = (int32_t)mips_i32(mips_reg_a1(ctx));
     uint16_t sum = 0;
     for (int32_t i = 0; i < length; i++)
         sum += recomp_load8(rt, address++);
-    result(ctx, sum);
+    mips_reg_v0(ctx) = mips_s32(sum);
 }
 
 // Compute the two Pak ID checksums by summing its words and their bitwise complements.
 void recomp_os_id_checksum(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t id = arg(ctx, 0), sum = arg(ctx, 1), inverse = arg(ctx, 2);
+    uint32_t id = mips_reg_a0(ctx), sum = mips_reg_a1(ctx), inverse = mips_reg_a2(ctx);
     /* The SDK updates both guest halfwords on each iteration. The caller can
      * place them in the same buffer as the input. */
     recomp_store16(rt, inverse, 0);
@@ -612,7 +613,7 @@ void recomp_os_id_checksum(Runtime *rt, MipsContext *ctx) {
         recomp_store16(rt, sum, recomp_load16(rt, sum) + word);
         recomp_store16(rt, inverse, recomp_load16(rt, inverse) + (uint16_t)~word);
     }
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 static int32_t pak_transfer_status(Runtime *rt, uint32_t queue, unsigned port) {
@@ -636,19 +637,19 @@ static int32_t select_pak_bank(Runtime *rt, uint32_t pfs, uint8_t bank) {
 // Select the Controller Pak bank recorded in the guest filesystem handle.
 void recomp_os_pfs_select_current_bank(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t pfs = arg(ctx, 0);
-    result(ctx, select_pak_bank(rt, pfs, recomp_load8(rt, pfs + 0x65)));
+    uint32_t pfs = mips_reg_a0(ctx);
+    mips_reg_v0(ctx) = mips_s32(select_pak_bank(rt, pfs, recomp_load8(rt, pfs + 0x65)));
 }
 
 // Select the requested Controller Pak bank and record it in the guest handle on success.
 void recomp_os_pfs_select_bank(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t pfs = arg(ctx, 0);
-    uint8_t bank = (uint8_t)arg(ctx, 1);
+    uint32_t pfs = mips_reg_a0(ctx);
+    uint8_t bank = (uint8_t)mips_reg_a1(ctx);
     int32_t status = select_pak_bank(rt, pfs, bank);
     if (status == 0)
         recomp_store8(rt, pfs + 0x65, bank);
-    result(ctx, status);
+    mips_reg_v0(ctx) = mips_s32(status);
 }
 
 static int32_t pak_block_status(Runtime *rt, uint32_t queue, unsigned port, unsigned block, uint32_t address) {
@@ -682,17 +683,18 @@ static int32_t read_pak_block(Runtime *rt, uint32_t queue, unsigned port, unsign
 // Read a Controller Pak block or its bank register into guest memory.
 void recomp_os_cont_ram_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, read_pak_block(rt, arg(ctx, 0), arg(ctx, 1), (uint16_t)arg(ctx, 2), arg(ctx, 3)));
+    mips_reg_v0(ctx) =
+        mips_s32(read_pak_block(rt, mips_reg_a0(ctx), mips_reg_a1(ctx), (uint16_t)mips_reg_a2(ctx), mips_reg_a3(ctx)));
 }
 
 // Write a Controller Pak block or bank register, honoring the force flag for protected blocks.
 void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    unsigned port = arg(ctx, 1), block = (uint16_t)arg(ctx, 2);
-    uint32_t address = arg(ctx, 3);
-    int32_t status = pak_block_status(rt, arg(ctx, 0), port, block, address);
+    unsigned port = mips_reg_a1(ctx), block = (uint16_t)mips_reg_a2(ctx);
+    uint32_t address = mips_reg_a3(ctx);
+    int32_t status = pak_block_status(rt, mips_reg_a0(ctx), port, block, address);
     if (status) {
-        result(ctx, status);
+        mips_reg_v0(ctx) = mips_s32(status);
         return;
     }
     RecompIO *s = io(rt);
@@ -700,7 +702,7 @@ void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
     if (block == PAK_SIZE / PAK_BLOCK_SIZE) {
         pak->bank = recomp_load8(rt, address);
     } else {
-        int force = (int32_t)recomp_load32(rt, (uint32_t)ctx->gpr[29] + 16);
+        int force = (int32_t)recomp_load32(rt, (uint32_t)mips_reg_sp(ctx) + 16);
         if (force == 1 || block == 0 || block >= 7) {
             uint8_t data[PAK_BLOCK_SIZE];
             for (unsigned n = 0; n < PAK_BLOCK_SIZE; n++)
@@ -709,7 +711,7 @@ void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
                 status = PFS_ERR_CONTRFAIL;
         }
     }
-    result(ctx, status);
+    mips_reg_v0(ctx) = mips_s32(status);
 }
 
 static int32_t check_pak_id(Runtime *rt, uint32_t pfs, uint32_t scratch) {
@@ -734,53 +736,53 @@ static int32_t check_pak_id(Runtime *rt, uint32_t pfs, uint32_t scratch) {
 
 void recomp_os_check_id(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, check_pak_id(rt, arg(ctx, 0), (uint32_t)ctx->gpr[29] - 0x28));
+    mips_reg_v0(ctx) = mips_s32(check_pak_id(rt, mips_reg_a0(ctx), (uint32_t)mips_reg_sp(ctx) - 0x28));
 }
 
 void recomp_os_check_id_unoptimized(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t pfs = arg(ctx, 0), stack = (uint32_t)ctx->gpr[29];
+    uint32_t pfs = mips_reg_a0(ctx), stack = (uint32_t)mips_reg_sp(ctx);
     recomp_store32(rt, stack, pfs);
-    result(ctx, check_pak_id(rt, pfs, stack - 0x24));
+    mips_reg_v0(ctx) = mips_s32(check_pak_id(rt, pfs, stack - 0x24));
 }
 
 // Set the number of controller channels to poll, capped at four.
 void recomp_os_cont_set_ch(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    unsigned channels = (uint8_t)arg(ctx, 0);
+    unsigned channels = (uint8_t)mips_reg_a0(ctx);
     io(rt)->max_channels = channels > 4 ? 4 : (uint8_t)channels;
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Set up the guest motor handle and report the accessory error for a system without Rumble Pak support.
 void recomp_os_motor_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
-    uint32_t pfs = arg(ctx, 1), channel = arg(ctx, 2);
+    uint32_t pfs = mips_reg_a1(ctx), channel = mips_reg_a2(ctx);
     if (channel >= 4) {
-        result(ctx, 5);
+        mips_reg_v0(ctx) = 5;
         return;
     } /* PFS_ERR_INVALID */
     recomp_ram_address(rt, pfs, 0x68);
     recomp_store(rt, pfs, 0, 4);
-    recomp_store(rt, pfs + 4, arg(ctx, 0), 4);
+    recomp_store(rt, pfs + 4, mips_reg_a0(ctx), 4);
     recomp_store(rt, pfs + 8, channel, 4);
     recomp_store(rt, pfs + 0x65, 0x80, 1);
-    result(ctx, pak_present(io(rt), channel) ? PFS_ERR_DEVICE : PFS_ERR_NOPACK);
+    mips_reg_v0(ctx) = mips_s32(pak_present(io(rt), channel) ? PFS_ERR_DEVICE : PFS_ERR_NOPACK);
 }
 
 // Return PFS_ERR_INVALID because the runtime cannot initialize a Rumble Pak motor.
 void recomp_os_motor_start(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
-    result(ctx, 5); /* PFS_ERR_INVALID: osMotorInit could not initialize a Pak. */
+    mips_reg_v0(ctx) = 5; /* PFS_ERR_INVALID: osMotorInit could not initialize a Pak. */
 }
 
 // Return PFS_ERR_INVALID for a stop request on the uninitialized Rumble Pak motor.
 void recomp_os_motor_stop(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)io(rt);
-    result(ctx, 5);
+    mips_reg_v0(ctx) = 5;
 }
 
 // On first use, initialize controller polling and report connected ports and accessory status.
@@ -788,12 +790,12 @@ void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
     if (s->initialized) {
-        result(ctx, 0);
+        mips_reg_v0(ctx) = 0;
         return;
     }
-    uint32_t pattern = arg(ctx, 1), status = arg(ctx, 2);
+    uint32_t pattern = mips_reg_a1(ctx), status = mips_reg_a2(ctx);
     uint8_t mask = 0;
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
     recomp_ram_address(rt, pattern, 1);
     recomp_ram_address(rt, status, 16);
     for (unsigned n = 0; n < 4; n++) {
@@ -809,7 +811,7 @@ void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     if (s->cont_init_queue)
         recomp_queue_create(rt, s->cont_init_queue, s->cont_init_messages, s->cont_init_queue_capacity);
     /* SDK initialization consumes its own SI notifications; none are left for the caller. */
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Wait for the serial interface to become idle and refresh each configured port's controller status.
@@ -818,8 +820,8 @@ void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     RecompIO *s = io(rt);
     if (!s->initialized)
         recomp_fail("controller reset before osContInit", ctx->pc);
-    uint32_t status = arg(ctx, 1);
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
+    uint32_t status = mips_reg_a1(ctx);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
     /* Finish an earlier asynchronous transfer without consuming its event or
      * discarding its input snapshot. Guest execution is serialized once idle. */
     while (si_busy(s))
@@ -835,7 +837,7 @@ void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
         }
     }
     /* osContReset waits for and consumes all of its own SI notifications. */
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Start an asynchronous controller input read, returning -1 if the serial interface is busy.
@@ -844,15 +846,15 @@ void recomp_os_cont_start_read(Runtime *rt, MipsContext *ctx) {
     RecompIO *s = io(rt);
     if (!s->initialized)
         recomp_fail("controller read before osContInit", ctx->pc);
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
     if (si_busy(s)) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     start_si(rt, s, ctx->pc);
     s->stats.read_pending = true;
     s->stats.reads_started++;
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Copy the last sampled buttons, stick positions and connection errors into the guest pad array.
@@ -861,7 +863,7 @@ void recomp_os_cont_get_read(Runtime *rt, MipsContext *ctx) {
     RecompIO *s = io(rt);
     if (!s->initialized)
         recomp_fail("controller result before osContInit", ctx->pc);
-    uint32_t pads = arg(ctx, 0);
+    uint32_t pads = mips_reg_a0(ctx);
     if (s->max_channels)
         recomp_ram_address(rt, pads, s->max_channels * 6);
     for (unsigned n = 0; n < s->max_channels; n++) {
@@ -881,15 +883,15 @@ void recomp_os_cont_start_query(Runtime *rt, MipsContext *ctx) {
     RecompIO *s = io(rt);
     if (!s->initialized)
         recomp_fail("controller query before osContInit", ctx->pc);
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
     if (si_busy(s)) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     start_si(rt, s, ctx->pc);
     s->stats.query_pending = true;
     s->stats.queries_started++;
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Write each polled controller's type, accessory status and connection error to guest memory.
@@ -898,7 +900,7 @@ void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
     RecompIO *s = io(rt);
     if (!s->initialized)
         recomp_fail("controller status before osContInit", ctx->pc);
-    uint32_t status = arg(ctx, 0);
+    uint32_t status = mips_reg_a0(ctx);
     if (s->max_channels)
         recomp_ram_address(rt, status, s->max_channels * 4);
     const RecompPad *pads = s->stats.queries_completed ? s->query_result : s->live;
@@ -913,9 +915,9 @@ void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
 void recomp_os_eeprom_probe(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
-    result(ctx, s->eeprom_size == 2048 ? 2 : s->eeprom_size == 512 ? 1 : 0);
-    RECOMP_LOG("save", "EEPROM probe bytes=%" PRIu32 " result=%" PRId32, s->eeprom_size, (int32_t)ctx->gpr[2]);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
+    mips_reg_v0(ctx) = mips_s32(s->eeprom_size == 2048 ? 2 : s->eeprom_size == 512 ? 1 : 0);
+    RECOMP_LOG("save", "EEPROM probe bytes=%" PRIu32 " result=%" PRId32, s->eeprom_size, (int32_t)mips_reg_v0(ctx));
 }
 
 bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size) {
@@ -999,23 +1001,23 @@ bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size) {
 
 static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint32_t count) {
     RecompIO *s = io(rt);
-    recomp_ram_address(rt, arg(ctx, 0), RECOMP_QUEUE_BYTES);
-    uint32_t block = (uint8_t)arg(ctx, 1), address = arg(ctx, 2);
+    recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
+    uint32_t block = (uint8_t)mips_reg_a1(ctx), address = mips_reg_a2(ctx);
     RECOMP_LOG("save",
                "EEPROM %s block=%" PRIu32 " offset=0x%04" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32 " path=%s",
                write_data ? "write" : "read", block, block * 8, address, count, s->path ? s->path : "memory");
     if (!s->eeprom_size || si_busy(s)) {
         RECOMP_LOG("save", "EEPROM transfer rejected: absent device or SI busy result=8");
-        result(ctx, 8);
+        mips_reg_v0(ctx) = 8;
         return;
     }
     if (count % 8 || block * 8 > s->eeprom_size || count > s->eeprom_size - block * 8) {
         RECOMP_LOG("save", "EEPROM transfer rejected: invalid range/alignment result=-1");
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     if (!count) {
-        result(ctx, 0);
+        mips_reg_v0(ctx) = 0;
         return;
     }
     recomp_ram_address(rt, address, count);
@@ -1025,7 +1027,7 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
             data[n] = recomp_load8(rt, address + n);
         if (!save_eeprom_bytes(s, block * 8, data, count)) {
             RECOMP_LOG("save", "EEPROM write failed: persistence failure result=-1");
-            result(ctx, -1);
+            mips_reg_v0(ctx) = mips_s32(-1);
             return;
         }
     } else {
@@ -1033,20 +1035,20 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
         s->stats.eeprom_reads++;
     }
     /* These blocking SDK calls consume their internal SI/timer notifications. */
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
     RECOMP_LOG("save", "EEPROM %s complete result=0", write_data ? "write" : "read");
 }
 
 // Read consecutive eight-byte EEPROM blocks into the guest buffer.
 void recomp_os_eeprom_long_read(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    transfer_eeprom(rt, ctx, false, arg(ctx, 3));
+    transfer_eeprom(rt, ctx, false, mips_reg_a3(ctx));
 }
 
 // Write consecutive eight-byte EEPROM blocks from the guest buffer to the configured save.
 void recomp_os_eeprom_long_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    transfer_eeprom(rt, ctx, true, arg(ctx, 3));
+    transfer_eeprom(rt, ctx, true, mips_reg_a3(ctx));
 }
 
 // Read one eight-byte EEPROM block into guest RAM.

@@ -19,7 +19,7 @@ static void check_node(uint32_t node) {
 void goldeneye_audio_dma_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (!recomp_load32(rt, DMA_STATE + 8)) {
         uint32_t frame = recomp_load32(rt, AUDIO_FRAME);
-        uint32_t request = (uint32_t)ctx->gpr[4], bytes = (uint32_t)ctx->gpr[5];
+        uint32_t request = (uint32_t)mips_reg_a0(ctx), bytes = (uint32_t)mips_reg_a1(ctx);
         uint32_t node = recomp_load32(rt, DMA_STATE + 4), previous = 0;
         uint32_t oldest = 0, oldest_previous = 0, oldest_age = 0;
         bool hit = false;

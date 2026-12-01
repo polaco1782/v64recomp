@@ -269,6 +269,10 @@ def reg(number: int) -> str:
     return GPR_NAMES[number] if number else "UINT64_C(0)"
 
 
+def context_reg(number: int) -> str:
+    return f'mips_reg_{GPR_NAMES[number]}(ctx)'
+
+
 def set_reg(number: int, expression: str, effectful: bool = False) -> str:
     if number == 0:
         # Discard ALU results. Loads still perform the access (MMIO may have side effects).
@@ -564,10 +568,10 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
     def flush(indent: str) -> list[str]:
         # Read-only locals match ctx. Calls reload all cached registers;
         # checkpoints may omit a reload only before a proven overwrite.
-        return [f'{indent}ctx->gpr[{n}] = {reg(n)};' for n in written_gprs]
+        return [f'{indent}{context_reg(n)} = {reg(n)};' for n in written_gprs]
 
     def reload(indent: str, skip_mask: int = 0) -> list[str]:
-        return [f'{indent}{reg(n)} = ctx->gpr[{n}];' for n in gprs if not skip_mask & (1 << n)]
+        return [f'{indent}{reg(n)} = {context_reg(n)};' for n in gprs if not skip_mask & (1 << n)]
 
     def around(statements: list[str], indent: str, resume: bool = True,
                skip_reload: int = 0) -> list[str]:
@@ -590,7 +594,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                  else 'Runtime *runtime, MipsContext *ctx')
     lines = [f"/* {safe_name} at 0x{function['vram']:08x} */",
              f"void {symbol}({arguments}) {{",
-             *(['    uint64_t ' + ', '.join(f'{reg(n)} = ctx->gpr[{n}]' for n in gprs) + ';'] if gprs else []),
+             *(['    uint64_t ' + ', '.join(f'{reg(n)} = {context_reg(n)}' for n in gprs) + ';'] if gprs else []),
              ra_line,
              "    (void)return_address; (void)runtime; (void)ctx;"]
     if resume_entry:
@@ -636,6 +640,8 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                 statement = f'if ({check}) recomp_fail("unexpected checked word access", {effective});'
                 if instruction.opcode == 'lw':
                     statement += f'\n{indent}{reg(instruction.rt)} = mips_s32(UINT32_C(0x{value:08x}));'
+            elif instruction.opcode == 'sw':
+                statement = f'{handler}(runtime, {memory_address(instruction)}, (uint32_t){reg(instruction.rt)});'
             else:
                 statement = f'{reg(instruction.rt)} = mips_s32({handler}(runtime, {memory_address(instruction)}));'
         else:
@@ -851,7 +857,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                                   *emit_call(address, '            ', resume=False), '            return;'])
             lines.append('        default:')
             lines.extend(flush('            '))
-            saved_sp = 'entry_stack_pointer' if function.get('unwind_calls') else '(uint32_t)ctx->gpr[29]'
+            saved_sp = 'entry_stack_pointer' if function.get('unwind_calls') else '(uint32_t)mips_reg_sp(ctx)'
             lines.extend([f'            recomp_live_checked_jump(runtime, ctx, destination, UINT32_C(0x{i.pc:08x}),'
                           f'                                     {function["section"]}, return_address, {saved_sp});',
                           '            return;', '        }'])
@@ -861,7 +867,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                              function['name'], function['section'], i.pc, i.assembly, verbose=True)
             # Flush before the branch: both the lookup-tail and the return path leave the function.
             lines.extend(flush('        '))
-            saved_sp = 'entry_stack_pointer' if function.get('unwind_calls') else '(uint32_t)ctx->gpr[29]'
+            saved_sp = 'entry_stack_pointer' if function.get('unwind_calls') else '(uint32_t)mips_reg_sp(ctx)'
             lines.extend(['        if (destination != return_address) {',
                           location(i.pc, '            '),
                           f'            recomp_live_indirect_jump(runtime, ctx, destination, UINT32_C(0x{i.pc:08x}),',

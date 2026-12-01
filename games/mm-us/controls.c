@@ -58,9 +58,9 @@ static bool update_aspect(void *opaque, float aspect) {
 
 void mm_world_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Only the main PlayState view passes its perspective normalizer in a1.
-    if (wide_aspect_bits && (uint32_t)ctx->gpr[31] == MM_CTL_PERSPECTIVE_RETURN &&
-        (uint32_t)ctx->gpr[5] == play + 0xb8 + MM_CTL_VIEW_NORM && normal_view && player_camera(rt, play + 0x220))
-        ctx->gpr[7] = wide_aspect_bits;
+    if (wide_aspect_bits && (uint32_t)mips_reg_ra(ctx) == MM_CTL_PERSPECTIVE_RETURN &&
+        (uint32_t)mips_reg_a1(ctx) == play + 0xb8 + MM_CTL_VIEW_NORM && normal_view && player_camera(rt, play + 0x220))
+        mips_reg_a3(ctx) = wide_aspect_bits;
     original(rt, ctx);
 }
 
@@ -120,7 +120,7 @@ bool mm_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
 }
 
 void mm_play_frame(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t state = (uint32_t)ctx->gpr[4];
+    uint32_t state = (uint32_t)mips_reg_a0(ctx);
     if (state != play) {
         orbiting = false;
         recomp_mouse_clear(&mouse);
@@ -135,8 +135,8 @@ void mm_play_frame(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void mm_normal_camera(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t camera = (uint32_t)ctx->gpr[4];
-    bool selected = (uint32_t)ctx->gpr[31] == MM_CTL_DISPATCH_RETURN && player_camera(rt, camera);
+    uint32_t camera = (uint32_t)mips_reg_a0(ctx);
+    bool selected = (uint32_t)mips_reg_ra(ctx) == MM_CTL_DISPATCH_RETURN && player_camera(rt, camera);
     original(rt, ctx);
     if (!selected)
         return;
@@ -188,7 +188,7 @@ void mm_normal_camera(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 
 void mm_camera_update(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Camera_Update returns a Vec3s through a0, so the Camera pointer is a1.
-    uint32_t camera = (uint32_t)ctx->gpr[5];
+    uint32_t camera = (uint32_t)mips_reg_a1(ctx);
     normal_view = false;
     original(rt, ctx);
     if (!normal_view) {

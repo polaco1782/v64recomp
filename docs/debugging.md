@@ -105,10 +105,16 @@ Controller Pak initialization reports the absent accessory.
 Once per second while the scheduler runs, status lines show thread states, VI
 retraces/framebuffer, input reads, and EEPROM counters.
 
-The Debug console prints one cumulative `[stats]` line every 60 presentations.
-Use `--stats-every 10` for a shorter interval or `--stats-every 0` to silence
-these summaries. The counters start at boot and include work before the first
-presentation.
+Debug prints a cumulative `[stats]` line to the console every 15 seconds of
+host monotonic time. Each OS call made since the previous report appears
+directly beneath it as a name and count, for example `osRecvMesg 42`.
+Checked guest calls use their bound symbol. Direct host calls use the native
+handler name. The first interval includes startup calls. Each report resets the per-handler
+counts. The `os_calls` total on the summary line continues from boot.
+
+Use `--stats-seconds 5` for five-second reports or `--stats-every 60` for a
+report every 60 presentations. The last interval option wins. A zero interval
+disables both the summary and its per-handler breakdown.
 
 - `mips` counts translated guest CPU instructions as their generated host code
   executes, including nops and executed delay slots. Native hook bodies and
@@ -156,7 +162,8 @@ scripted validation modes have been removed. Use F12 for the shared cheat menu.
 
 | Option | Behavior |
 | --- | --- |
-| `--stats-every N` | Print cumulative statistics every N presentations (default 60, 0 disables). |
+| `--stats-seconds N` | Print statistics every N elapsed seconds (default 15, 0 disables). |
+| `--stats-every N` | Print statistics every N presentations (0 disables). |
 | `--trace-calls` | Trace guest calls in core dispatch for every title. Recent-call crash history is always retained in Debug. |
 | `--input FILE` | Controller-zero replay after host input mapping. Decimal rows: frame, N64 buttons, stick X, stick Y. Frames start at 0 for every game; blank lines and `#` comment lines are allowed. |
 | `--capture-every N` | Capture every N presentations to `build/<game>-debug/debug-output/<game>/frame-NNNNNN.ppm`; 0 disables capture. |

@@ -278,7 +278,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     memcpy(words, task->words, sizeof(words));
     words[2] = recomp_ram_address(s->rt, words[2], words[3]);
     s->graphics_tasks++;
-    if (!recomp_rsp_start(&s->rsp, words)) {
+    if (!recomp_rsp_start_with_status(&s->rsp, words, recomp_task_rsp_status(s->rt, task->token))) {
         fprintf(stderr, "RSP pc=%03x instruction=%08x after %llu instructions\n", s->rsp.instruction_pc,
                 s->rsp.error_word, (unsigned long long)s->rsp.instructions);
         recomp_fail(s->rsp.error, s->rsp.error_address);

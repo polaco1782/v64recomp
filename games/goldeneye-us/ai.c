@@ -544,8 +544,8 @@ static uint32_t return_list(Runtime *rt, const MipsContext *ctx, uint32_t chr) {
 }
 
 void goldeneye_ai_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t chr = (uint32_t)ctx->gpr[4];
-    GuardBrain *g = enabled(rt) && (uint32_t)ctx->gpr[5] == PROP_CHR ? brain(rt, chr) : NULL;
+    uint32_t chr = (uint32_t)mips_reg_a0(ctx);
+    GuardBrain *g = enabled(rt) && (uint32_t)mips_reg_a1(ctx) == PROP_CHR ? brain(rt, chr) : NULL;
     if (g && !g->scripted) {
         if (retaliate(rt, ctx, g))
             return;
@@ -641,8 +641,8 @@ void goldeneye_ai_alert_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
     /* The original weapon scan calls this helper to copy Bond's current
      * coordinates into every listener. Our event already captured the shot's
      * position. Keep legacy alerts only for actors outside the replacement. */
-    if (positional_noise_scan && (uint32_t)ctx->gpr[31] == GE_AI_NOISE_ALERT_RETURN && enabled(rt)) {
-        uint32_t chr = (uint32_t)ctx->gpr[4];
+    if (positional_noise_scan && (uint32_t)mips_reg_ra(ctx) == GE_AI_NOISE_ALERT_RETURN && enabled(rt)) {
+        uint32_t chr = (uint32_t)mips_reg_a0(ctx);
         GuardBrain *g = brain(rt, chr);
         if (g && !g->scripted && adapted_list(recomp_load32(rt, chr + GE_AI_LIST)))
             return;
@@ -656,7 +656,7 @@ void goldeneye_ai_noise_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
     positional_noise_scan = false;
     float noise;
     memcpy(&noise, &saved, sizeof(noise));
-    if (enabled(rt) && (uint32_t)ctx->gpr[31] == GE_AI_NOISE_RETURN && isfinite(noise) && noise > 0 &&
+    if (enabled(rt) && (uint32_t)mips_reg_ra(ctx) == GE_AI_NOISE_RETURN && isfinite(noise) && noise > 0 &&
         (double)noise * 2.5 + 8 <= FLT_MAX / 100) {
         /* The old 1.75x multiplier left a suppressed PP7 audible at only about
          * two metres. Add a nearby-shot radius while retaining relative loudness. */
@@ -673,7 +673,7 @@ void goldeneye_ai_noise_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
 }
 
 void goldeneye_ai_impact_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t prop = (uint32_t)ctx->gpr[5];
+    uint32_t prop = (uint32_t)mips_reg_a1(ctx);
     if (enabled(rt) && valid(rt, prop, GE_AI_PROP_TILE + 4))
         noise_at(rt, prop + GE_AI_PROP_POSITION, recomp_load32(rt, prop + GE_AI_PROP_TILE), 1400);
     original(rt, ctx);
@@ -681,9 +681,9 @@ void goldeneye_ai_impact_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
 
 void goldeneye_ai_explosion_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     if (enabled(rt)) {
-        uint32_t type = (uint32_t)ctx->gpr[7];
+        uint32_t type = (uint32_t)mips_reg_a3(ctx);
         float radius = type == 1 || type == 16 ? 1400 : 4500;
-        noise_at(rt, (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], radius);
+        noise_at(rt, (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx), radius);
     }
     original(rt, ctx);
 }
@@ -691,9 +691,9 @@ void goldeneye_ai_explosion_hook(Runtime *rt, MipsContext *ctx, RecompFunction o
 void goldeneye_ai_target_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     /* An assigned target must keep resolving during watch/pause transitions,
      * until the firing adapter cancels that burst. */
-    if ((uint32_t)ctx->gpr[5] == GUARD_TARGET) {
-        uint32_t chr = (uint32_t)ctx->gpr[4], prop = (uint32_t)ctx->gpr[6];
-        uint32_t tile_out = (uint32_t)ctx->gpr[7];
+    if ((uint32_t)mips_reg_a1(ctx) == GUARD_TARGET) {
+        uint32_t chr = (uint32_t)mips_reg_a0(ctx), prop = (uint32_t)mips_reg_a2(ctx);
+        uint32_t tile_out = (uint32_t)mips_reg_a3(ctx);
         GuardBrain *g = brain(rt, chr);
         if (g && valid(rt, tile_out, 4)) {
             /* Death or reuse can happen before the next firing tick. Resolve
@@ -701,7 +701,7 @@ void goldeneye_ai_target_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
             if (prop != g->enemy_prop || !enemy_valid(rt, g))
                 prop = recomp_load32(rt, chr + GE_AI_PROP);
             recomp_store32(rt, tile_out, recomp_load32(rt, prop + GE_AI_PROP_TILE));
-            ctx->gpr[2] = mips_s32(prop + GE_AI_PROP_POSITION);
+            mips_reg_v0(ctx) = mips_s32(prop + GE_AI_PROP_POSITION);
             return;
         }
         recomp_fail("GoldenEye guard target lost its owner", chr);
@@ -711,7 +711,7 @@ void goldeneye_ai_target_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
 
 void goldeneye_ai_fire_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t previous = firing_guard;
-    firing_guard = (uint32_t)ctx->gpr[4];
+    firing_guard = (uint32_t)mips_reg_a0(ctx);
     GuardBrain *g = brain(rt, firing_guard);
     bool guard = g && recomp_load8(rt, g->chr + GE_AI_ACTION) == ACT_ATTACK &&
                  recomp_load32(rt, g->chr + GE_AI_ATTACK_TARGET_TYPE) == GUARD_TARGET;
@@ -732,14 +732,14 @@ void goldeneye_ai_fire_hook(Runtime *rt, MipsContext *ctx, RecompFunction origin
 }
 
 void goldeneye_ai_hit_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t chr = (uint32_t)ctx->gpr[4];
-    bool guard_shot = (uint32_t)ctx->gpr[31] == GE_AI_GUARD_HIT_RETURN && firing_guard != chr && enabled(rt);
+    uint32_t chr = (uint32_t)mips_reg_a0(ctx);
+    bool guard_shot = (uint32_t)mips_reg_ra(ctx) == GE_AI_GUARD_HIT_RETURN && firing_guard != chr && enabled(rt);
     GuardBrain *g = guard_shot ? brain(rt, chr) : NULL;
     GuardBrain *shooter = g ? brain(rt, firing_guard) : NULL;
     bool retaliates = shared_guard(rt, g) && shared_guard(rt, shooter) && alive(rt, chr) && alive(rt, firing_guard);
     float damage = retaliates ? load_float(rt, chr + GE_AI_DAMAGE) : 0;
     original(rt, ctx);
-    if (retaliates && (uint32_t)ctx->gpr[2] && alive(rt, chr) && load_float(rt, chr + GE_AI_DAMAGE) > damage) {
+    if (retaliates && (uint32_t)mips_reg_v0(ctx) && alive(rt, chr) && load_float(rt, chr + GE_AI_DAMAGE) > damage) {
         g->enemy = shooter->chr;
         g->enemy_model = shooter->model;
         g->enemy_number = shooter->number;
@@ -755,8 +755,9 @@ void goldeneye_ai_list_hook(Runtime *rt, MipsContext *ctx, RecompFunction origin
      * only SetChrAiList(SELF, ATTACK_BOND), never lookups used to spawn another
      * guard, switch another character, run an aircraft or install a mission list.
      * The checked caller keeps ChrRecord in s7 and resets its offset to zero. */
-    if ((uint32_t)ctx->gpr[31] == GE_AI_SET_SELF_RETURN && (uint32_t)ctx->gpr[4] == ATTACK_BOND && enabled(rt)) {
-        uint32_t chr = (uint32_t)ctx->gpr[23];
+    if ((uint32_t)mips_reg_ra(ctx) == GE_AI_SET_SELF_RETURN && (uint32_t)mips_reg_a0(ctx) == ATTACK_BOND &&
+        enabled(rt)) {
+        uint32_t chr = (uint32_t)mips_reg_s7(ctx);
         GuardBrain *g = brain(rt, chr);
         uint32_t resume = g && !g->scripted ? return_list(rt, ctx, chr) : 0;
         if (resume) {
@@ -764,7 +765,7 @@ void goldeneye_ai_list_hook(Runtime *rt, MipsContext *ctx, RecompFunction origin
             /* Equivalent to the shared attack list's Return, including its
              * awareness flag, without changing the stored return-list ID. */
             recomp_store8(rt, chr + GE_AI_FLAGS2, recomp_load8(rt, chr + GE_AI_FLAGS2) | 1);
-            ctx->gpr[2] = mips_s32(resume);
+            mips_reg_v0(ctx) = mips_s32(resume);
             return;
         }
     }

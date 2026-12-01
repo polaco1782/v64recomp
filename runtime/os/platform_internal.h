@@ -1,7 +1,8 @@
 #ifndef RECOMP_OS_PLATFORM_INTERNAL_H
 #define RECOMP_OS_PLATFORM_INTERNAL_H
 
-#include "abi.h"
+#include "runtime.h"
+#include "runtime_debug.h"
 
 typedef struct AiBuffer {
     uint32_t address, length, dac_rate, start_fraction, end_fraction;

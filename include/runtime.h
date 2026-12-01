@@ -268,6 +268,11 @@ typedef struct RecompTaskStats {
 } RecompTaskStats;
 
 bool recomp_tasks_init(Runtime *, const RecompTaskBackend *);
+uint32_t recomp_task_sp_status(Runtime *);
+void recomp_task_halt_sp(Runtime *);
+/* The synchronous RSP backend carries these bits across task programs. Only
+ * the active task's owner may borrow the word during its submit callback. */
+uint32_t *recomp_task_rsp_status(Runtime *, uint64_t token);
 void recomp_tasks_destroy(Runtime *);
 /* Optional owner services finish deferred backend work before events are emitted.
  * wait=true drains it during shutdown/load/yield. Compiled RSP execution is synchronous. */

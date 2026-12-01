@@ -139,6 +139,7 @@ bool re2_video_validate(Runtime *rt, void *opaque, const RecompTask *task) {
 bool re2_video_submit(Runtime *rt, const RecompTask *task) {
     if (!re2_video_validate(rt, NULL, task))
         return false;
+    uint32_t *sp_status = recomp_task_rsp_status(rt, task->token);
     if (task->words[4] == 0x80184970) {
         struct re2_rsp_fill f = fill_plan(rt, task);
         uint8_t source[2048], destination[2048];
@@ -153,6 +154,9 @@ bool re2_video_submit(Runtime *rt, const RecompTask *task) {
                 recomp_copy_to_ram(rt, f.dst + offset, destination, f.len);
             }
         }
+        /* Fill ends with status command 0x5200: clear yield and set yielded
+         * as well as task done. Decode and resize write only task done. */
+        *sp_status = (*sp_status & ~UINT32_C(0x80)) | UINT32_C(0x100);
         goto complete;
     }
     if (task->words[4] == 0x80184470) {
@@ -183,6 +187,7 @@ bool re2_video_submit(Runtime *rt, const RecompTask *task) {
         recomp_copy_to_ram(rt, r.dst + row * r.stride, dmem + RE2_RSP_OUT_BASE, r.width * 2);
     }
 complete:
+    *sp_status |= UINT32_C(0x203); /* All three programs set task done and execute BREAK. */
     recomp_game_require(recomp_task_complete(rt, task->token, RECOMP_SP_DONE) &&
                             recomp_task_finish_without_dp(rt, task->token),
                         "RE2 video completion rejected", task->guest_address);

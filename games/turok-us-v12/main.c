@@ -57,7 +57,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         activate_program(rt);
     if (!boot_retired && address == 0x80001d30 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)ctx->gpr[31] == 0x8000133c, "unexpected IPL handoff", address);
+        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x8000133c, "unexpected IPL handoff", address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
         boot_retired = true;
     }
@@ -65,15 +65,15 @@ static void prepare_call(Runtime *rt, uint32_t address) {
 
 /* Original 0x80000450 waits for PI, then copies size/4 cartridge words. */
 void recomp_turok_rom_read(Runtime *rt, MipsContext *ctx) {
-    uint32_t offset = (uint32_t)ctx->gpr[4], destination = (uint32_t)ctx->gpr[5];
-    uint32_t size = (uint32_t)ctx->gpr[6] & ~3u;
+    uint32_t offset = (uint32_t)mips_reg_a0(ctx), destination = (uint32_t)mips_reg_a1(ctx);
+    uint32_t size = (uint32_t)mips_reg_a2(ctx) & ~3u;
     recomp_game_require(offset <= BOOT_ROM_SIZE && size <= BOOT_ROM_SIZE - offset,
                         "Turok boot cartridge read outside ROM", offset);
     if (size)
         recomp_copy_to_ram(rt, destination, cartridge + offset, size);
-    mips_set(ctx, 2, mips_s32((0xb0000000u | offset) + size));
-    mips_set(ctx, 3, mips_s32(destination + size));
-    mips_set(ctx, 6, UINT64_MAX);
+    mips_reg_v0(ctx) = mips_s32((0xb0000000u | offset) + size);
+    mips_reg_v1(ctx) = mips_s32(destination + size);
+    mips_reg_a2(ctx) = UINT64_MAX;
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {

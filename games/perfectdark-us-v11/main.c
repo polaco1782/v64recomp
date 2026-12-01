@@ -29,8 +29,8 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         initialize_services(rt);
     if (address == 0x7004e1b0 && !rt->section_loaded[4]) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
-        if ((uint32_t)ctx->gpr[6] == 0x7f1a0000) {
-            uint32_t base = ((uint32_t)ctx->gpr[7] - 0x1a0000) | 0x80000000;
+        if ((uint32_t)mips_reg_a2(ctx) == 0x7f1a0000) {
+            uint32_t base = ((uint32_t)mips_reg_a3(ctx) - 0x1a0000) | 0x80000000;
             verify(rt, base, PD_GAME_SIZE, pd_game_sha256);
             rt->section_loaded[4] = true;
         }
@@ -54,7 +54,7 @@ void recomp_pd_boot_tlb(Runtime *rt, MipsContext *ctx) {
 }
 
 void recomp_pd_unmap_range(Runtime *rt, MipsContext *ctx) {
-    unsigned first = (uint32_t)ctx->gpr[4], last = (uint32_t)ctx->gpr[5];
+    unsigned first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
     recomp_game_require(first <= last && last < 32, "Perfect Dark invalid TLB range", first);
     for (unsigned i = first; i <= last; i++)
         rt->page_mappings[i] = (RecompPageMapping){0};
@@ -69,7 +69,7 @@ void recomp_pd_boot_rom_read(Runtime *rt, MipsContext *ctx) {
                         "Perfect Dark boot ROM read outside cartridge", address);
     const uint8_t *p = rt->rom + (address - 0xb0000000);
     uint32_t value = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-    mips_set(ctx, 2, mips_s32(value));
+    mips_reg_v0(ctx) = mips_s32(value);
 }
 
 void recomp_pd_enter_inflate(Runtime *rt, MipsContext *ctx) {
@@ -77,7 +77,7 @@ void recomp_pd_enter_inflate(Runtime *rt, MipsContext *ctx) {
         verify(rt, PD_INFLATE_ADDRESS, PD_INFLATE_SIZE, pd_inflate_sha256);
         rt->section_loaded[2] = true;
     }
-    mips_set(ctx, 7, 0x7020126c);
+    mips_reg_a3(ctx) = 0x7020126c;
     recomp_lookup(rt, 0x7020126c)(rt, ctx);
 }
 

@@ -121,9 +121,9 @@ bool acclaim_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad
 }
 
 void acclaim_player_look(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (playing(rt) && (uint32_t)ctx->gpr[4] == recomp_load32(rt, AC_PLAYER)) {
-        look_object = ctx->gpr[5];
-        look_limits = ctx->gpr[6];
+    if (playing(rt) && (uint32_t)mips_reg_a0(ctx) == recomp_load32(rt, AC_PLAYER)) {
+        look_object = mips_reg_a1(ctx);
+        look_limits = mips_reg_a2(ctx);
     }
     original(rt, ctx);
     look_object = look_limits = 0;
@@ -132,7 +132,7 @@ void acclaim_player_look(Runtime *rt, MipsContext *ctx, RecompFunction original)
 // The climb handler steers relative to the wall. Feed its own interpolation
 // targets so movement, facing on dismount and camera limits stay native.
 static void climb_axis(Runtime *rt, MipsContext *ctx, bool yaw) {
-    uint32_t destination = (uint32_t)ctx->gpr[4];
+    uint32_t destination = (uint32_t)mips_reg_a0(ctx);
     uint32_t player = recomp_load32(rt, AC_PLAYER);
     if (!playing(rt) || destination != player + (yaw ? AC_CLIMB_YAW : AC_CLIMB_PITCH))
         return;
@@ -147,7 +147,7 @@ static void climb_axis(Runtime *rt, MipsContext *ctx, bool yaw) {
         climb_mouse.active = false;
     bool *held = yaw ? &climb_yaw_held : &pitch_held;
     // Turok 2 also angles the camera toward the ends of the ladder with the stick centered.
-    float stick = from_bits(yaw ? (uint32_t)ctx->gpr[5] : recomp_load32(rt, player + AC_CLIMB_PITCH_STICK));
+    float stick = from_bits(yaw ? (uint32_t)mips_reg_a1(ctx) : recomp_load32(rt, player + AC_CLIMB_PITCH_STICK));
     if (stick != 0) {
         *held = false; // A physical stick resumes the game's interpolation.
         return;
@@ -161,16 +161,16 @@ static void climb_axis(Runtime *rt, MipsContext *ctx, bool yaw) {
         double limit = yaw ? from_bits(recomp_load32(rt, AC_CLIMB_YAW_LIMIT)) : 90.0 * radians;
         float result = (float)fmax(-limit, fmin(limit, angle));
         recomp_store32(rt, destination, to_bits(result));
-        mips_set(ctx, 5, mips_s32(to_bits(result)));
+        mips_reg_a1(ctx) = mips_s32(to_bits(result));
     }
 }
 
 #ifdef AC_CLIMB_IDLE_RETURN
 // Turok 2's idle animation recenters yaw a second time when motion stops on a ladder.
 void acclaim_player_idle(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t player = (uint32_t)ctx->gpr[4];
+    uint32_t player = (uint32_t)mips_reg_a0(ctx);
     bool hold =
-        (uint32_t)ctx->gpr[31] == AC_CLIMB_IDLE_RETURN && climb_yaw_held && player == recomp_load32(rt, AC_PLAYER);
+        (uint32_t)mips_reg_ra(ctx) == AC_CLIMB_IDLE_RETURN && climb_yaw_held && player == recomp_load32(rt, AC_PLAYER);
     uint32_t angle = hold ? recomp_load32(rt, player + AC_CLIMB_YAW) : 0;
     original(rt, ctx);
     if (hold)
@@ -181,17 +181,17 @@ void acclaim_player_idle(Runtime *rt, MipsContext *ctx, RecompFunction original)
 // Both retail players call the same interpolation helper for yaw and pitch.
 // The pitch call follows the native stick yaw and supplies the current pitch bounds.
 void acclaim_player_axis(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (look_object && (uint32_t)ctx->gpr[31] == AC_PITCH_RETURN) {
+    if (look_object && (uint32_t)mips_reg_ra(ctx) == AC_PITCH_RETURN) {
         player_control(rt, ON_FOOT);
         RecompMouseFrame frame = recomp_mouse_consume(&mouse);
         if (frame.active) {
-            uint32_t pitch = ctx->gpr[4];
+            uint32_t pitch = mips_reg_a0(ctx);
             if (isfinite(frame.dx) && frame.dx != 0) {
                 float yaw = from_bits(recomp_load32(rt, look_object + AC_YAW));
                 recomp_store32(rt, look_object + AC_YAW, to_bits((float)(yaw + frame.dx * sensitivity * radians)));
             }
             // A physical stick selecting an angle takes back native pitch control.
-            if (from_bits((uint32_t)ctx->gpr[5]) != 0)
+            if (from_bits((uint32_t)mips_reg_a1(ctx)) != 0)
                 pitch_held = false;
             if (isfinite(frame.dy) && frame.dy != 0)
                 pitch_held = true;
@@ -201,18 +201,19 @@ void acclaim_player_axis(Runtime *rt, MipsContext *ctx, RecompFunction original)
                 float hi = from_bits(recomp_load32(rt, look_limits + AC_PITCH_HIGH));
                 angle = (float)fmax(lo, fmin(hi, angle + frame.dy * invert_y * sensitivity * radians));
                 recomp_store32(rt, pitch, to_bits(angle));
-                mips_set(ctx, 5, mips_s32(to_bits(angle)));
+                mips_reg_a1(ctx) = mips_s32(to_bits(angle));
             }
         }
-    } else if ((uint32_t)ctx->gpr[31] == AC_CLIMB_YAW_RETURN || (uint32_t)ctx->gpr[31] == AC_CLIMB_PITCH_RETURN) {
-        climb_axis(rt, ctx, (uint32_t)ctx->gpr[31] == AC_CLIMB_YAW_RETURN);
+    } else if ((uint32_t)mips_reg_ra(ctx) == AC_CLIMB_YAW_RETURN ||
+               (uint32_t)mips_reg_ra(ctx) == AC_CLIMB_PITCH_RETURN) {
+        climb_axis(rt, ctx, (uint32_t)mips_reg_ra(ctx) == AC_CLIMB_YAW_RETURN);
     }
     original(rt, ctx);
 }
 
 void acclaim_world_camera(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     camera_active =
-        control == ON_FOOT && local_control(rt) && (uint32_t)ctx->gpr[4] == recomp_load32(rt, AC_MAIN_CAMERA);
+        control == ON_FOOT && local_control(rt) && (uint32_t)mips_reg_a0(ctx) == recomp_load32(rt, AC_MAIN_CAMERA);
     camera_scale = 1.0f;
     original(rt, ctx);
     camera_active = false;
@@ -220,9 +221,9 @@ void acclaim_world_camera(Runtime *rt, MipsContext *ctx, RecompFunction original
 }
 
 void acclaim_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (camera_active && (uint32_t)ctx->gpr[31] == AC_PROJECTION_RETURN) {
-        double vertical = from_bits((uint32_t)ctx->gpr[6]);
-        double aspect = from_bits((uint32_t)ctx->gpr[7]);
+    if (camera_active && (uint32_t)mips_reg_ra(ctx) == AC_PROJECTION_RETURN) {
+        double vertical = from_bits((uint32_t)mips_reg_a2(ctx));
+        double aspect = from_bits((uint32_t)mips_reg_a3(ctx));
         if (vertical > 0 && vertical < 179 && aspect > 0 && isfinite(aspect)) {
             if (fov.original == 0) {
                 // Retail zoom and area FOV are dynamic. Calibrate from the first
@@ -239,7 +240,7 @@ void acclaim_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original)
                 double maximum = tan(140 * radians / 2) / (stock_tangent * aspect);
                 camera_scale = (float)fmax(1.0, fmin(wanted, maximum));
                 float new_vertical = (float)(2 * atan(stock_tangent * camera_scale) / radians);
-                mips_set(ctx, 6, mips_s32(to_bits(new_vertical)));
+                mips_reg_a2(ctx) = mips_s32(to_bits(new_vertical));
             }
         }
     }
@@ -247,9 +248,9 @@ void acclaim_perspective(Runtime *rt, MipsContext *ctx, RecompFunction original)
 }
 
 void acclaim_frustum_points(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (camera_active && (uint32_t)ctx->gpr[31] == AC_CORNERS_RETURN && camera_scale != 1) {
-        uint32_t points = ctx->gpr[5];
-        recomp_game_require((uint32_t)ctx->gpr[7] == 5, "unexpected Acclaim camera frustum", points);
+    if (camera_active && (uint32_t)mips_reg_ra(ctx) == AC_CORNERS_RETURN && camera_scale != 1) {
+        uint32_t points = mips_reg_a1(ctx);
+        recomp_game_require((uint32_t)mips_reg_a3(ctx) == 5, "unexpected Acclaim camera frustum", points);
         for (unsigned i = 1; i < 5; i++) {
             uint32_t point = points + 12 * i;
             float x = from_bits(recomp_load32(rt, point)), y = from_bits(recomp_load32(rt, point + 4));

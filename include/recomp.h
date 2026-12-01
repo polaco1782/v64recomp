@@ -30,8 +30,6 @@
 #define mips_s16(x) ((uint64_t)(int64_t)(int16_t)(x))
 #define mips_s8(x) ((uint64_t)(int64_t)(int8_t)(x))
 
-#define mips_set(ctx, reg, value) ctx->gpr[reg] = (value)
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -44,6 +42,41 @@ typedef struct MipsContext {
     uint32_t fpr_high[32]; /* Independent upper words when Status.FR is one. */
     bool fpu_fr1;
 } MipsContext;
+
+/* MIPS o32 general-purpose registers. Register zero always reads as zero. */
+#define mips_reg_zero(ctx) ((void)(ctx), UINT64_C(0))
+#define mips_reg_at(ctx) ((ctx)->gpr[1])
+#define mips_reg_v0(ctx) ((ctx)->gpr[2])
+#define mips_reg_v1(ctx) ((ctx)->gpr[3])
+#define mips_reg_a0(ctx) ((ctx)->gpr[4])
+#define mips_reg_a1(ctx) ((ctx)->gpr[5])
+#define mips_reg_a2(ctx) ((ctx)->gpr[6])
+#define mips_reg_a3(ctx) ((ctx)->gpr[7])
+#define mips_reg_t0(ctx) ((ctx)->gpr[8])
+#define mips_reg_t1(ctx) ((ctx)->gpr[9])
+#define mips_reg_t2(ctx) ((ctx)->gpr[10])
+#define mips_reg_t3(ctx) ((ctx)->gpr[11])
+#define mips_reg_t4(ctx) ((ctx)->gpr[12])
+#define mips_reg_t5(ctx) ((ctx)->gpr[13])
+#define mips_reg_t6(ctx) ((ctx)->gpr[14])
+#define mips_reg_t7(ctx) ((ctx)->gpr[15])
+#define mips_reg_s0(ctx) ((ctx)->gpr[16])
+#define mips_reg_s1(ctx) ((ctx)->gpr[17])
+#define mips_reg_s2(ctx) ((ctx)->gpr[18])
+#define mips_reg_s3(ctx) ((ctx)->gpr[19])
+#define mips_reg_s4(ctx) ((ctx)->gpr[20])
+#define mips_reg_s5(ctx) ((ctx)->gpr[21])
+#define mips_reg_s6(ctx) ((ctx)->gpr[22])
+#define mips_reg_s7(ctx) ((ctx)->gpr[23])
+#define mips_reg_t8(ctx) ((ctx)->gpr[24])
+#define mips_reg_t9(ctx) ((ctx)->gpr[25])
+#define mips_reg_k0(ctx) ((ctx)->gpr[26])
+#define mips_reg_k1(ctx) ((ctx)->gpr[27])
+#define mips_reg_gp(ctx) ((ctx)->gpr[28])
+#define mips_reg_sp(ctx) ((ctx)->gpr[29])
+#define mips_reg_fp(ctx) ((ctx)->gpr[30])
+#define mips_reg_s8(ctx) mips_reg_fp(ctx)
+#define mips_reg_ra(ctx) ((ctx)->gpr[31])
 
 typedef struct Runtime Runtime;
 typedef struct RecompScheduler RecompScheduler;
@@ -79,7 +112,7 @@ typedef struct RecompDebugStats {
     uint64_t mips, calls, os_calls, presentations;
     uint64_t display_lists, audio_tasks, rsp_instructions, raw_dp_buffers, rdp_words;
     uint64_t pi_transfers, pi_bytes, ai_bytes, dispatches, checkpoints, sends, receives, timers;
-    uint32_t every;
+    struct RecompStatsReport *report;
 } RecompDebugStats;
 #endif
 
@@ -157,6 +190,18 @@ struct Runtime {
 bool recomp_runtime_init(Runtime *, size_t, const RecompFunctionEntry *, size_t, const bool *, size_t);
 void recomp_runtime_destroy(Runtime *);
 #ifdef RECOMP_DEBUG
+/* A checked OS binding supplies its guest symbol to the next handler entry. */
+void recomp_debug_name_os(Runtime *, const MipsContext *, const char *);
+#ifdef RECOMP_LIVE_MODULE
+#pragma weak recomp_debug_name_os
+#define RECOMP_NAME_OS(rt, ctx, name)                                                                                  \
+    do {                                                                                                               \
+        if (recomp_debug_name_os)                                                                                      \
+            recomp_debug_name_os(rt, ctx, name);                                                                       \
+    } while (0)
+#else
+#define RECOMP_NAME_OS(rt, ctx, name) recomp_debug_name_os(rt, ctx, name)
+#endif
 void recomp_debug_open_edges(Runtime *, const char *path, const uint8_t sha1[20], const char *layout,
                              const RecompCodeRegion *, size_t);
 void recomp_debug_close_edges(Runtime *);

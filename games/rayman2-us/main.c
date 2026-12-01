@@ -35,7 +35,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
      * before any game allocation can reuse the synthetic OSThread storage. */
     if (!boot_retired && address == 0x80002690 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)ctx->gpr[31] == 0x800004d8, "unexpected IPL handoff", address);
+        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x800004d8, "unexpected IPL handoff", address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
         boot_retired = true;
     }

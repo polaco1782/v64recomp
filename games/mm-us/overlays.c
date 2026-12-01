@@ -34,7 +34,7 @@ void mm_main_init(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void mm_overlay_relocate(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t ram = ctx->gpr[4], table = ctx->gpr[5], vram = ctx->gpr[6];
+    uint32_t ram = mips_reg_a0(ctx), table = mips_reg_a1(ctx), vram = mips_reg_a2(ctx);
     size_t index = 0;
     while (index < overlay_count && overlays[index].vram != vram)
         index++;
@@ -68,18 +68,18 @@ static void deactivate(Runtime *rt, uint32_t ram) {
 
 void mm_arena_free(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Both the system heap and ZeldaArena ultimately release through __osFree(arena, ptr).
-    deactivate(rt, ctx->gpr[5]);
+    deactivate(rt, mips_reg_a1(ctx));
     original(rt, ctx);
 }
 
 void mm_kaleido_clear(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    deactivate(rt, recomp_load32(rt, ctx->gpr[4]));
+    deactivate(rt, recomp_load32(rt, mips_reg_a0(ctx)));
     original(rt, ctx);
 }
 
 void mm_actor_free_overlay(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // Absolute actor overlays can release their slot without freeing its allocation.
-    uint32_t slot = (uint32_t)ctx->gpr[4] + 0x10;
+    uint32_t slot = (uint32_t)mips_reg_a0(ctx) + 0x10;
     uint32_t base = recomp_load32(rt, slot);
     original(rt, ctx);
     if (base && !recomp_load32(rt, slot))

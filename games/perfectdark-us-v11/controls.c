@@ -88,7 +88,7 @@ bool perfectdark_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad 
 }
 
 void perfectdark_fov_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t caller = (uint32_t)ctx->gpr[31];
+    uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     if (recomp_fov_enabled(&fov) && (caller == PD_SET_PLAYER_FOV_RETURN || caller == PD_SET_VI_FOV_RETURN) &&
         ordinary_camera(rt)) {
         float native;
@@ -105,7 +105,7 @@ void perfectdark_fov_hook(Runtime *rt, MipsContext *ctx, RecompFunction original
 }
 
 void perfectdark_look_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if ((uint32_t)ctx->gpr[31] == PD_WALK_LOOK_RETURN) {
+    if ((uint32_t)mips_reg_ra(ctx) == PD_WALK_LOOK_RETURN) {
         RecompMouseFrame frame = recomp_mouse_consume(&mouse);
         uint32_t player = frame.active ? ordinary_camera(rt) : 0;
         if (player && (frame.dx || frame.dy)) {

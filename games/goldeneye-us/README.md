@@ -248,9 +248,9 @@ The menu mouse change was confirmed working through user playtesting on
 2026-11-02. Debug and Release builds passed; a bounded Debug desktop smoke run
 also rendered startup and exited successfully.
 
-Debug retains optional `RECOMP_GOLDENEYE_INPUT_TRACE` CSV output and
-`RECOMP_GOLDENEYE_MOUSE_REPLAY` input for future investigations. Replay rows are
-`eligible_update dx dy move_x move_y active` with increasing update indices.
+Debug reads optional mouse replay input from `RECOMP_GOLDENEYE_MOUSE_REPLAY`.
+Each row contains `eligible_update dx dy move_x move_y active`. Update indices
+must increase.
 The standalone investigation checks, fixtures and scratch output were removed
 after recording their findings here.
 

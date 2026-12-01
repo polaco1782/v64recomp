@@ -26,14 +26,14 @@ static void (*ge_initialize_services)(Runtime *);
 void recomp_ge_boot_tlb(Runtime *rt, MipsContext *ctx) {
     /* Original startup installs index 1, 4 MiB even page, invalid odd page. */
     recomp_map_pages(rt, 1, 0x7fe000, 0x70000000, 0, UINT32_MAX);
-    mips_set(ctx, 2, 1);
-    mips_set(ctx, 3, 31);
-    mips_set(ctx, 4, 0x70000000);
-    mips_set(ctx, 5, 0x70000000);
-    mips_set(ctx, 6, 31);
-    mips_set(ctx, 7, 1);
-    mips_set(ctx, 8, 0x7fe000);
-    mips_set(ctx, 10, 0x70000510);
+    mips_reg_v0(ctx) = 1;
+    mips_reg_v1(ctx) = 31;
+    mips_reg_a0(ctx) = 0x70000000;
+    mips_reg_a1(ctx) = 0x70000000;
+    mips_reg_a2(ctx) = 31;
+    mips_reg_a3(ctx) = 1;
+    mips_reg_t0(ctx) = 0x7fe000;
+    mips_reg_t2(ctx) = 0x70000510;
     recomp_lookup(rt, 0x70000510)(rt, ctx);
 }
 
@@ -47,7 +47,7 @@ void recomp_ge_enter_inflate(Runtime *rt, MipsContext *ctx) {
                             "GoldenEye inflater relocation differs from ROM", BOOT_INFLATE_VRAM + i);
     }
     rt->section_loaded[BOOT_INFLATE_SECTION] = true;
-    mips_set(ctx, 7, 0x7020141c);
+    mips_reg_a3(ctx) = 0x7020141c;
     recomp_lookup(rt, 0x7020141c)(rt, ctx);
 }
 
@@ -68,15 +68,15 @@ void recomp_ge_prepare_context(Runtime *rt, MipsContext *ctx) {
 }
 
 void recomp_ge_tlb_hi(Runtime *rt, MipsContext *ctx) {
-    unsigned index = (unsigned)ctx->gpr[4];
+    unsigned index = (unsigned)mips_reg_a0(ctx);
     recomp_game_require(index < 32, "GoldenEye TLB index invalid", index);
     RecompPageMapping *m = &rt->page_mappings[index];
-    mips_set(ctx, 2, mips_s32(m->installed ? m->virtual_base : 0x80000000));
+    mips_reg_v0(ctx) = mips_s32(m->installed ? m->virtual_base : 0x80000000);
 }
 
 void recomp_ge_vi_repeat_line(Runtime *rt, MipsContext *ctx) {
     (void)rt;
-    recomp_game_require((uint8_t)ctx->gpr[4] == 0, "GoldenEye repeated VI line requires native support", ctx->pc);
+    recomp_game_require((uint8_t)mips_reg_a0(ctx) == 0, "GoldenEye repeated VI line requires native support", ctx->pc);
 }
 
 void recomp_ge_set_compare(Runtime *rt, MipsContext *ctx) {
@@ -107,7 +107,7 @@ void goldeneye_gfx_submit_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
 static void schedule_graphics(Runtime *rt, const MipsContext *ctx, uint32_t queue) {
     uint32_t sc = queue - GE_INTERRUPT_QUEUE;
     MipsContext call = *ctx;
-    uint32_t stack = (uint32_t)ctx->gpr[29] - 32;
+    uint32_t stack = (uint32_t)mips_reg_sp(ctx) - 32;
     call.gpr[29] = mips_s32(stack);
     /* Drain cmdQ in FIFO order as __scHandleRetrace does. Audio may already
      * be queued ahead of this graphics task. __scSchedule gives it priority. */
@@ -136,14 +136,14 @@ static void schedule_graphics(Runtime *rt, const MipsContext *ctx, uint32_t queu
 }
 
 void goldeneye_recv_mesg(Runtime *rt, MipsContext *ctx) {
-    if ((uint32_t)ctx->gpr[31] != 0x70000d48) {
+    if ((uint32_t)mips_reg_ra(ctx) != 0x70000d48) {
         recomp_os_recv_mesg(rt, ctx);
         return;
     }
-    graphics_irq_queue = (uint32_t)ctx->gpr[4];
-    uint32_t destination = (uint32_t)ctx->gpr[5];
+    graphics_irq_queue = (uint32_t)mips_reg_a0(ctx);
+    uint32_t destination = (uint32_t)mips_reg_a1(ctx);
     recomp_os_recv_mesg(rt, ctx);
-    if ((uint32_t)ctx->gpr[2] == 0 && recomp_load32(rt, destination) == GE_GFX_WAKE)
+    if ((uint32_t)mips_reg_v0(ctx) == 0 && recomp_load32(rt, destination) == GE_GFX_WAKE)
         schedule_graphics(rt, ctx, graphics_irq_queue);
     /* The ROM switch ignores the private wake and resumes its normal wait. */
 }

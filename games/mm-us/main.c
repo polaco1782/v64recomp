@@ -21,7 +21,7 @@ static uint64_t guest_time(void *opaque) {
 
 static void retire_boot(Runtime *rt, uint32_t address) {
     if (address == 0x8008038c && recomp_thread_id(rt, 0) == 1) {
-        recomp_game_require((uint32_t)recomp_thread_context(rt, 0)->gpr[31] == 0x80080528,
+        recomp_game_require((uint32_t)mips_reg_ra(recomp_thread_context(rt, 0)) == 0x80080528,
                             "unexpected Majora's Mask IPL handoff", address);
         recomp_thread_destroy(rt, 0x807ff000);
         rt->prepare_call = NULL;
@@ -37,6 +37,17 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     recomp_game_require(task->words[0] == 1 || task->words[0] == 2, "unsupported Majora's Mask RSP task",
                         task->guest_address);
     return task->words[0] == 2 ? recomp_audio_submit(audio, task) : recomp_renderer_submit(renderer, task);
+}
+
+uint32_t recomp_mm_sp_status(Runtime *rt, uint32_t address) {
+    recomp_game_require(address == UINT32_C(0xa4040010), "unexpected Majora's Mask SP status address", address);
+    return recomp_task_sp_status(rt);
+}
+
+void recomp_mm_halt_sp(Runtime *rt, uint32_t address, uint32_t command) {
+    recomp_game_require(address == UINT32_C(0xa4040010), "unexpected Majora's Mask SP halt address", address);
+    recomp_game_require(command == 2, "unexpected Majora's Mask SP halt command", command);
+    recomp_task_halt_sp(rt);
 }
 
 int main(int argc, char **argv) {

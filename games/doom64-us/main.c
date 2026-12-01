@@ -19,13 +19,13 @@ static uint64_t guest_time(void *opaque) {
 }
 
 void doom64_refresh_brightness(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if ((uint32_t)ctx->gpr[31] == BOOT_DISPLAY_RESET_RETURN)
+    if ((uint32_t)mips_reg_ra(ctx) == BOOT_DISPLAY_RESET_RETURN)
         recomp_store32(rt, BOOT_BRIGHTNESS_ADDRESS, BOOT_BRIGHTNESS_DEFAULT);
     original(rt, ctx);
 }
 
 void doom64_set_light_factor(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    int32_t factor = (int32_t)ctx->gpr[4];
+    int32_t factor = (int32_t)mips_reg_a0(ctx);
     original(rt, ctx);
     uint32_t brightness = recomp_load32(rt, BOOT_BRIGHTNESS_ADDRESS);
     if (factor <= 0 || brightness == 0)
@@ -52,7 +52,7 @@ static void retire_boot(Runtime *rt, uint32_t address) {
     // descendants can now reuse upper RDRAM for the original framebuffers.
     if (address == 0x8003a9e0 && recomp_thread_id(rt, 0) == 1) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)ctx->gpr[31] == 0x800056a4, "unexpected Doom 64 IPL handoff", address);
+        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x800056a4, "unexpected Doom 64 IPL handoff", address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
         rt->prepare_call = NULL;
     }

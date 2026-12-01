@@ -26,18 +26,18 @@ static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
 }
 
 void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
-    uint32_t index = (uint32_t)ctx->gpr[4], sp = (uint32_t)ctx->gpr[29];
-    uint32_t even = (uint32_t)ctx->gpr[7], odd = (uint32_t)recomp_load(rt, sp + 16, 4);
+    uint32_t index = (uint32_t)mips_reg_a0(ctx), sp = (uint32_t)mips_reg_sp(ctx);
+    uint32_t even = (uint32_t)mips_reg_a3(ctx), odd = (uint32_t)recomp_load(rt, sp + 16, 4);
     recomp_game_require(index < 32 && recomp_load(rt, sp + 20, 4) == 7, "Shadow Man TLB requires a global SDK mapping",
                         ctx->pc);
     if (even == UINT32_MAX && odd == UINT32_MAX)
         rt->page_mappings[index] = (RecompPageMapping){0};
     else
-        recomp_map_pages(rt, index, (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], even, odd);
+        recomp_map_pages(rt, index, (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx), even, odd);
 }
 
 void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
-    recomp_game_require(!tlb_installed && ctx->gpr[4] == 30, "Shadow Man boot TLB ABI mismatch", ctx->pc);
+    recomp_game_require(!tlb_installed && mips_reg_a0(ctx) == 30, "Shadow Man boot TLB ABI mismatch", ctx->pc);
     /* Original inline unmap loop followed by a global 1 MiB odd-page mapping.
      * EntryLo global bits make the SDK's ASID argument immaterial here. */
     recomp_unmap_pages(rt);
@@ -45,13 +45,13 @@ void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(recomp_ram_address(rt, BOOT_SYSTEM_ENTRY, 4) == BOOT_SYSTEM_ENTRY - 0x100000,
                         "Shadow Man low virtual mapping mismatch", BOOT_SYSTEM_ENTRY);
     tlb_installed = true;
-    mips_set(ctx, 31, mips_s32(0x800004ac));
+    mips_reg_ra(ctx) = mips_s32(0x800004ac);
     recomp_lookup(rt, BOOT_SYSTEM_ENTRY)(rt, ctx);
     recomp_fail("Shadow Man system startup returned", BOOT_SYSTEM_ENTRY);
 }
 
 void recomp_shadowman_get_sr(Runtime *rt, MipsContext *ctx) {
-    mips_set(ctx, 2, 0x2400ff00 | (rt->interrupts_disabled ? 0 : 1));
+    mips_reg_v0(ctx) = 0x2400ff00 | (rt->interrupts_disabled ? 0 : 1);
 }
 
 void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {

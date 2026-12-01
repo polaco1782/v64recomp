@@ -52,7 +52,7 @@ bool goldeneye_aspect_update(void *runtime, float aspect) {
 }
 
 void goldeneye_aspect_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t caller = (uint32_t)ctx->gpr[31];
+    uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     if (world_aspect > 4.0f / 3.0f && eligible(rt) &&
         (caller == GE_FOV_PLAYER_ASPECT_WIDE_RETURN || caller == GE_FOV_PLAYER_ASPECT_NORMAL_RETURN ||
          caller == GE_FOV_VI_ASPECT_WIDE_RETURN || caller == GE_FOV_VI_ASPECT_NORMAL_RETURN)) {
@@ -73,7 +73,7 @@ void goldeneye_aspect_hook(Runtime *rt, MipsContext *ctx, RecompFunction origina
 }
 
 void goldeneye_fov_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t caller = (uint32_t)ctx->gpr[31];
+    uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     if (enabled &&
         (caller == GE_FOV_VIEWPORT_RETURN || caller == GE_FOV_ZOOM_RETURN || caller == GE_FOV_RENDER_RETURN) &&
         eligible(rt)) {

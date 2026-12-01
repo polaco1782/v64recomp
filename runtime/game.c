@@ -6,6 +6,7 @@
 #include "embedded_rom.h"
 #endif
 #include "profiler.h"
+#include "runtime_debug.h"
 #include "timing.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -135,7 +136,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
                              .save = RECOMP_DEFAULT_SAVE,
                              .crash_dir = RECOMP_DEFAULT_CRASH};
 #ifdef RECOMP_DEBUG
-    o->stats_every = 60;
+    o->stats_seconds = 15;
 #endif
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
@@ -163,7 +164,8 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #ifdef RECOMP_DEBUG
             puts(
                 "Debug: --trace-calls --trace-edges FILE --input FILE --wav FILE --audio-trace FILE --capture-every N\n"
-                "  --stats-every N         Print cumulative counts every N presentations (default 60, 0 disables)\n"
+                "  --stats-seconds N      Print statistics every N seconds (default 15, 0 disables)\n"
+                "  --stats-every N        Use an interval of N presentations (0 disables)\n"
                 "  Input rows: frame buttons stick_x stick_y (decimal, starting at frame 0).\n"
                 "  Captures: " RECOMP_DEBUG_OUTPUT "/frame-NNNNNN.ppm");
 #endif
@@ -237,7 +239,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             o->edge_trace = value;
         else if (!strcmp(arg, "--audio-trace"))
             o->audio_trace = value;
-        else if (!strcmp(arg, "--capture-every") || !strcmp(arg, "--stats-every")) {
+        else if (!strcmp(arg, "--capture-every") || !strcmp(arg, "--stats-every") || !strcmp(arg, "--stats-seconds")) {
             char *end;
             errno = 0;
             unsigned long n = strtoul(value, &end, 10);
@@ -247,8 +249,10 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             }
             if (!strcmp(arg, "--capture-every"))
                 o->capture_every = (uint32_t)n;
-            else
-                o->stats_every = (uint32_t)n;
+            else {
+                o->stats_every = !strcmp(arg, "--stats-every") ? (uint32_t)n : 0;
+                o->stats_seconds = !strcmp(arg, "--stats-seconds") ? (uint32_t)n : 0;
+            }
         }
 #endif
 #ifndef __EMSCRIPTEN__
@@ -549,7 +553,7 @@ static void failure(const RecompFailureInfo *info, void *opaque) {
 
 uint8_t *recomp_game_rom(Runtime *rt, const RecompGameOptions *o, size_t bytes, const uint8_t sha1[20]) {
 #ifdef RECOMP_DEBUG
-    rt->stats.every = o->stats_every;
+    recomp_debug_start_stats(rt, o->stats_every, o->stats_seconds);
     recomp_debug_trace_calls = o->trace_calls;
     if (o->edge_trace)
         recomp_debug_open_edges(rt, o->edge_trace, sha1, recomp_trace_layout, recomp_code_regions,

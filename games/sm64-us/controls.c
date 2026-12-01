@@ -256,7 +256,7 @@ static double visible_radius(Runtime *rt, Vec3 focus) {
 }
 
 void sm64_render_camera(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t node = (uint32_t)ctx->gpr[4];
+    uint32_t node = (uint32_t)mips_reg_a0(ctx);
     original(rt, ctx);
     if (!orbit_active(rt) || recomp_load32(rt, node + NODE_CAMERA) != orbit.camera)
         return;
@@ -272,8 +272,8 @@ void sm64_skybox_camera(Runtime *rt, MipsContext *ctx, RecompFunction original) 
     if (orbit_active(rt)) {
         // The skybox reads only focus minus eye. Its o32 arguments are posX
         // in a3, posY/Z at sp+0x10, and focus at sp+0x18.
-        uint32_t sp = (uint32_t)ctx->gpr[29];
-        ctx->gpr[7] = mips_s32(float_bits((float)orbit.direction.x));
+        uint32_t sp = (uint32_t)mips_reg_sp(ctx);
+        mips_reg_a3(ctx) = mips_s32(float_bits((float)orbit.direction.x));
         recomp_store32(rt, sp + 0x10, float_bits((float)orbit.direction.y));
         recomp_store32(rt, sp + 0x14, float_bits((float)orbit.direction.z));
         write_vec(rt, sp + 0x18, (Vec3){0});
@@ -282,7 +282,7 @@ void sm64_skybox_camera(Runtime *rt, MipsContext *ctx, RecompFunction original) 
 }
 
 void sm64_movement_yaw(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t mario = (uint32_t)ctx->gpr[4];
+    uint32_t mario = (uint32_t)mips_reg_a0(ctx);
     original(rt, ctx);
     if (!orbit_active(rt) || mario != recomp_load32(rt, GAME_GMARIOSTATE) ||
         read_float(rt, mario + MARIO_INTENDED_MAG) <= 0)
@@ -294,8 +294,8 @@ void sm64_movement_yaw(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void sm64_camera_fov(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    const bool render = (uint32_t)ctx->gpr[4] == GEO_CONTEXT_RENDER;
-    const uint32_t node = (uint32_t)ctx->gpr[5];
+    const bool render = (uint32_t)mips_reg_a0(ctx) == GEO_CONTEXT_RENDER;
+    const uint32_t node = (uint32_t)mips_reg_a1(ctx);
     original(rt, ctx);
     if (!render || !node || !recomp_fov_enabled(&fov) || !active_camera(rt))
         return;

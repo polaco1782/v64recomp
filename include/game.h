@@ -14,7 +14,7 @@ typedef struct RecompGameOptions {
     bool mute;
 #ifdef RECOMP_DEBUG
     const char *input, *wav, *audio_trace, *edge_trace;
-    uint32_t capture_every, stats_every;
+    uint32_t capture_every, stats_every, stats_seconds;
     bool trace_calls;
 #endif
 } RecompGameOptions;

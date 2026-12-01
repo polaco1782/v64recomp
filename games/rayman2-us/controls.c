@@ -117,13 +117,13 @@ bool rayman2_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad
 }
 
 void rayman2_pad_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool port_zero = (int16_t)ctx->gpr[4] == 0;
+    bool port_zero = (int16_t)mips_reg_a0(ctx) == 0;
     if (enabled && port_zero && poll_live_input)
         recomp_on_host(rt, poll_live_input, NULL);
     original(rt, ctx);
     if (!enabled || !port_zero)
         return;
-    uint32_t pad = (uint32_t)ctx->gpr[2];
+    uint32_t pad = (uint32_t)mips_reg_v0(ctx);
     if (!live_input(rt) || !valid(rt, pad, 6)) {
         clear();
         return;
@@ -156,7 +156,7 @@ void rayman2_pad_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void rayman2_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t camera = (uint32_t)ctx->gpr[6];
+    uint32_t camera = (uint32_t)mips_reg_a2(ctx);
     if (!recomp_fov_enabled(&fov) || !camera || camera != world_camera(rt)) {
         original(rt, ctx);
         return;

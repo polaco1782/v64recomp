@@ -32,6 +32,12 @@ services cover these groups:
 | Cache maintenance | `osWritebackDCache`, `osInvalDCache`, `osInvalICache` | Validate supported ranges while coherent host memory supplies CPU/backend visibility. |
 | Common memory/string routines | `memcpy`, `memset`, `bcopy`, `bzero`, `bcmp`, `strlen`, `strchr` | Operate on guest addresses while preserving byte order, return values and each routine's overlap behavior. |
 
+Direct CPU reads through the cartridge aliases at `0x90000000` and
+`0xb0000000` read big-endian bytes from the attached ROM image. The shared
+memory path checks the entire read against the image size. These reads need
+no PI register state. With an external ROM, the backing bytes come from the
+verified file. Embedded builds use the packaged image, which can omit CPU code.
+
 Ordinary game logic, including movement, physics, AI and command-list
 construction, remains compiled from the ROM. GLES runs the recompiled graphics microcode.
 Audio tasks run the recompiled synthesis microcode. AI forwards the resulting PCM to SDL. Game-specific adapters handle custom startup, paging,
@@ -82,7 +88,22 @@ call would break this synchronization and change the game's behavior.
 The owner executes compiled graphics and audio RSP programs against live RAM
 while the guest is parked. A graphics task hands its RDP command buffer to the
 GLES render thread before SP completion. The owner publishes framebuffer writes
-before DP completion for a full sync. SDL playback runs asynchronously.
+before DP completion for a full sync. The checked `__osSpSetPc` override polls
+SP completion and returns `-1` while a task is active. Once the SP halts, it
+accepts the compiled bootstrap at IMEM offset zero, including while DP work is
+pending. A different instruction offset raises a runtime error.
+
+The task service retains the SP status bits across graphics, audio and JPEG
+programs. The SDK task loader clears the yield, yielded and task-done signals
+and enables break interrupts. Each compiled RSP program receives those bits
+and publishes its final status when it halts. The shared `__osSpGetStatus`
+and `__osSpSetStatus` overrides use this state for the four command words
+found in the task and fault routines. `osSpTaskYielded` reads the yielded
+signal and updates the guest task flags only when the yield-request signal is
+set. Ocarina of Time and Majora’s Mask read status directly in their fault
+displays through checked game-profile hooks.
+
+SDL playback runs asynchronously.
 AI buffer timing and completion are modeled by the runtime. SDL sound-device
 progress does not determine guest AI completion.
 

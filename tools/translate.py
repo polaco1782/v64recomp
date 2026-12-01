@@ -22,9 +22,14 @@ def word_binding(group, site):
         for value in (group['address'], site.get('value')):
             if type(value) is not int or not 0 <= value <= 0xffffffff:
                 raise RecompError('invalid constant word binding')
-        if 'handler' in group or group['address'] % 4:
+        if 'handler' in group or 'store_handler' in group or group['address'] % 4:
             raise RecompError('invalid constant word address or handler')
         return group['address'], site['value']
+    if site['expected_word'] >> 26 == 0x2b:
+        handler = group.get('store_handler', '')
+        if not re.fullmatch(r'[A-Za-z_]\w*', handler):
+            raise RecompError('invalid word store handler')
+        return handler
     return group['handler']
 
 
@@ -52,7 +57,7 @@ def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, l
                 raise RecompError(f'invalid word hook at {pc:#010x}')
             if load:
                 valid = i.rt == site['register'] and (i.opcode == 'lw' and i.rt != 0 or
-                                                      i.opcode == 'sw' and 'address' in group)
+                                                      i.opcode == 'sw' and ('address' in group or 'store_handler' in group))
             else:
                 valid = (pc not in delay_slots and i.opcode in ('addu', 'subu', 'sll', 'sra', 'srl')
                          and i.rd == site['register'] and i.rd != 0)
@@ -97,7 +102,7 @@ def native_address_argument(rom, function, offsets):
         pc = function['vram'] + offset
         pos = function['rom_offset'] + offset
         word = int.from_bytes(rom[pos:pos + 4], 'big')
-        if pc not in instruction_addresses(function) or word >> 26 not in ((0x0f,) if index == 0 else (0x09, 0x23, 0x2b)):
+        if pc not in instruction_addresses(function) or word >> 26 not in ((0x0f,) if index == 0 else (0x09, 0x23, 0x28, 0x2b)):
             raise RecompError(f'invalid native address instruction at {pc:#010x}')
         if pc in function.get('relocation_pcs', []):
             parts.append(f'recomp_load32(runtime, recomp_relocated_address(runtime, {function["section"]}, '
@@ -128,6 +133,7 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     registry = FunctionRegistry(functions)
     hooks = {}
     address_hooks = {}
+    os_names = {}
     for hook in profile.get('hooks', []):
         if hook.get('kind') != 'replace_function':
             raise RecompError(f"hook kind not implemented: {hook.get('kind')}")
@@ -141,6 +147,8 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
         key = (f['section'], f['vram'])
         if key in hooks:
             raise RecompError(f"duplicate hook: {hook['symbol']}")
+        if hook['handler'].startswith(('recomp_os_', 'recomp_leo_')):
+            os_names[key] = hook['symbol']
         if 'address_offsets' in hook or 'callee_function' in hook:
             offsets = hook.get('address_offsets', [])
             arguments = [native_address_argument(rom, f, offsets[i:i + 2]) for i in range(0, len(offsets), 2)]
@@ -325,15 +333,34 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     log_emission('Memory lowering uses RDRAM, mapped pages and cartridge ROM. '
                  'OS/HW services use the verified native hooks.')
     bindings = {**hooks, **{key: f'recomp_wrap_s{key[0]}_{key[1]:08x}' for key in wrappers}}
+    for key in os_names:
+        bindings[key] = f'recomp_named_os_s{key[0]}_{key[1]:08x}'
     direct_targets = {} if live_mode else direct_call_targets(registry, bindings, selected)
     for handler in sorted({handler for key in selected_keys for handler in word_results.get(key, {}).values()}):
         header.append(f'int32_t {handler}(int32_t);')
-    for handler in sorted({handler for key in selected_keys for handler in word_loads.get(key, {}).values() if isinstance(handler, str)}):
-        header.append(f'uint32_t {handler}(Runtime *, uint32_t);')
+    access_declarations = set()
+    for key, sites in word_loads.items():
+        if key in selected_keys:
+            for i in decoded[key]:
+                handler = sites.get(i.pc)
+                if isinstance(handler, str):
+                    declaration = (f'void {handler}(Runtime *, uint32_t, uint32_t);' if i.opcode == 'sw'
+                                   else f'uint32_t {handler}(Runtime *, uint32_t);')
+                    access_declarations.add(declaration)
+    header.extend(sorted(access_declarations))
     for f in selected:
         key = (f['section'], f['vram'])
         symbol = hooks.get(key, cname(f))
         header.append(f"void {symbol}(Runtime *, MipsContext *);")
+        if key in os_names:
+            # Different SDK calls can share a native implementation (e.g. cache maintenance).
+            # Bind the verified name on both direct calls and registry dispatch.
+            named = bindings[key]
+            header.extend(['#ifdef RECOMP_DEBUG',
+                           f'static inline void {named}(Runtime *rt, MipsContext *ctx) {{',
+                           f'    RECOMP_NAME_OS(rt, ctx, {json.dumps(os_names[key])});',
+                           f'    {symbol}(rt, ctx);', '}',
+                           '#else', f'#define {named} {symbol}', '#endif'])
         if key in boundaries:
             log_emission('Emit failure boundary %s s%s 0x%08x: %s',
                          f['name'], f['section'], f['vram'], boundaries[key])

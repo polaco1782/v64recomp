@@ -120,7 +120,6 @@
     <ClCompile Include="$(RecompRoot)runtime\host.c" />
     <ClCompile Include="$(RecompRoot)runtime\live_patch.c" />
     <ClCompile Include="$(RecompRoot)runtime\memory.c" />
-    <ClInclude Include="$(RecompRoot)runtime\os\abi.h" />
     <ClCompile Include="$(RecompRoot)runtime\os\ai.c" />
     <ClCompile Include="$(RecompRoot)runtime\os\io.c" />
     <ClCompile Include="$(RecompRoot)runtime\os\kernel.c" />

@@ -113,7 +113,7 @@ bool turok_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
 }
 
 void turok_update_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    gameplay_update = (uint32_t)ctx->gpr[4] == T_CTL_ENGINE;
+    gameplay_update = (uint32_t)mips_reg_a0(ctx) == T_CTL_ENGINE;
     command_ready = false;
     original(rt, ctx);
     gameplay_update = command_ready = false;
@@ -145,7 +145,8 @@ static void allow_intro_skip(Runtime *rt) {
 }
 
 void turok_controller_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool scoped = enabled && gameplay_update && live_player(rt) && (uint32_t)ctx->gpr[31] == T_CTL_CONTROLLER_RETURN;
+    bool scoped =
+        enabled && gameplay_update && live_player(rt) && (uint32_t)mips_reg_ra(ctx) == T_CTL_CONTROLLER_RETURN;
     if (scoped && poll_live_input)
         recomp_on_host(rt, poll_live_input, NULL);
     command = recomp_mouse_consume(&mouse);
@@ -167,9 +168,9 @@ void turok_controller_hook(Runtime *rt, MipsContext *ctx, RecompFunction origina
 
 void turok_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t player = live_player(rt);
-    injecting = command_ready && player && (uint32_t)ctx->gpr[31] == T_CTL_MOVEMENT_RETURN &&
-                (uint32_t)ctx->gpr[4] == T_CTL_MOVEMENT && (uint32_t)ctx->gpr[5] == T_CTL_ENGINE &&
-                (uint32_t)ctx->gpr[6] == T_CTL_CONTROL;
+    injecting = command_ready && player && (uint32_t)mips_reg_ra(ctx) == T_CTL_MOVEMENT_RETURN &&
+                (uint32_t)mips_reg_a0(ctx) == T_CTL_MOVEMENT && (uint32_t)mips_reg_a1(ctx) == T_CTL_ENGINE &&
+                (uint32_t)mips_reg_a2(ctx) == T_CTL_CONTROL;
     if (!injecting) {
         original(rt, ctx);
         return;
@@ -192,8 +193,8 @@ void turok_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original)
 }
 
 void turok_pitch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (injecting && isfinite(desired_pitch) && live_player(rt) && (uint32_t)ctx->gpr[31] == T_CTL_PITCH_RETURN &&
-        (uint32_t)ctx->gpr[4] == T_CTL_MOVEMENT + T_CTL_PITCH) {
+    if (injecting && isfinite(desired_pitch) && live_player(rt) && (uint32_t)mips_reg_ra(ctx) == T_CTL_PITCH_RETURN &&
+        (uint32_t)mips_reg_a0(ctx) == T_CTL_MOVEMENT + T_CTL_PITCH) {
         // Replace the spring-to-centre result before native camera, movement and
         // weapon code consume it. Recoil and head bob are added later by the ROM.
         write_float(rt, T_CTL_MOVEMENT + T_CTL_PITCH, desired_pitch);
@@ -203,9 +204,9 @@ void turok_pitch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void turok_action_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t caller = (uint32_t)ctx->gpr[31];
-    uint32_t type = (uint32_t)ctx->gpr[7];
-    bool scoped = command_ready && command.active && (uint32_t)ctx->gpr[4] == T_CTL_CONTROL && live_player(rt);
+    uint32_t caller = (uint32_t)mips_reg_ra(ctx);
+    uint32_t type = (uint32_t)mips_reg_a3(ctx);
+    bool scoped = command_ready && command.active && (uint32_t)mips_reg_a0(ctx) == T_CTL_CONTROL && live_player(rt);
     original(rt, ctx);
     if (!scoped)
         return;
@@ -274,12 +275,12 @@ void turok_action_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 void turok_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t sp = (uint32_t)ctx->gpr[29];
-    float native = from_bits((uint32_t)ctx->gpr[6]);
-    float aspect = from_bits((uint32_t)ctx->gpr[7]);
-    if (recomp_fov_enabled(&fov) && live_player(rt) && (uint32_t)ctx->gpr[31] == T_CTL_PROJECTION_RETURN &&
-        (uint32_t)ctx->gpr[5] == T_CTL_CAMERA + T_CTL_PERSP_NORM &&
-        (uint32_t)ctx->gpr[4] == sp + T_CTL_PROJECTION_STACK && valid(rt, sp, T_CTL_CAMERA_STACK_SIZE) &&
+    uint32_t sp = (uint32_t)mips_reg_sp(ctx);
+    float native = from_bits((uint32_t)mips_reg_a2(ctx));
+    float aspect = from_bits((uint32_t)mips_reg_a3(ctx));
+    if (recomp_fov_enabled(&fov) && live_player(rt) && (uint32_t)mips_reg_ra(ctx) == T_CTL_PROJECTION_RETURN &&
+        (uint32_t)mips_reg_a1(ctx) == T_CTL_CAMERA + T_CTL_PERSP_NORM &&
+        (uint32_t)mips_reg_a0(ctx) == sp + T_CTL_PROJECTION_STACK && valid(rt, sp, T_CTL_CAMERA_STACK_SIZE) &&
         isfinite(native) && native > 0 && native < 150 && isfinite(aspect) && aspect >= 1 && aspect <= 2) {
         double scale = tan(fov.horizontal * radians / 2) / tan(fov.original * radians / 2);
         double vertical = 2 * atan(tan(native * radians / 2) * scale) / radians;
@@ -288,7 +289,7 @@ void turok_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction origina
         // Change its saved local too, retaining native overscan and bounding the
         // angle below 180 even during underwater aspect/zoom effects.
         double cpu_horizontal = fmin(178, fmax(native * aspect, horizontal + 2));
-        mips_set(ctx, 6, to_bits((float)vertical));
+        mips_reg_a2(ctx) = to_bits((float)vertical);
         write_float(rt, T_CTL_CAMERA + T_CTL_CAMERA_FOV, (float)vertical);
         write_float(rt, sp + T_CTL_CPU_FOV_STACK, (float)(cpu_horizontal / aspect));
     }

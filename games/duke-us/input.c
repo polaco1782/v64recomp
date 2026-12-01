@@ -91,7 +91,7 @@ static void restore_controls(Runtime *rt, const uint16_t *controls, const uint16
 }
 
 void duke_input_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (injecting_movement && (uint32_t)ctx->gpr[31] == DUKE_INPUT_MOVEMENT_RETURN) {
+    if (injecting_movement && (uint32_t)mips_reg_ra(ctx) == DUKE_INPUT_MOVEMENT_RETURN) {
         // getinput has clamped digital movement and is about to rotate it using
         // the ROM's sine table. Add continuous left-stick travel at that boundary.
         int forward = (int32_t)recomp_load32(rt, DUKE_INPUT_FORWARD) + gamepad.stick_y;
@@ -101,15 +101,16 @@ void duke_input_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
         recomp_store32(rt, DUKE_INPUT_FORWARD, (uint32_t)forward);
         recomp_store32(rt, DUKE_INPUT_SIDE, (uint32_t)side);
         // o32 passes each signed 64-bit multiply operand in a register pair.
-        ctx->gpr[4] = forward < 0 ? UINT64_MAX : 0;
-        ctx->gpr[5] = mips_s32((uint32_t)forward);
+        mips_reg_a0(ctx) = forward < 0 ? UINT64_MAX : 0;
+        mips_reg_a1(ctx) = mips_s32((uint32_t)forward);
     }
     original(rt, ctx);
 }
 
 void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     process_ready = false;
-    if ((uint32_t)ctx->gpr[4] != 0 || (uint32_t)ctx->gpr[31] != DUKE_INPUT_COMMAND_RETURN || !duke_input_playable(rt)) {
+    if ((uint32_t)mips_reg_a0(ctx) != 0 || (uint32_t)mips_reg_ra(ctx) != DUKE_INPUT_COMMAND_RETURN ||
+        !duke_input_playable(rt)) {
         clear();
         original(rt, ctx);
         return;
@@ -214,7 +215,7 @@ void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
 }
 
 void duke_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (!process_ready || (uint32_t)ctx->gpr[4] != 0 || (uint32_t)ctx->gpr[31] != DUKE_INPUT_PROCESS_RETURN ||
+    if (!process_ready || (uint32_t)mips_reg_a0(ctx) != 0 || (uint32_t)mips_reg_ra(ctx) != DUKE_INPUT_PROCESS_RETURN ||
         !duke_input_playable(rt)) {
         clear();
         original(rt, ctx);

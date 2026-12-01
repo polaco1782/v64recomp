@@ -64,6 +64,7 @@ struct RecompRspState {
 void recomp_rsp_init(RecompRspState *, uint8_t *ram, size_t ram_size, const RecompRspProgram *);
 void recomp_rsp_destroy(RecompRspState *);
 bool recomp_rsp_start(RecompRspState *, const uint32_t task[16]);
+bool recomp_rsp_start_with_status(RecompRspState *, const uint32_t task[16], uint32_t *status);
 void recomp_rsp_fault(RecompRspState *, const char *, uint32_t address, uint32_t word);
 uint32_t recomp_rsp_load(RecompRspState *, uint32_t address, unsigned bytes);
 void recomp_rsp_store(RecompRspState *, uint32_t address, uint32_t value, unsigned bytes);

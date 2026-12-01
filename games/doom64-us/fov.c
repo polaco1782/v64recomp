@@ -37,7 +37,7 @@ void doom64_fov_init(RecompRenderer *renderer) {
 }
 
 void doom64_world_view(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if ((mouse_pitch || selected_scale != 65536) && (uint32_t)ctx->gpr[31] == DOOM_FOV_WORLD_RETURN &&
+    if ((mouse_pitch || selected_scale != 65536) && (uint32_t)mips_reg_ra(ctx) == DOOM_FOV_WORLD_RETURN &&
         !recomp_load32(rt, DOOM_FOV_DEMO_PLAYBACK) &&
         recomp_load32(rt, DOOM_FOV_CAMERA) == recomp_load32(rt, DOOM_FOV_PLAYER)) {
         world_scale = visibility_scale = selected_scale;
@@ -108,7 +108,7 @@ int32_t doom64_fov_lateral(int32_t x) {
 }
 
 void doom64_world_geometry(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    if (world_scale != 65536 && (uint32_t)ctx->gpr[31] == DOOM_FOV_GEOMETRY_RETURN) {
+    if (world_scale != 65536 && (uint32_t)mips_reg_ra(ctx) == DOOM_FOV_GEOMETRY_RETURN) {
         // Each bank holds four matrices. Doom just advanced past the three
         // model matrices and has drawn its sky using the stock projection.
         uint32_t matrix = recomp_load32(rt, DOOM_FOV_MATRIX_CURSOR);

@@ -24,7 +24,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     if (!boot_retired && address == BOOT_MAIN_HANDOFF_CALL && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
         const MipsContext *ctx = recomp_thread_context(rt, 0);
         recomp_game_require(ctx == recomp_thread_context(rt, BOOT_MAIN_THREAD) &&
-                                (uint32_t)ctx->gpr[31] == BOOT_MAIN_HANDOFF_RETURN,
+                                (uint32_t)mips_reg_ra(ctx) == BOOT_MAIN_HANDOFF_RETURN,
                             "unexpected Turok 3 boot handoff", address);
         recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
         boot_retired = true;
@@ -32,7 +32,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
 }
 
 void recomp_turok3_unmap_page(Runtime *rt, MipsContext *ctx) {
-    uint32_t index = (uint32_t)ctx->gpr[4];
+    uint32_t index = (uint32_t)mips_reg_a0(ctx);
     recomp_game_require(index < 32, "Turok 3 invalid page index", index);
     rt->page_mappings[index] = (RecompPageMapping){0};
     if (index == 0)
@@ -40,19 +40,19 @@ void recomp_turok3_unmap_page(Runtime *rt, MipsContext *ctx) {
 }
 
 void recomp_turok3_map_pages(Runtime *rt, MipsContext *ctx) {
-    uint32_t even = (uint32_t)ctx->gpr[7];
-    uint32_t odd = (uint32_t)recomp_load(rt, (uint32_t)ctx->gpr[29] + 16, 4);
-    uint32_t flags = (uint32_t)recomp_load(rt, (uint32_t)ctx->gpr[29] + 20, 4);
+    uint32_t even = (uint32_t)mips_reg_a3(ctx);
+    uint32_t odd = (uint32_t)recomp_load(rt, (uint32_t)mips_reg_sp(ctx) + 16, 4);
+    uint32_t flags = (uint32_t)recomp_load(rt, (uint32_t)mips_reg_sp(ctx) + 20, 4);
     if (even == UINT32_MAX && odd == UINT32_MAX) {
         recomp_turok3_unmap_page(rt, ctx);
         return;
     }
     recomp_game_require((flags & 7) == 7, "Turok 3 unsupported page permissions", flags);
-    recomp_map_pages(rt, (uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5], (uint32_t)ctx->gpr[6], even, odd);
-    if ((uint32_t)ctx->gpr[6] == BOOT_VIRTUAL_ADDRESS) {
+    recomp_map_pages(rt, (uint32_t)mips_reg_a0(ctx), (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx), even, odd);
+    if ((uint32_t)mips_reg_a2(ctx) == BOOT_VIRTUAL_ADDRESS) {
         /* VM_Initialize's Expansion Pak path loads the complete executable
          * bank through CLoader before installing this wired mapping. */
-        recomp_game_require((uint32_t)ctx->gpr[4] == 0 && (uint32_t)ctx->gpr[5] == 0x1fe000 &&
+        recomp_game_require((uint32_t)mips_reg_a0(ctx) == 0 && (uint32_t)mips_reg_a1(ctx) == 0x1fe000 &&
                                 even == (BOOT_VIRTUAL_LOAD_ADDRESS & 0x1fffffff) && odd == UINT32_MAX,
                             "Turok 3 executable bank mapping mismatch", even);
         for (uint32_t i = 0; i < BOOT_VIRTUAL_LOAD_SIZE; i++)
@@ -67,8 +67,8 @@ void recomp_turok3_boot(Runtime *rt, MipsContext *ctx) {
     /* The complete SN64 stub installs one global pair of 1 MiB pages before
      * its indirect call to main. Data retains its direct KSEG aliases. */
     recomp_map_pages(rt, 31, 0x1fe000, 0x00200000, 0, 0x100000);
-    mips_set(ctx, 29, mips_s32(0x803fffc0));
-    mips_set(ctx, 31, mips_s32(0x80000484));
+    mips_reg_sp(ctx) = mips_s32(0x803fffc0);
+    mips_reg_ra(ctx) = mips_s32(0x80000484);
     recomp_lookup(rt, 0x0020aa50)(rt, ctx);
     recomp_fail("Turok 3 boot returned before the main-thread handoff", 0x0020aa50);
 }
@@ -87,12 +87,12 @@ void recomp_turok3_boot_copy(Runtime *rt, MipsContext *ctx) {
     recomp_store32(rt, BOOT_ACTIVE_QUEUE, active);
     recomp_store32(rt, BOOT_RUNNING_THREAD, running);
     uint32_t end = BOOT_SECOND_LOAD_ADDRESS + BOOT_SECOND_LOAD_SIZE;
-    mips_set(ctx, 2, mips_s32(recomp_load32(rt, end - 4)));
-    mips_set(ctx, 3, 0);
-    mips_set(ctx, 4, mips_s32(UINT32_MAX));
-    mips_set(ctx, 5, mips_s32(end));
-    mips_set(ctx, 6, mips_s32(UINT32_C(0xb0000000) + BOOT_SECOND_ROM_OFFSET + BOOT_SECOND_LOAD_SIZE));
-    mips_set(ctx, 7, mips_s32(UINT32_C(0xa4600010)));
+    mips_reg_v0(ctx) = mips_s32(recomp_load32(rt, end - 4));
+    mips_reg_v1(ctx) = 0;
+    mips_reg_a0(ctx) = mips_s32(UINT32_MAX);
+    mips_reg_a1(ctx) = mips_s32(end);
+    mips_reg_a2(ctx) = mips_s32(UINT32_C(0xb0000000) + BOOT_SECOND_ROM_OFFSET + BOOT_SECOND_LOAD_SIZE);
+    mips_reg_a3(ctx) = mips_s32(UINT32_C(0xa4600010));
     recomp_call_at(rt, ctx, BOOT_SECOND_COPY_RETURN, 0x0020ab4c, BOOT_ENGINE_SECTION);
 }
 

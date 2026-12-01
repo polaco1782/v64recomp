@@ -42,13 +42,13 @@ static unsigned current_half_line(Runtime *rt) {
 
 void recomp_os_vi_get_current_line(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, (int32_t)current_half_line(rt));
+    mips_reg_v0(ctx) = mips_s32(current_half_line(rt));
 }
 
 // Return the current video field parity.
 void recomp_os_vi_get_current_field(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, (int32_t)(current_half_line(rt) & 1));
+    mips_reg_v0(ctx) = mips_s32((current_half_line(rt) & 1));
 }
 
 bool recomp_vi_latched_registers(Runtime *rt, RecompViRegisters *out) {
@@ -272,16 +272,16 @@ void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
 void recomp_os_vi_set_mode(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
-    recomp_ram_address(rt, arg(ctx, 0), 80);
+    recomp_ram_address(rt, mips_reg_a0(ctx), 80);
     uint32_t next = vi_next_context(rt);
     if (next) {
-        recomp_store32(rt, next + 8, arg(ctx, 0));
+        recomp_store32(rt, next + 8, mips_reg_a0(ctx));
         recomp_store16(rt, next, VI_MODE_UPDATED);
-        recomp_store32(rt, next + 12, recomp_load32(rt, arg(ctx, 0) + 4));
+        recomp_store32(rt, next + 12, recomp_load32(rt, mips_reg_a0(ctx) + 4));
         return;
     }
     p->vi_pending_flags = VI_MODE_UPDATED;
-    p->vi.mode = arg(ctx, 0);
+    p->vi.mode = mips_reg_a0(ctx);
     /* osViSetMode assigns MODE_UPDATED to the next context's state, clearing
      * the BLACK bit set by manager initialization or an earlier osViBlack. */
     p->vi.black = false;
@@ -332,7 +332,7 @@ void recomp_os_vi_set_y_scale(Runtime *rt, MipsContext *ctx) {
 // Select whether the VI blanks the display on the next update.
 void recomp_os_vi_black(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    bool black = (uint8_t)arg(ctx, 0) != 0;
+    bool black = (uint8_t)mips_reg_a0(ctx) != 0;
     uint32_t next = vi_next_context(rt);
     if (next) {
         uint16_t flags = recomp_load16(rt, next);
@@ -350,7 +350,7 @@ void recomp_os_vi_set_special_features(Runtime *rt, MipsContext *ctx) {
     RecompPlatform *p = platform(rt);
     uint32_t next = vi_next_context(rt);
     uint32_t ctrl = next ? recomp_load32(rt, next + 12) : p->vi.special_features;
-    uint32_t flags = arg(ctx, 0), bits[] = {8, 4, 16, UINT32_C(0x10000)};
+    uint32_t flags = mips_reg_a0(ctx), bits[] = {8, 4, 16, UINT32_C(0x10000)};
     for (unsigned i = 0; i < 4; i++) {
         if (flags & (1u << (i * 2)))
             ctrl |= bits[i];
@@ -376,14 +376,14 @@ void recomp_os_vi_set_event(Runtime *rt, MipsContext *ctx) {
     RecompPlatform *p = platform(rt);
     uint32_t next = vi_next_context(rt);
     if (next) {
-        recomp_store32(rt, next + 16, arg(ctx, 0));
-        recomp_store32(rt, next + 20, arg(ctx, 1));
-        recomp_store16(rt, next + 2, (uint16_t)arg(ctx, 2));
+        recomp_store32(rt, next + 16, mips_reg_a0(ctx));
+        recomp_store32(rt, next + 20, mips_reg_a1(ctx));
+        recomp_store16(rt, next + 2, (uint16_t)mips_reg_a2(ctx));
         return;
     }
-    p->vi_queue = arg(ctx, 0);
-    p->vi_message = arg(ctx, 1);
-    p->vi.retrace_count = (uint16_t)arg(ctx, 2);
+    p->vi_queue = mips_reg_a0(ctx);
+    p->vi_message = mips_reg_a1(ctx);
+    p->vi.retrace_count = (uint16_t)mips_reg_a2(ctx);
     p->retrace_phase = 0;
 }
 
@@ -393,25 +393,25 @@ void recomp_os_vi_swap_buffer(Runtime *rt, MipsContext *ctx) {
     /* The SDK records the pending pointer even while VI output is black. */
     uint32_t next = vi_next_context(rt);
     if (next) {
-        recomp_store32(rt, next + 4, arg(ctx, 0));
+        recomp_store32(rt, next + 4, mips_reg_a0(ctx));
         vi_set_flags(rt, next, VI_BUFFER_UPDATED);
         return;
     }
     platform(rt)->vi_pending_flags |= VI_BUFFER_UPDATED;
-    platform(rt)->vi.framebuffer = arg(ctx, 0);
+    platform(rt)->vi.framebuffer = mips_reg_a0(ctx);
 }
 
 // Return the guest address of the framebuffer currently selected for scanout.
 void recomp_os_vi_get_current_framebuffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, (int32_t)platform(rt)->vi.current_framebuffer);
+    mips_reg_v0(ctx) = mips_s32(platform(rt)->vi.current_framebuffer);
 }
 
 // Return the guest address of the framebuffer selected for the next retrace.
 void recomp_os_vi_get_next_framebuffer(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t next = vi_next_context(rt);
-    result(ctx, (int32_t)(next ? recomp_load32(rt, next + 4) : platform(rt)->vi.framebuffer));
+    mips_reg_v0(ctx) = mips_s32((next ? recomp_load32(rt, next + 4) : platform(rt)->vi.framebuffer));
 }
 
 // Return the type byte from the selected guest video mode.
@@ -420,7 +420,7 @@ void recomp_os_vi_get_current_mode(Runtime *rt, MipsContext *ctx) {
     uint32_t mode = platform(rt)->vi.mode;
     if (!mode)
         recomp_fail("VI mode query before mode selection", ctx->pc);
-    result(ctx, (int32_t)recomp_load(rt, mode, 1));
+    mips_reg_v0(ctx) = mips_s32(recomp_load(rt, mode, 1));
 }
 
 void recomp_vi_poll(Runtime *rt, uint64_t now) {

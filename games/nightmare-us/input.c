@@ -105,8 +105,9 @@ void nightmare_input_game_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
 }
 
 void nightmare_input_actions_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t p = (uint32_t)ctx->gpr[4];
-    bool active = (uint32_t)ctx->gpr[31] == NC_INPUT_ACTIONS_RETURN && nightmare_input_playable(rt) && p == player(rt);
+    uint32_t p = (uint32_t)mips_reg_a0(ctx);
+    bool active =
+        (uint32_t)mips_reg_ra(ctx) == NC_INPUT_ACTIONS_RETURN && nightmare_input_playable(rt) && p == player(rt);
     if (!active) {
         recomp_mouse_clear(&mouse);
         turn_remainder = 0;
@@ -139,12 +140,12 @@ void nightmare_input_actions_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
 }
 
 void nightmare_input_read_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool active = injecting && (uint32_t)ctx->gpr[31] == NC_INPUT_READ_RETURN;
+    bool active = injecting && (uint32_t)mips_reg_ra(ctx) == NC_INPUT_READ_RETURN;
     original(rt, ctx);
     if (!active || !nightmare_input_playable(rt) || current_player != player(rt))
         return;
     // The game-facing pad is active-high PSX-style bits, not N64 button bits.
-    uint32_t buttons = (uint32_t)ctx->gpr[2] & 8; // Start remains native.
+    uint32_t buttons = (uint32_t)mips_reg_v0(ctx) & 8; // Start remains native.
     if (command.move_y > 0)
         buttons |= 0x10;
     if (command.move_y < 0)
@@ -179,5 +180,5 @@ void nightmare_input_read_hook(Runtime *rt, MipsContext *ctx, RecompFunction ori
     recomp_store8(rt, NC_INPUT_ANALOG_X, 128);
     int magnitude = (command.actions & RECOMP_MOUSE_SPEED) ? 48 : 127;
     recomp_store8(rt, NC_INPUT_ANALOG_Y, (uint8_t)(128 - command.move_y * magnitude));
-    ctx->gpr[2] = buttons;
+    mips_reg_v0(ctx) = buttons;
 }

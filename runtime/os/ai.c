@@ -81,21 +81,21 @@ void recomp_ai_pause_output(Runtime *rt, bool paused) {
 void recomp_os_ai_get_length(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompAiState state = recomp_ai_state(rt);
-    mips_set(ctx, 2, state.length);
+    mips_reg_v0(ctx) = state.length;
 }
 
 // Report whether both audio DMA FIFO slots are occupied.
 void recomp_os_ai_device_busy(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, recomp_ai_state(rt).queued == 2);
+    mips_reg_v0(ctx) = mips_s32(recomp_ai_state(rt).queued == 2);
 }
 
 // Return the AI status bits for DMA activity and a full FIFO.
 void recomp_os_ai_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompAiState state = recomp_ai_state(rt);
-    mips_set(ctx, 2,
-             mips_s32((state.queued ? UINT32_C(0x40000000) : 0) | (state.queued == 2 ? UINT32_C(0x80000000) : 0)));
+    mips_reg_v0(ctx) =
+        mips_s32((state.queued ? UINT32_C(0x40000000) : 0) | (state.queued == 2 ? UINT32_C(0x80000000) : 0));
 }
 
 // Queue a PCM buffer for audio DMA, returning -1 if the FIFO is full.
@@ -107,14 +107,14 @@ void recomp_os_ai_set_next_buffer(Runtime *rt, MipsContext *ctx) {
     recomp_ai_poll(rt);
     if (p->ai.queued == 2) {
         p->ai.rejected++;
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
-    uint32_t address = arg(ctx, 0), bytes = arg(ctx, 1);
+    uint32_t address = mips_reg_a0(ctx), bytes = mips_reg_a1(ctx);
     /* A zero AI length does not enqueue DMA. Rayman 2 primes its audio ring
      * with an empty buffer before the first synthesis task. */
     if (!bytes) {
-        result(ctx, 0);
+        mips_reg_v0(ctx) = 0;
         return;
     }
     if (address % 8 || bytes % 8 || bytes > UINT32_C(0x3fff8))
@@ -127,7 +127,7 @@ void recomp_os_ai_set_next_buffer(Runtime *rt, MipsContext *ctx) {
     p->ai.submissions++;
     RECOMP_STAT_ADD(rt, ai_bytes, bytes);
     recomp_ai_poll(rt);
-    result(ctx, 0);
+    mips_reg_v0(ctx) = 0;
 }
 
 // Set the audio clock divisor and return the sample rate it produces.
@@ -137,11 +137,11 @@ void recomp_os_ai_set_frequency(Runtime *rt, MipsContext *ctx) {
     if (!p->initialized)
         recomp_fail("AI frequency before OS initialization", ctx->pc);
     recomp_ai_poll(rt);
-    uint32_t frequency = arg(ctx, 0), clock = p->ai.clock;
+    uint32_t frequency = mips_reg_a0(ctx), clock = p->ai.clock;
     if (!frequency)
         recomp_fail("unsupported zero AI frequency", ctx->pc);
     if (frequency > clock) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     /* Preserve SDK binary32 rounding; a double/integer shortcut can choose a
@@ -159,7 +159,7 @@ void recomp_os_ai_set_frequency(Runtime *rt, MipsContext *ctx) {
     ctx->fcr31 = saved_fcr31; /* SDK restores FCSR saved before its truncation. */
     uint32_t dac = scratch.fpr[10];
     if (dac < 132) {
-        result(ctx, -1);
+        mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
     uint32_t bit_rate = (dac / 66) & 255;
@@ -175,5 +175,5 @@ void recomp_os_ai_set_frequency(Runtime *rt, MipsContext *ctx) {
     p->ai.bit_rate = bit_rate;
     p->ai.frequency = clock / dac;
     p->ai.enabled = true;
-    result(ctx, (int32_t)p->ai.frequency);
+    mips_reg_v0(ctx) = mips_s32(p->ai.frequency);
 }

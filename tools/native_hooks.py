@@ -54,9 +54,12 @@ def resolve_word_load_hooks(rom, profile, functions, sections, replaced):
     return groups
 
 
+def jump_target(word, pc):
+    return ((pc + 4) & 0xf0000000) | ((word & 0x03ffffff) << 2)
+
+
 def jump_targets(words, address, opcode):
-    return [((address + i * 4 + 4) & 0xf0000000) | ((word & 0x03ffffff) << 2)
-            for i, word in enumerate(words) if word >> 26 == opcode]
+    return [jump_target(word, address + i * 4) for i, word in enumerate(words) if word >> 26 == opcode]
 
 
 def matches_placement(signature, words, address, rom, region):
@@ -105,6 +108,7 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
 
     found = {}
     required_calls = {}
+    alternate_entries = {}
     for region in profile.get('discovery', {}).get('regions', []):
         offset, end = region['rom_offset'], region['rom_offset'] + region['size']
         for signature in catalog():
@@ -122,19 +126,34 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
                         position = rom.find(prefix, position + 4, end)
                         continue
                     key = (region['name'], address)
+                    alternate = signature.get('alternate_entry')
+                    if alternate:
+                        split = alternate['offset']
+                        tail_key = (region['name'], address + split)
+                        if custom_handlers.get(tail_key, alternate['handler']) != alternate['handler']:
+                            position = rom.find(prefix, position + 4, end)
+                            continue
+                        alternate_entries[key] = alternate
                     if key in found:
                         raise RecompError(f'ambiguous shared native hook at {address:#010x}')
                     found[key] = dict(symbol=signature['symbol'], vram=address, section=region['name'],
                         kind='replace_function', handler=signature['handler'],
-                        expected_words=words,
-                        catalog_body_size=size)
+                        expected_words=words, catalog_body_size=size)
                     if 'address_offsets' in signature:
                         found[key]['address_offsets'] = signature['address_offsets']
                     if 'address_offsets' in signature.get('jal_body', {}):
                         callee, = jump_targets(words, address, 3)
                         found[key]['callee_address'] = (callee, signature['jal_body']['address_offsets'])
                     if 'jal_callees' in signature:
-                        targets = jump_targets(words, address, 3)
+                        if 'jal_offsets' in signature:
+                            targets = []
+                            for i in signature['jal_offsets']:
+                                word = words[i // 4]
+                                if word >> 26 != 3:
+                                    raise RecompError(f'expected JAL at offset {i:#x} in {signature["symbol"]}')
+                                targets.append(jump_target(word, address + i))
+                        else:
+                            targets = jump_targets(words, address, 3)
                         if len(targets) != len(signature['jal_callees']):
                             raise RecompError(f'wrong number of JAL callees for {signature["symbol"]}')
                         required_calls[key] = (list(zip(targets, signature['jal_callees'])), signature.get('allow_boot_callees', False))
@@ -168,6 +187,22 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
             break
         for key in rejected:
             del found[key], required_calls[key]
+    for key, alternate in alternate_entries.items():
+        if key not in found:
+            continue
+        # The suffix is callable only when the complete shared routine matched.
+        # Give each dispatch entry its own disjoint span of verified instructions.
+        original = found[key]
+        section, start = key
+        split = alternate['offset']
+        address = start + split
+        if (section, address) in found:
+            raise RecompError(f'ambiguous shared native entry at {address:#010x}')
+        words = original['expected_words']
+        found[section, address] = dict(symbol=f"{original['symbol']}_entry_{split:x}", vram=address,
+            section=section, kind='replace_function', handler=alternate['handler'],
+            expected_words=words[split // 4:], catalog_body_size=original['catalog_body_size'] - split)
+        original.update(expected_words=words[:split // 4], catalog_body_size=split)
     # Keep the customary symbol when unique. Multiple linked copies still have
     # separate registry entries and must not produce ambiguous symbol bindings.
     names = [h['symbol'] for h in found.values()] + [h['symbol'] for h in custom]

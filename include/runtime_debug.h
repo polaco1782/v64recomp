@@ -18,7 +18,10 @@ void recomp_debug_log(const char *category, const char *format, ...)
     ;
 bool recomp_debug_sample(uint64_t count);
 bool recomp_debug_watch_queue(uint32_t object);
+void recomp_debug_start_stats(Runtime *, uint32_t presentations, uint32_t seconds);
+void recomp_debug_poll_stats(Runtime *);
 void recomp_debug_present(Runtime *);
+void recomp_debug_count_os(Runtime *, const MipsContext *, const char *name, size_t *slot);
 void recomp_debug_os(Runtime *, const MipsContext *, const char *, uint64_t);
 bool recomp_debug_current_thread(Runtime *, int32_t *id, uint32_t *object);
 #define RECOMP_LOG(category, ...) recomp_debug_log(category, __VA_ARGS__)
@@ -35,7 +38,8 @@ bool recomp_debug_current_thread(Runtime *, int32_t *id, uint32_t *object);
 #define RECOMP_TRACE_OS(rt, ctx)                                                                                       \
     do {                                                                                                               \
         static _Thread_local uint64_t debug_calls;                                                                     \
-        RECOMP_STAT_ADD(rt, os_calls, 1);                                                                              \
+        static _Thread_local size_t debug_slot;                                                                        \
+        recomp_debug_count_os(rt, ctx, __func__, &debug_slot);                                                         \
         if (debug_calls != UINT64_MAX)                                                                                 \
             ++debug_calls;                                                                                             \
         if (recomp_debug_sample(debug_calls))                                                                          \

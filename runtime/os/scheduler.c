@@ -513,6 +513,9 @@ static void poll_on_host(Runtime *rt, void *unused) {
     }
     deliver_events(rt);
     s->polling = false;
+#ifdef RECOMP_DEBUG
+    recomp_debug_poll_stats(rt);
+#endif
 }
 
 static void poll(Runtime *rt) {

@@ -72,8 +72,8 @@ void hexen_input_submit(RecompMouseFrame frame, RecompPad *pad) {
 }
 
 void hexen_input_player_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t player = (uint32_t)ctx->gpr[4];
-    if (player != HEXEN_INPUT_PLAYERS || (uint32_t)ctx->gpr[31] != HEXEN_INPUT_PLAYER_RETURN ||
+    uint32_t player = (uint32_t)mips_reg_a0(ctx);
+    if (player != HEXEN_INPUT_PLAYERS || (uint32_t)mips_reg_ra(ctx) != HEXEN_INPUT_PLAYER_RETURN ||
         !hexen_input_playable(rt)) {
         clear();
         original(rt, ctx);

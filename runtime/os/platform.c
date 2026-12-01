@@ -114,11 +114,12 @@ uint64_t recomp_platform_next_deadline(Runtime *rt) {
 }
 
 // Initialize guest OS globals, audio clock defaults, timers and floating-point control state.
-void recomp_os_initialize(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
+static void initialize(Runtime *rt, MipsContext *ctx, RecompFunction init_pi_timing) {
     RecompPlatform *p = platform(rt);
     if (p->initialized)
         recomp_fail("repeated OS initialization", ctx->pc);
+    if (init_pi_timing)
+        init_pi_timing(rt, ctx);
     p->initialized = true;
     rt->platform_initialized = true;
     uint32_t tv = (uint32_t)recomp_load(rt, UINT32_C(0x80000300), 4);
@@ -145,8 +146,18 @@ void recomp_os_initialize(Runtime *rt, MipsContext *ctx) {
      * emulated exception vector or privileged CPU state is installed. */
 }
 
+void recomp_os_initialize(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    initialize(rt, ctx, NULL);
+}
+
+void recomp_os_initialize_pi_timing(Runtime *rt, MipsContext *ctx, RecompFunction init_pi_timing) {
+    RECOMP_TRACE_OS(rt, ctx);
+    initialize(rt, ctx, init_pi_timing);
+}
+
 // Return the configured RDRAM size in bytes.
 void recomp_os_get_mem_size(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    result(ctx, (int32_t)rt->rdram_size);
+    mips_reg_v0(ctx) = mips_s32(rt->rdram_size);
 }

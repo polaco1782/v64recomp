@@ -385,6 +385,7 @@ void recomp_runtime_destroy(Runtime *rt) {
     recomp_live_destroy(rt);
 #ifdef RECOMP_DEBUG
     recomp_debug_close_edges(rt);
+    free(rt->stats.report);
 #endif
     free(rt->rdram);
     free(rt->section_loaded);
@@ -550,6 +551,11 @@ void recomp_unmap_pages(Runtime *rt) {
     memset(rt->page_mappings, 0, sizeof(rt->page_mappings));
 }
 
+static bool cartridge_read(const Runtime *rt, uint32_t address) {
+    uint32_t bus = address & UINT32_C(0x1fffffff);
+    return rt->rom && recomp_direct_address(address) && bus >= UINT32_C(0x10000000) && bus < UINT32_C(0x1fc00000);
+}
+
 uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
 #ifdef RECOMP_DEBUG
     if (!(bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8))
@@ -557,11 +563,10 @@ uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
     if (address % bytes)
         fail_ram("unaligned load", address, bytes);
 #endif
-    uint32_t bus = recomp_direct_address(address) ? address & UINT32_C(0x1fffffff) : address;
     /* Some games read cartridge integrity words directly instead of calling
      * osPiRawReadIo. Use the attached, verified canonical ROM, never RDRAM. */
-    if (recomp_direct_address(address) && bus >= UINT32_C(0x10000000) && bus < UINT32_C(0x1fc00000) && rt->rom) {
-        size_t offset = bus - UINT32_C(0x10000000);
+    if (cartridge_read(rt, address)) {
+        size_t offset = (address & UINT32_C(0x1fffffff)) - UINT32_C(0x10000000);
         if (offset > rt->rom_size || bytes > rt->rom_size - offset)
             recomp_fail("cartridge read outside attached ROM", address);
         uint64_t value = 0;
@@ -696,7 +701,7 @@ void recomp_copy_ram(Runtime *rt, uint32_t dest, uint32_t src, uint32_t bytes, b
         return;
     if ((uint64_t)dest + bytes > UINT64_C(0x100000000) || (uint64_t)src + bytes > UINT64_C(0x100000000))
         fail_ram("memory copy span overflows", dest, bytes);
-    if (paged_address(rt, dest) || paged_address(rt, src)) {
+    if (paged_address(rt, dest) || paged_address(rt, src) || cartridge_read(rt, src)) {
         for (uint32_t n = 0; n < bytes; n++) {
             uint32_t i = backward ? bytes - 1 - n : n;
             uint64_t value = recomp_load(rt, src + i, 1);
