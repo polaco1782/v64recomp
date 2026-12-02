@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "rsp.h"
 #include "runtime_debug.h"
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -25,9 +26,10 @@ struct RecompTasks {
     RecompTask loaded;
     RecompTask observed;
     bool has_observed;
-    bool has_loaded, has_yielded_task;
+    bool has_loaded, has_yielded_task, raw_sp_running;
     uint32_t yielded_key;
     uint32_t sp_status;
+    RecompRspState *rsp;
     uint64_t next_token;
     RecompTaskStats stats;
     atomic_flag lock;
@@ -44,12 +46,24 @@ struct RecompTasks {
 enum {
     SP_HALT = 1,
     SP_BROKE = 2,
+    SP_IO_BUSY_MASK = 0x1c,
     SP_SINGLE_STEP = 0x20,
     SP_INTR_BREAK = 0x40,
     SP_YIELD = 0x80,
     SP_YIELDED = 0x100,
     SP_TASK_DONE = 0x200
 };
+
+enum {
+    SP_STATUS_ADDRESS = 0x04040010,
+    SP_MI_ENABLE = 0x10000,
+    CPU_RCP_ENABLE = 0x400,
+    SP_EVENT = 4,
+    SP_BREAK_EVENT = 11,
+    RAW_SP_SLICE = 4096
+};
+
+static void service_raw_sp(Runtime *rt);
 
 static RecompTasks *tasks(Runtime *rt) {
     if (!rt->tasks)
@@ -193,9 +207,13 @@ static void poll_tasks(Runtime *rt) {
     TaskRecord **link = &t->records;
     while (*link) {
         TaskRecord *r = *link;
-        if (r->sp_done && !r->sp_emitted && recomp_event_post(rt, 4)) {
+        if (r->sp_done && !r->sp_emitted && recomp_event_post(rt, SP_EVENT)) {
             r->sp_emitted = true;
             t->stats.sp_events++;
+            /* These ROMs acknowledge the latest SP interrupt with 0x8008,
+             * clearing TASKDONE as part of the guest interrupt handler. */
+            if (t->backend.clear_task_done_on_interrupt && r->task.token == t->next_token && !t->raw_sp_running)
+                t->sp_status &= ~SP_TASK_DONE;
             if (r->yielded)
                 t->stats.yielded++;
         }
@@ -223,13 +241,25 @@ bool recomp_tasks_init(Runtime *rt, const RecompTaskBackend *backend) {
     RecompTasks *t = calloc(1, sizeof(*t));
     if (!t)
         return false;
+    if (backend->raw_sp_write || backend->raw_sp_dma) {
+        t->rsp = calloc(1, sizeof(*t->rsp));
+        if (!t->rsp) {
+            free(t);
+            return false;
+        }
+        t->rsp->next_pc = 4;
+        t->rsp->ram = rt->rdram;
+        t->rsp->ram_size = rt->rdram_size;
+        t->rsp->instruction_limit = RECOMP_RSP_INSTRUCTION_LIMIT;
+        t->rsp->halted = true;
+    }
     t->backend = *backend;
     t->sp_status = SP_HALT;
     t->append = &t->records;
     t->lock = (atomic_flag)ATOMIC_FLAG_INIT;
     rt->tasks = t;
     rt->destroy_tasks = recomp_tasks_destroy;
-    rt->poll_tasks = poll_tasks;
+    rt->poll_tasks = backend->raw_sp_write ? service_raw_sp : poll_tasks;
     return true;
 }
 
@@ -247,6 +277,11 @@ void recomp_tasks_destroy(Runtime *rt) {
         TaskRecord *next = r->next;
         free(r);
         r = next;
+    }
+    if (t->rsp) {
+        free(t->rsp->rdp);
+        free(t->rsp->writes);
+        free(t->rsp);
     }
     free(t);
     rt->tasks = NULL;
@@ -289,39 +324,238 @@ uint32_t *recomp_task_rsp_status(Runtime *rt, uint64_t token) {
     return &t->sp_status;
 }
 
+void recomp_task_capture_rsp(Runtime *rt, uint64_t token, const RecompRspState *state) {
+    RecompTasks *t = tasks(rt);
+    RecompRspState *rsp = t->rsp;
+    if (!rsp)
+        return;
+    if (!t->active || t->active->task.token != token || !state->halted || state->error)
+        recomp_fail("invalid halted RSP snapshot", state->pc);
+    if (!t->backend.raw_sp_write) {
+        memcpy(rsp->dmem, state->dmem, sizeof(rsp->dmem));
+        memcpy(rsp->imem, state->imem, sizeof(rsp->imem));
+        return;
+    }
+    /* The backend owns its output buffers. Retain only the machine state,
+     * and reuse any buffers allocated by earlier raw SP operations. */
+    uint32_t *rdp = rsp->rdp;
+    RecompRspWrite *writes = rsp->writes;
+    size_t rdp_capacity = rsp->rdp_capacity, write_capacity = rsp->write_capacity;
+    *rsp = *state;
+    rsp->interrupt_pending = false; /* An SDK task's interrupt belongs to its task record. */
+    rsp->rdp = rdp;
+    rsp->rdp_count = 0;
+    rsp->rdp_capacity = rdp_capacity;
+    rsp->writes = writes;
+    rsp->write_count = 0;
+    rsp->write_capacity = write_capacity;
+}
+
+static RecompRspState *raw_sp_state(Runtime *rt) {
+    RecompRspState *rsp = tasks(rt)->rsp;
+    if (!rsp)
+        recomp_fail("raw SP state unavailable", 0);
+    return rsp;
+}
+
+static uint32_t rsp_memory_word(const uint8_t *bytes) {
+    return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
+}
+
+static uint32_t sp_word_address(uint32_t address) {
+    uint32_t bus = UINT32_C(0xa0000000) | address;
+    if ((bus & 3) || (bus & 0xe0000000) != 0xa0000000)
+        recomp_fail("invalid raw SP word address", bus);
+    return bus & 0x1fffffff;
+}
+
+static uint32_t read_rsp_word(RecompRspState *rsp, uint32_t address, uint32_t status) {
+    if (address >= 0x04000000 && address < 0x04001000)
+        return rsp_memory_word(rsp->dmem + (address & 0xfff));
+    if (address >= 0x04001000 && address < 0x04002000)
+        return rsp_memory_word(rsp->imem + (address & 0xfff));
+    if (address == 0x04080000)
+        return rsp->pc;
+    if (address >= 0x04040000 && address <= 0x0404001c) {
+        unsigned reg = (address & 0x1f) / 4;
+        if (reg == 4)
+            return status;
+        uint32_t value = rsp->cp0[reg];
+        if (reg == 7)
+            rsp->cp0[reg] = 1;
+        return value;
+    }
+    recomp_fail("unsupported raw SP word read", address);
+}
+
+// Read an SP memory or control word after checking the SDK's DMA and I/O busy bits.
+void recomp_os_sp_raw_read_io(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t status = recomp_task_sp_status(rt);
+    if (status & SP_IO_BUSY_MASK) {
+        mips_reg_v0(ctx) = mips_s32(-1);
+        return;
+    }
+    uint32_t address = sp_word_address(mips_reg_a0(ctx));
+    uint32_t output = mips_reg_a1(ctx);
+    if (output & 3)
+        recomp_fail("unaligned raw SP word destination", output);
+    recomp_store32(rt, output, read_rsp_word(raw_sp_state(rt), address, status));
+    mips_reg_v0(ctx) = 0;
+}
+
+static void post_raw_sp_interrupt(Runtime *rt, RecompTasks *t) {
+    const uint32_t enables = SP_MI_ENABLE | CPU_RCP_ENABLE;
+    if (!t->rsp || !t->rsp->interrupt_pending || rt->interrupts_disabled || (rt->interrupt_mask & enables) != enables)
+        return;
+    unsigned event = (t->sp_status & (SP_YIELDED | SP_TASK_DONE)) ? SP_EVENT : SP_BREAK_EVENT;
+    if (recomp_event_post(rt, event)) {
+        t->rsp->interrupt_pending = false;
+        t->sp_status &= ~SP_TASK_DONE;
+        t->rsp->cp0[4] = t->sp_status;
+    }
+}
+
+static void finish_raw_sp(Runtime *rt, RecompRspState *rsp, bool dispatch_interrupt) {
+    if (rsp->error)
+        recomp_fail(rsp->error, rsp->error_address);
+    tasks(rt)->sp_status = rsp->cp0[4];
+    bool full_sync = false;
+    if (rsp->rdp_count) {
+        if (!rt->submit_dp_words)
+            recomp_fail("raw SP execution requires an RDP backend", rsp->instruction_pc);
+        full_sync = rt->submit_dp_words(rt->dp_renderer, rsp->rdp, rsp->rdp_count);
+        poll_tasks(rt);
+        rsp->rdp_count = 0;
+    }
+    if (dispatch_interrupt)
+        post_raw_sp_interrupt(rt, tasks(rt));
+    if (full_sync && !recomp_event_post(rt, 9))
+        recomp_fail("raw SP DP event queue exhausted", rsp->instruction_pc);
+    rsp->write_count = 0;
+}
+
+static void service_raw_sp(Runtime *rt) {
+    poll_tasks(rt);
+    RecompTasks *t = tasks(rt);
+    if (!t->raw_sp_running) {
+        post_raw_sp_interrupt(rt, t);
+        return;
+    }
+    RecompRspState *rsp = t->rsp;
+    rsp->cp0[4] = t->sp_status;
+    if (!rsp->program || !rsp->program->step)
+        recomp_fail("raw SP execution requires compiled microcode", rsp->pc);
+    for (unsigned i = 0; i < RAW_SP_SLICE && !rsp->halted; i++) {
+        bool single_step = (rsp->cp0[4] & SP_SINGLE_STEP) != 0;
+        rsp->program->step(rsp);
+        if (single_step) {
+            rsp->cp0[4] |= SP_HALT;
+            rsp->halted = true;
+        }
+    }
+    t->raw_sp_running = !rsp->halted;
+    finish_raw_sp(rt, rsp, true);
+}
+
+typedef struct SpWordWrite {
+    uint32_t address, value;
+} SpWordWrite;
+
+static void raw_sp_write_on_host(Runtime *rt, void *opaque) {
+    const SpWordWrite *write = opaque;
+    RecompTasks *t = tasks(rt);
+    RecompRspState *rsp = raw_sp_state(rt);
+    if (t->active || (t->raw_sp_running && write->address != SP_STATUS_ADDRESS))
+        recomp_fail("raw SP word write requires a halted task", write->address);
+    rsp->cp0[4] = t->sp_status;
+    if (!t->backend.raw_sp_write)
+        recomp_fail("raw SP write backend unavailable", write->address);
+    t->backend.raw_sp_write(rsp, write->address, write->value);
+    if (write->address == SP_STATUS_ADDRESS) {
+        if (!rsp->halted && !t->raw_sp_running)
+            rsp->instructions = 0;
+        t->raw_sp_running = !rsp->halted;
+    }
+    finish_raw_sp(rt, rsp, false);
+}
+
+// Write an SP memory or control word after checking the SDK's DMA and I/O busy bits.
+void recomp_os_sp_raw_write_io(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    if (recomp_task_sp_status(rt) & SP_IO_BUSY_MASK) {
+        mips_reg_v0(ctx) = mips_s32(-1);
+        return;
+    }
+    SpWordWrite write = {sp_word_address(mips_reg_a0(ctx)), (uint32_t)mips_reg_a1(ctx)};
+    recomp_on_host(rt, raw_sp_write_on_host, &write);
+    mips_reg_v0(ctx) = 0;
+}
+
+typedef struct SpRawDma {
+    uint32_t sp, dram, bytes;
+    bool write, transferred;
+} SpRawDma;
+
+static void raw_sp_dma_on_host(Runtime *rt, void *opaque) {
+    SpRawDma *dma = opaque;
+    RecompTasks *t = tasks(rt);
+    if (t->active)
+        poll_tasks(rt);
+    if (t->active || (t->sp_status & SP_IO_BUSY_MASK))
+        return;
+    if (!t->backend.raw_sp_dma)
+        recomp_fail("raw SP DMA backend unavailable", dma->sp);
+    RecompRspState *rsp = t->rsp;
+    rsp->cp0[4] = t->sp_status;
+    t->backend.raw_sp_dma(rsp, dma->sp, recomp_virtual_to_physical(rt, dma->dram), dma->bytes - 1, dma->write);
+    finish_raw_sp(rt, rsp, false);
+    dma->transferred = true;
+}
+
+// Transfer between SP memory and translated RDRAM, or report a busy interface.
+void recomp_os_sp_raw_start_dma(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    SpRawDma dma = {.sp = (uint32_t)mips_reg_a1(ctx),
+                    .dram = (uint32_t)mips_reg_a2(ctx),
+                    .bytes = (uint32_t)mips_reg_a3(ctx),
+                    .write = (uint32_t)mips_reg_a0(ctx) == 0};
+    recomp_on_host(rt, raw_sp_dma_on_host, &dma);
+    if (dma.transferred)
+        mips_reg_a0(ctx) = mips_s32(dma.dram);
+    mips_reg_v0(ctx) = mips_s32(dma.transferred ? 0 : -1);
+}
+
 // Read the status left by the compiled microcode and the SDK task lifecycle.
 void recomp_os_sp_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     mips_reg_v0(ctx) = mips_s32(recomp_task_sp_status(rt));
 }
 
-// The debugger reports a running SP only when both halt and broke are clear.
-void recomp_os_rmon_rcp_running(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_v0(ctx) = mips_s32(!(recomp_task_sp_status(rt) & (SP_HALT | SP_BROKE)));
+static int32_t set_sp_entry(Runtime *rt, uint32_t pc) {
+    if (!(recomp_task_sp_status(rt) & SP_HALT))
+        return -1;
+    /* The compiled task bootstrap starts at IMEM word zero. The SDK passes
+     * either its SP address or zero. Only bits 11:2 select the instruction. */
+    if (pc & 0xffc)
+        recomp_fail("SP entry outside compiled task bootstrap", pc);
+    if (rt->tasks && rt->tasks->rsp) {
+        rt->tasks->rsp->pc = 0;
+        rt->tasks->rsp->next_pc = 4;
+    }
+    return 0;
 }
 
-// Poll for SP completion and return -1 if an active task still prevents the pre-NMI reset.
+// Reset the SP entry before NMI once the current SP task has halted.
 void recomp_os_after_pre_nmi(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    /* Each compiled bootstrap starts at IMEM offset zero. The SDK can
-     * reset to that entry as soon as SP halts, even with DP outstanding. */
-    mips_reg_v0(ctx) = mips_s32((recomp_task_sp_status(rt) & SP_HALT) ? 0 : -1);
+    mips_reg_v0(ctx) = mips_s32(set_sp_entry(rt, 0));
 }
 
 // Select the compiled RSP bootstrap once the current SP task has halted.
 void recomp_os_sp_set_pc(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    if (!(recomp_task_sp_status(rt) & SP_HALT)) {
-        mips_reg_v0(ctx) = mips_s32(-1);
-        return;
-    }
-    /* The compiled task bootstrap starts at IMEM word zero. The SDK passes
-     * either its SP address or zero. Only bits 11:2 select the instruction. */
-    uint32_t pc = mips_reg_a0(ctx);
-    if (pc & 0xffc)
-        recomp_fail("SP entry outside compiled task bootstrap", pc);
-    mips_reg_v0(ctx) = 0;
+    mips_reg_v0(ctx) = mips_s32(set_sp_entry(rt, mips_reg_a0(ctx)));
 }
 
 static void wait_sp_halt_on_host(Runtime *rt, void *opaque) {
@@ -335,6 +569,8 @@ static void wait_sp_halt_on_host(Runtime *rt, void *opaque) {
     }
     if (tasks(rt)->active)
         recomp_fail("SP task did not halt", object);
+    while (tasks(rt)->raw_sp_running)
+        service_raw_sp(rt);
 }
 
 void recomp_task_halt_sp(Runtime *rt) {
@@ -346,33 +582,10 @@ void recomp_task_halt_sp(Runtime *rt) {
         recomp_on_host(rt, wait_sp_halt_on_host, &object);
     }
     t->sp_status |= SP_HALT;
-}
-
-/* Both entry paths return the masked status in v0 and its address in a0. */
-static void rmon_wait_idle(Runtime *rt, MipsContext *ctx) {
-    mips_reg_a0(ctx) = mips_s32(UINT32_C(0xa4040010));
-    for (;;) {
-        uint32_t status = recomp_task_sp_status(rt) & (SP_HALT | SP_BROKE);
-        mips_reg_v0(ctx) = mips_s32(status);
-        if (status)
-            return;
-        recomp_checkpoint(rt);
+    if (t->raw_sp_running) {
+        t->raw_sp_running = false;
+        t->rsp->halted = true;
     }
-}
-
-// Halt the SP after synchronous DMA, disable break interrupts, and wait for the idle status.
-void recomp_os_rmon_idle_rcp(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_a1(ctx) = 0x82;
-    recomp_task_halt_sp(rt);
-    tasks(rt)->sp_status &= ~SP_INTR_BREAK;
-    rmon_wait_idle(rt, ctx);
-}
-
-// The debugger's single-step path enters the wait loop after issuing its own SP command.
-void recomp_os_rmon_wait_idle(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    rmon_wait_idle(rt, ctx);
 }
 
 static void prepare_sp_status(RecompTasks *t) {
@@ -386,9 +599,9 @@ void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
     uint32_t object = (uint32_t)mips_reg_a0(ctx);
     if (!object || object % 8)
         recomp_fail("invalid SP task load", object);
-    if (t->active)
+    if (t->active || t->raw_sp_running)
         recomp_on_host(rt, wait_sp_halt_on_host, &object);
-    if (t->active)
+    if (t->active || t->raw_sp_running)
         recomp_fail("busy SP task load", object);
     recomp_ram_address(rt, object, 64);
     RecompTask task = {.guest_address = object};
@@ -469,7 +682,7 @@ static void submit_on_host(Runtime *rt, void *opaque) {
 
 static void start_task(Runtime *rt, uint32_t object) {
     RecompTasks *t = tasks(rt);
-    if (!t->has_loaded || t->active ||
+    if (!t->has_loaded || t->active || t->raw_sp_running ||
         recomp_ram_address(rt, object, 64) != recomp_ram_address(rt, t->loaded.guest_address, 64))
         recomp_fail("SP start without matching loaded task", object);
     if (t->next_token == UINT64_MAX)

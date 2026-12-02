@@ -27,6 +27,8 @@ struct RecompRenderer {
     bool raw_vi;
 };
 
+static bool rumble_enabled = true;
+
 #ifdef RECOMP_GLES_BUILTIN
 const RecompRdpPlugin *recomp_rdp_builtin_gles(void);
 #endif
@@ -47,6 +49,9 @@ bool recomp_renderer_select(const char *path) {
         return false;
 #endif
     }
+
+    if (!strcmp(path, "software"))
+        path = "software" RECOMP_MODULE_SUFFIX;
 
     char *base = NULL;
     char *sibling = NULL;
@@ -78,9 +83,9 @@ bool recomp_renderer_select(const char *path) {
     _Static_assert(sizeof(entry) == sizeof(symbol), "SDL module function pointer layout");
     memcpy(&entry, &symbol, sizeof(entry));
     const RecompRdpPlugin *rdp = entry ? entry() : NULL;
-    if (!rdp || rdp->abi != RECOMP_RDP_ABI_V1 || rdp->size < sizeof(*rdp) || !rdp->name || !rdp->create ||
-        !rdp->destroy || !rdp->submit || !rdp->ready || !rdp->collect || !rdp->full_sync || !rdp->set_vi ||
-        !rdp->present) {
+    if (!rdp || rdp->abi != RECOMP_RDP_ABI_V1 || rdp->size < offsetof(RecompRdpPlugin, rumble_output) || !rdp->name ||
+        !rdp->create || !rdp->destroy || !rdp->submit || !rdp->ready || !rdp->collect || !rdp->full_sync ||
+        !rdp->set_vi || !rdp->present) {
         fprintf(stderr, "--rdp: not a compatible v64recomp RDP plugin (expected ABI %u)\n", RECOMP_RDP_ABI_V1);
         SDL_UnloadObject(module);
         return false;
@@ -145,6 +150,7 @@ static bool authenticate(Runtime *rt, uint32_t physical, uint32_t bytes, const c
 }
 
 static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes);
+static bool submit_dp_words(void *opaque, const uint32_t *words, size_t count);
 
 RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path, const char *title) {
     RecompRenderer *s = calloc(1, sizeof(*s));
@@ -154,12 +160,7 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
     s->rdp = selected_rdp();
 #if !defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES_BUILTIN)
     if (!s->rdp) {
-#ifdef _WIN32
-        const char *default_module = "gles3.dll";
-#else
-        const char *default_module = "gles3.so";
-#endif
-        if (!recomp_renderer_select(default_module)) {
+        if (!recomp_renderer_select("gles3" RECOMP_MODULE_SUFFIX)) {
             free(s);
             return NULL;
         }
@@ -188,6 +189,7 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
         return NULL;
     }
     rt->submit_dp_buffer = submit_dp_buffer;
+    rt->submit_dp_words = submit_dp_words;
     rt->dp_renderer = s;
     fprintf(stderr, "RDP backend: %s\n", s->rdp->name);
 #ifdef RECOMP_HAS_RSP_PROGRAM
@@ -251,6 +253,17 @@ static void wait_draw(RecompRenderer *s) {
         render_service(s->rt, s, true);
 }
 
+/* Older v1 modules can end before either optional callback. */
+#define HAS_RDP_CALLBACK(rdp, member)                                                                                  \
+    ((rdp)->size >= offsetof(RecompRdpPlugin, member) + sizeof((rdp)->member) && (rdp)->member)
+
+static void service_display(RecompRenderer *s) {
+    if (s->pending.token) {
+        bool concurrent = HAS_RDP_CALLBACK(s->rdp, can_present_pending) && s->rdp->can_present_pending(s->gpu);
+        render_service(s->rt, s, !concurrent);
+    }
+}
+
 bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     if (task->resumed || task->words[0] != 1)
         recomp_fail("unsupported RSP graphics task", task->guest_address);
@@ -269,7 +282,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     s->rsp.program = microcode->rsp;
     s->raw_vi = false;
     s->graphics_tasks++;
-    if (!recomp_rsp_start_with_status(&s->rsp, words, recomp_task_rsp_status(s->rt, task->token))) {
+    if (!recomp_rsp_run_task(s->rt, &s->rsp, task)) {
         fprintf(stderr, "RSP pc=%03x instruction=%08x after %llu instructions\n", s->rsp.instruction_pc,
                 s->rsp.error_word, (unsigned long long)s->rsp.instructions);
         recomp_fail(s->rsp.error, s->rsp.error_address);
@@ -290,7 +303,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
 }
 
 bool recomp_renderer_present(RecompRenderer *s) {
-    wait_draw(s);
+    service_display(s);
     uint64_t start = recomp_game_monotonic();
     if (!s->raw_vi) {
         RecompViState vi = recomp_vi_state(s->rt);
@@ -316,11 +329,22 @@ bool recomp_renderer_present(RecompRenderer *s) {
 }
 
 bool recomp_renderer_input(RecompRenderer *s, RecompPad *pad) {
-    wait_draw(s);
-    if (s->rdp->input)
-        return s->rdp->input(s->gpu, pad);
-    *pad = (RecompPad){0};
+    service_display(s);
+    if (s->rdp->input) {
+        if (!s->rdp->input(s->gpu, pad))
+            return false;
+    } else {
+        *pad = (RecompPad){0};
+    }
+    if (HAS_RDP_CALLBACK(s->rdp, rumble_output)) {
+        RecompRumbleOutput output = rumble_enabled ? s->rdp->rumble_output(s->gpu) : (RecompRumbleOutput){0};
+        recomp_input_set_rumble(s->rt, 0, &output);
+    }
     return true;
+}
+
+void recomp_renderer_enable_rumble(bool enabled) {
+    rumble_enabled = enabled;
 }
 
 bool recomp_renderer_capture(RecompRenderer *s, const char *path) {
@@ -333,10 +357,13 @@ void recomp_renderer_destroy(RecompRenderer *s) {
         wait_draw(s);
         if (s->rt->dp_renderer == s) {
             s->rt->submit_dp_buffer = NULL;
+            s->rt->submit_dp_words = NULL;
             s->rt->dp_renderer = NULL;
         }
         if (s->registered)
             recomp_task_service_remove(s->rt, s);
+        if (HAS_RDP_CALLBACK(s->rdp, rumble_output))
+            recomp_input_set_rumble(s->rt, 0, NULL);
         recomp_rsp_destroy(&s->rsp);
         s->rdp->destroy(s->gpu);
         free(s);
@@ -353,6 +380,26 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *s, const RecompFrameb
     wait_draw(s);
     if (s->rdp->set_framebuffer_sizes)
         s->rdp->set_framebuffer_sizes(s->gpu, sizes, count);
+}
+
+static bool execute_dp_words(RecompRenderer *s, const uint32_t *words, size_t count) {
+    RECOMP_STAT_ADD(s->rt, raw_dp_buffers, 1);
+    RECOMP_STAT_ADD(s->rt, rdp_words, count);
+    s->rdp->submit(s->gpu, words, count, true);
+    /* The caller consumes FULLSYNC and the color image on return. */
+    uint64_t elapsed, cpu;
+    s->rdp->collect(s->gpu, &elapsed, &cpu);
+    recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS, elapsed, 1);
+    if (cpu)
+        recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS_CPU, cpu, 1);
+    s->graphics_tasks++;
+    return s->rdp->full_sync(s->gpu);
+}
+
+static bool submit_dp_words(void *opaque, const uint32_t *words, size_t count) {
+    RecompRenderer *s = opaque;
+    wait_draw(s);
+    return execute_dp_words(s, words, count);
 }
 
 static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes) {
@@ -373,18 +420,9 @@ static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes) {
             words[i] = recomp_ram_load32(s->rt->rdram, physical + (uint32_t)i * 4);
 #endif
     }
-    RECOMP_STAT_ADD(s->rt, raw_dp_buffers, 1);
-    RECOMP_STAT_ADD(s->rt, rdp_words, count);
-    s->rdp->submit(s->gpu, words, count, true);
-    /* The raw DPC caller consumes FULLSYNC and the color image on return. */
-    uint64_t elapsed, cpu;
-    s->rdp->collect(s->gpu, &elapsed, &cpu);
-    recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS, elapsed, 1);
-    if (cpu)
-        recomp_timing_add(s->rt, RECOMP_TIMING_GRAPHICS_CPU, cpu, 1);
+    bool full_sync = execute_dp_words(s, words, count);
     free(words);
-    s->graphics_tasks++;
-    return s->rdp->full_sync(s->gpu);
+    return full_sync;
 }
 
 bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end, const RecompViRegisters *vi,
@@ -399,7 +437,7 @@ bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end,
 }
 
 void recomp_renderer_mouse_mode(RecompRenderer *s, bool enabled, bool gameplay) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.mouse_enabled = enabled;
     s->input_config.mouse_gameplay = gameplay;
     if (s->rdp->set_input_config)
@@ -407,59 +445,59 @@ void recomp_renderer_mouse_mode(RecompRenderer *s, bool enabled, bool gameplay) 
 }
 
 RecompMouseFrame recomp_renderer_mouse_frame(RecompRenderer *s) {
-    wait_draw(s);
+    service_display(s);
     return s->rdp->mouse_frame ? s->rdp->mouse_frame(s->gpu) : (RecompMouseFrame){0};
 }
 
 void recomp_renderer_separate_mouse_actions(RecompRenderer *s, bool enabled) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.separate_mouse_actions = enabled;
     if (s->rdp->set_input_config)
         s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_menu_confirm(RecompRenderer *s, uint16_t buttons) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.menu_confirm = buttons;
     if (s->rdp->set_input_config)
         s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_keyboard_c_buttons(RecompRenderer *s, bool enabled) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.keyboard_c_buttons = enabled;
     if (s->rdp->set_input_config)
         s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_wasd_stick(RecompRenderer *s, bool enabled) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.wasd_stick = enabled;
     if (s->rdp->set_input_config)
         s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_gamepad_camera_mode(RecompRenderer *s, bool enabled) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.gamepad_camera = enabled;
     if (s->rdp->set_input_config)
         s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 RecompCameraStick recomp_renderer_camera_stick(RecompRenderer *s) {
-    wait_draw(s);
+    service_display(s);
     return s->rdp->camera_stick ? s->rdp->camera_stick(s->gpu) : (RecompCameraStick){0};
 }
 
 void recomp_renderer_set_fov_hook(RecompRenderer *s, void (*adjust)(int)) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.fov_adjust = adjust;
     if (s->rdp->set_input_config)
         s->rdp->set_input_config(s->gpu, &s->input_config);
 }
 
 void recomp_renderer_set_aspect_hook(RecompRenderer *s, bool (*update)(void *, float), void *userdata) {
-    wait_draw(s);
+    service_display(s);
     s->input_config.aspect_update = update;
     s->input_config.aspect_userdata = userdata;
     if (s->rdp->set_input_config)

@@ -297,6 +297,8 @@ def discover(rom: bytes, profile: dict) -> dict:
         if key in replacements:
             raise RecompError(f"duplicate native replacement: {hook['symbol']}")
         replacements[key] = (size, hook.get('kind'))
+        for address, (callee_section, _) in hook.get('guest_callees', {}).items():
+            add_entry(address, origin='direct-call', preferred=callee_section)
         # A complete catalog match establishes the shared handler's ABI. Its
         # thread entry is a deferred function call even though native OS bodies
         # are deliberately excluded from translated-callee dataflow analysis.
@@ -340,6 +342,9 @@ def discover(rom: bytes, profile: dict) -> dict:
         partial = table.get('partial', False)
         if type(partial) is not bool:
             raise RecompError('partial dispatch table flag must be boolean')
+        restrict_targets = table.get('restrict_targets', False)
+        if type(restrict_targets) is not bool or (restrict_targets and (kind != 'call' or partial)):
+            raise RecompError('invalid restricted function table')
         if partial:
             call = read(table['pc'])
             if (kind != 'call' or not dynamic_calls or inventory is not None or not targets
@@ -353,6 +358,7 @@ def discover(rom: bytes, profile: dict) -> dict:
         table_transfers.append(dict(pc=table['pc'], expected_word=table['expected_word'], kind=kind,
                                     targets=targets, table_vram=address, table_count=count,
                                     table_indices=indexes, table_sha256=table['sha256'], section=section['name'],
+                                    **({'restrict_targets': True} if restrict_targets else {}),
                                     **({'table_stride': stride, 'table_field_offset': field, 'nullable': nullable}
                                        if stride != 4 or nullable else {})))
     for transfer in [*config.get('transfers', []), *table_transfers]:
@@ -547,7 +553,7 @@ def discover(rom: bytes, profile: dict) -> dict:
                 continue
             if i.opcode in ('jr', 'jalr'):
                 override = transfers.get(pc)
-                if i.opcode=='jalr' and dynamic_calls:
+                if i.opcode == 'jalr' and dynamic_calls and not (override and override.get('restrict_targets')):
                     if override and override['kind']!='call':
                         error(pc,'indirect call metadata kind mismatch');continue
                     if override:

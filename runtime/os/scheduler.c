@@ -69,7 +69,7 @@ struct RecompScheduler {
     struct {
         NativeQueue *queue;
         uint32_t message;
-    } events[RECOMP_OS_EVENTS];
+    } events[RECOMP_OS_RDB_EVENTS];
 
     atomic_flag pending_lock;
     uint32_t pending[PENDING_EVENTS];
@@ -483,6 +483,16 @@ static void deliver_events(Runtime *rt) {
     }
 }
 
+static void poll_software_interrupts(Runtime *rt) {
+    for (unsigned index = 2; index && rt->software_interrupts; index--) {
+        unsigned event = index - 1;
+        uint32_t mask = RECOMP_CAUSE_SW1 << event;
+        if ((rt->software_interrupts & mask) && recomp_scheduler_interrupt_enabled(rt, mask) &&
+            recomp_event_post(rt, event))
+            rt->software_interrupts &= ~mask;
+    }
+}
+
 static void poll_on_host(Runtime *rt, void *unused) {
     (void)unused;
     RecompScheduler *s = scheduler(rt);
@@ -508,6 +518,7 @@ static void poll_on_host(Runtime *rt, void *unused) {
         if (rt->poll_io)
             rt->poll_io(rt);
     }
+    poll_software_interrupts(rt);
     deliver_events(rt);
     s->polling = false;
 #ifdef RECOMP_DEBUG
@@ -559,6 +570,9 @@ bool recomp_scheduler_init(Runtime *rt, const RecompSchedulerConfig *config) {
     }
     if (config->stop_before_count && !config->stop_before_entries)
         return false;
+    unsigned event_count = config->event_count ? config->event_count : RECOMP_OS_EVENTS;
+    if (event_count < RECOMP_OS_EVENTS || event_count > RECOMP_OS_RDB_EVENTS)
+        return false;
     recomp_ram_address(rt, config->thread_tail, 8);
     if (config->idle_thread) {
         if (config->idle_thread % 4)
@@ -570,13 +584,14 @@ bool recomp_scheduler_init(Runtime *rt, const RecompSchedulerConfig *config) {
         if (globals[i] % 4)
             return false;
         if (globals[i])
-            recomp_ram_address(rt, globals[i], i == 3 ? RECOMP_OS_EVENTS * 8 : 4);
+            recomp_ram_address(rt, globals[i], i == 3 ? event_count * 8 : 4);
     }
     RecompScheduler *s = calloc(1, sizeof(*s));
     if (!s)
         return false;
     s->owner = &owner_identity;
     s->config = *config;
+    s->config.event_count = event_count;
     s->pending_lock = (atomic_flag)ATOMIC_FLAG_INIT;
     rt->scheduler = s;
     rt->destroy_scheduler = recomp_scheduler_destroy;
@@ -585,7 +600,7 @@ bool recomp_scheduler_init(Runtime *rt, const RecompSchedulerConfig *config) {
     recomp_store(rt, config->thread_tail, 0, 4);
     recomp_store(rt, config->thread_tail + 4, UINT32_MAX, 4);
     if (config->event_table)
-        for (unsigned i = 0; i < RECOMP_OS_EVENTS * 8; i++)
+        for (unsigned i = 0; i < event_count * 8; i++)
             recomp_store(rt, config->event_table + i, 0, 1);
     sync_guest(rt);
     return true;
@@ -1029,7 +1044,7 @@ int32_t recomp_queue_peek(Runtime *rt, uint32_t object, uint32_t *message) {
 void recomp_event_bind(Runtime *rt, uint32_t event, uint32_t object, uint32_t message) {
     RECOMP_LOG("queue", "bind event=%" PRIu32 " queue=0x%08" PRIx32 " message=0x%08" PRIx32, event, object, message);
     RecompScheduler *s = scheduler(rt);
-    if (event >= RECOMP_OS_EVENTS)
+    if (event >= s->config.event_count)
         recomp_fail("invalid OS event", event);
     s->events[event].queue = object ? queue(rt, object) : NULL;
     s->events[event].message = message;
@@ -1039,9 +1054,19 @@ void recomp_event_bind(Runtime *rt, uint32_t event, uint32_t object, uint32_t me
     }
 }
 
+bool recomp_scheduler_interrupt_enabled(Runtime *rt, uint32_t mask) {
+    if (rt->interrupts_disabled || (rt->interrupt_mask & mask) != mask)
+        return false;
+    RecompScheduler *s = rt->scheduler;
+    if (!s || s->current)
+        return true;
+    NativeThread *next = best(s, RECOMP_READY, NULL, NULL);
+    return !next || (!next->interrupts_disabled && (next->interrupt_mask & mask) == mask);
+}
+
 bool recomp_event_post(Runtime *rt, uint32_t event) {
     RecompScheduler *s = rt->scheduler;
-    if (!s || event >= RECOMP_OS_EVENTS)
+    if (!s || event >= s->config.event_count)
         return false;
     lock_pending(s);
     bool accepted = s->pending_count < PENDING_EVENTS;

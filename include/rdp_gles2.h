@@ -38,6 +38,7 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *, uint8_t *rdram, size_t ram_size
 bool recomp_rdp_gles2_present(RecompRDPGles2 *);
 bool recomp_rdp_gles2_capture(RecompRDPGles2 *, const char *path);
 bool recomp_rdp_gles2_input(RecompRDPGles2 *, RecompPad *);
+RecompRumbleOutput recomp_rdp_gles2_rumble_output(RecompRDPGles2 *);
 void recomp_rdp_gles2_set_input_config(RecompRDPGles2 *, const RecompGles2InputConfig *);
 RecompMouseFrame recomp_rdp_gles2_mouse_frame(RecompRDPGles2 *);
 RecompCameraStick recomp_rdp_gles2_camera_stick(RecompRDPGles2 *);

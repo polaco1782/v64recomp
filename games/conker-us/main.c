@@ -17,7 +17,6 @@ typedef struct Game {
     uint8_t *rom;
     uint64_t now_ns, wall_origin, next_ns;
     bool reached_graphics;
-    uint32_t boot_status;
     jmp_buf boot_return;
     bool booting;
 } Game;
@@ -171,20 +170,6 @@ void recomp_conker_unmap_range(Runtime *rt, MipsContext *ctx) {
         recomp_unmap_page(rt, i);
 }
 
-void recomp_conker_get_status(Runtime *rt, MipsContext *ctx) {
-    Game *game = (Game *)rt;
-    mips_reg_v0(ctx) = mips_s32(game->boot_status);
-}
-
-void recomp_conker_set_status(Runtime *rt, MipsContext *ctx) {
-    Game *game = (Game *)rt;
-    uint32_t status = (uint32_t)mips_reg_a0(ctx);
-    recomp_game_require((status & 0x24000000) == 0x24000000, "Conker requires CU1 and independent FPRs", status);
-    game->boot_status = status;
-    ctx->fpu_fr1 = true;
-    rt->interrupts_disabled = !(status & 1);
-}
-
 void recomp_conker_rom_read(Runtime *rt, MipsContext *ctx) {
     uint32_t offset = (uint32_t)mips_reg_a0(ctx);
     uint32_t destination = (uint32_t)mips_reg_a1(ctx);
@@ -287,13 +272,13 @@ static void initialize_services(Runtime *rt) {
                          .cont_init_queue = 0x80042a78,
                          .cont_init_messages = 0x80042a90,
                          .cont_init_queue_capacity = 1};
-    RecompTaskBackend backend = {.userdata = game, .submit = submit};
+    RecompTaskBackend backend = {.userdata = game, .submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(rt, &io) && recomp_tasks_init(rt, &backend),
                         "Conker IO/tasks initialization failed", 0);
 }
 
 static void game_init(Game *game, const RecompGameOptions *options) {
-    *game = (Game){.options = *options, .boot_status = 0x34000001};
+    *game = (Game){.options = *options};
     Runtime *rt = &game->runtime;
     recomp_game_require(recomp_runtime_init(rt, BOOT_RAM_SIZE, recomp_functions, recomp_function_count,
                                             recomp_boot_sections, recomp_section_count),
@@ -316,12 +301,17 @@ static void game_init(Game *game, const RecompGameOptions *options) {
         recomp_renderer_keyboard_c_buttons(game->renderer, true);
         recomp_renderer_mouse_mode(game->renderer, true, true);
     }
-    MipsContext boot = {.fcr31 = 0x01000800, .fpu_fr1 = true};
+    /* The cartridge enters boot with Status 0x34000001. */
+    MipsContext boot = {.fcr31 = 0x01000800, .fpu_fr1 = true, .cpu_cu0 = true};
     boot.gpr[31] = mips_s32(0xf0000000);
+    const uint32_t cpu_mask_bits = 0xff00;
+    uint32_t owner_cpu_mask = rt->interrupt_mask & cpu_mask_bits;
+    rt->interrupt_mask &= ~cpu_mask_bits;
     game->booting = true;
     if (!setjmp(game->boot_return))
         recomp_lookup(rt, BOOT_ENTRY)(rt, &boot);
     game->booting = false;
+    rt->interrupt_mask = (rt->interrupt_mask & ~cpu_mask_bits) | owner_cpu_mask;
     game->next_ns = recomp_game_monotonic();
 }
 

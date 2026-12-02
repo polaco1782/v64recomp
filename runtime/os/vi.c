@@ -11,6 +11,8 @@ enum {
     VI_STATE_REPEATLINE = 0x40,
     VI_STATE_FADE = 0x80,
     VI_CTRL_SERRATE = 0x40,
+    VI_CTRL_ANTIALIAS = 0x300,
+    VI_CTRL_DITHER_FILTER = 0x10000,
 };
 
 RecompViState recomp_vi_state(Runtime *rt) {
@@ -252,13 +254,10 @@ void recomp_os_vi_swap_context_offset_gcc(Runtime *rt, MipsContext *ctx, uint32_
     apply_vi_context(rt, next_global, offset_global, true);
 }
 
-// Initialize the VI manager with black output and schedule its first retrace.
-void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)ctx;
+static bool create_vi_manager(Runtime *rt) {
     RecompPlatform *p = platform(rt);
     if (p->vi.manager_created)
-        return;
+        return false;
     uint64_t now = recomp_count64(rt);
     if (p->config.vi_period_ticks > UINT64_MAX - now)
         recomp_fail("VI schedule exhausted", 0);
@@ -266,6 +265,21 @@ void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
     p->vi.black = true;
     p->vi_pending_flags = VI_STATE_BLACK;
     p->next_vi = now + p->config.vi_period_ticks;
+    return true;
+}
+
+// Initialize the VI manager with black output and schedule its first retrace.
+void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)ctx;
+    create_vi_manager(rt);
+}
+
+// Initialize the VI manager and latch its linked SDK contexts on the first call.
+void recomp_os_create_vi_manager_with_init(Runtime *rt, MipsContext *ctx, RecompFunction initialize) {
+    RECOMP_TRACE_OS(rt, ctx);
+    if (create_vi_manager(rt))
+        initialize(rt, ctx);
 }
 
 // Select the pending video mode and reset its control settings to the mode defaults.
@@ -350,17 +364,19 @@ void recomp_os_vi_set_special_features(Runtime *rt, MipsContext *ctx) {
     RecompPlatform *p = platform(rt);
     uint32_t next = vi_next_context(rt);
     uint32_t ctrl = next ? recomp_load32(rt, next + 12) : p->vi.special_features;
-    uint32_t flags = mips_reg_a0(ctx), bits[] = {8, 4, 16, UINT32_C(0x10000)};
-    for (unsigned i = 0; i < 4; i++) {
+    uint32_t flags = mips_reg_a0(ctx), bits[] = {8, 4, 16};
+    for (unsigned i = 0; i < 3; i++) {
         if (flags & (1u << (i * 2)))
             ctrl |= bits[i];
         if (flags & (2u << (i * 2)))
             ctrl &= ~bits[i];
     }
     if (flags & 0x40)
-        ctrl &= ~UINT32_C(0x300);
-    if (flags & 0x80)
-        ctrl |= (next ? recomp_load32(rt, recomp_load32(rt, next + 8) + 4) : p->mode_ctrl) & UINT32_C(0x300);
+        ctrl = (ctrl | VI_CTRL_DITHER_FILTER) & ~(uint32_t)VI_CTRL_ANTIALIAS;
+    if (flags & 0x80) {
+        uint32_t mode_ctrl = next ? recomp_load32(rt, recomp_load32(rt, next + 8) + 4) : p->mode_ctrl;
+        ctrl = (ctrl & ~(uint32_t)VI_CTRL_DITHER_FILTER) | (mode_ctrl & VI_CTRL_ANTIALIAS);
+    }
     if (next) {
         recomp_store32(rt, next + 12, ctrl);
         vi_set_flags(rt, next, VI_CONTROL_UPDATED);
@@ -414,6 +430,14 @@ void recomp_os_vi_get_next_framebuffer(Runtime *rt, MipsContext *ctx) {
     mips_reg_v0(ctx) = mips_s32((next ? recomp_load32(rt, next + 4) : platform(rt)->vi.framebuffer));
 }
 
+// Read the framebuffer from the SDK's linked current or pending VI context.
+void recomp_os_vi_get_framebuffer_at(Runtime *rt, MipsContext *ctx, uint32_t context_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t framebuffer = recomp_load32(rt, recomp_load32(rt, context_global) + 4);
+    recomp_checkpoint(rt);
+    mips_reg_v0(ctx) = mips_s32(framebuffer);
+}
+
 // Return the type byte from the selected guest video mode.
 void recomp_os_vi_get_current_mode(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
@@ -452,7 +476,7 @@ void recomp_vi_poll(Runtime *rt, uint64_t now) {
     if (p->config.current_time)
         recomp_store(rt, p->config.current_time, recomp_get_time(rt), 8);
     if (p->config.base_counter)
-        recomp_store(rt, p->config.base_counter, (uint32_t)now, 4);
+        recomp_store(rt, p->config.base_counter, recomp_cpu_count_at(rt, now), 4);
     /* A host stall (such as reloading textures) must not replay a queue full
      * of old VI notifications before pending SP/DP completions are delivered.
      * Those completions share the game's scheduler queue and can be lost,

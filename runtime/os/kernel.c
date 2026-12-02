@@ -1,6 +1,89 @@
 #include "runtime.h"
 #include "runtime_debug.h"
 
+// Skip an SDK call with no native side effects. Its checked binding supplies any return value.
+void recomp_os_skip(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    (void)ctx;
+}
+
+enum {
+    CPU_STATUS_IE = 0x00000001,
+    CPU_STATUS_IM = 0x0000ff00,
+    CPU_STATUS_FR = 0x04000000,
+    CPU_STATUS_CU0 = 0x10000000,
+    CPU_STATUS_CU1 = 0x20000000,
+};
+
+static void interrupt_checkpoint(Runtime *rt) {
+    if (recomp_checkpoint_due(rt, (rt->software_interrupts & rt->interrupt_mask) != 0))
+        rt->checkpoint(rt);
+}
+
+// Read the SDK's CPU Status fields from the active native guest context.
+void recomp_os_get_sr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t status = CPU_STATUS_CU1 | (rt->interrupt_mask & CPU_STATUS_IM);
+    if (ctx->cpu_cu0)
+        status |= CPU_STATUS_CU0;
+    if (ctx->fpu_fr1)
+        status |= CPU_STATUS_FR;
+    if (!rt->interrupts_disabled)
+        status |= CPU_STATUS_IE;
+    mips_reg_v0(ctx) = mips_s32(status);
+}
+
+// Apply a kernel-mode Status write to the scheduler's CPU interrupt bits.
+void recomp_os_set_sr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    const uint32_t supported = CPU_STATUS_CU0 | CPU_STATUS_CU1 | CPU_STATUS_FR | CPU_STATUS_IM | CPU_STATUS_IE;
+    uint32_t status = (uint32_t)mips_reg_a0(ctx);
+    bool fr1 = (status & CPU_STATUS_FR) != 0;
+    if ((status & ~supported) || !(status & CPU_STATUS_CU1) || fr1 != ctx->fpu_fr1)
+        recomp_fail("CPU Status write requires unsupported privileged state", status);
+    ctx->cpu_cu0 = (status & CPU_STATUS_CU0) != 0;
+    bool was_disabled = rt->interrupts_disabled;
+    uint32_t old_mask = rt->interrupt_mask;
+    const uint32_t cpu_bits = CPU_STATUS_IM | CPU_STATUS_IE;
+    rt->interrupt_mask = (old_mask & ~cpu_bits) | (status & cpu_bits);
+    rt->interrupts_disabled = !(status & CPU_STATUS_IE);
+    if (!rt->interrupts_disabled && (was_disabled || (status & CPU_STATUS_IM & ~old_mask)))
+        interrupt_checkpoint(rt);
+}
+
+// Read the timer and software interrupt requests pending in the native runtime.
+void recomp_os_get_cause(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t cause = rt->software_interrupts;
+    if (recomp_cpu_compare_pending(rt))
+        cause |= RECOMP_CAUSE_COUNTER;
+    mips_reg_v0(ctx) = mips_s32(cause);
+}
+
+// Replace the two writable software interrupt bits in Cause.
+void recomp_os_set_cause(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    rt->software_interrupts = (uint32_t)mips_reg_a0(ctx) & (RECOMP_CAUSE_SW1 | RECOMP_CAUSE_SW2);
+    if (rt->software_interrupts & rt->interrupt_mask)
+        recomp_yield_checkpoint(rt);
+}
+
+// Return the current guest floating-point control and status flags.
+void recomp_os_get_fpc_csr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    mips_reg_v0(ctx) = mips_s32(ctx->fcr31);
+}
+
+// Return the previous guest FCR31 and apply the requested new control flags.
+void recomp_os_set_fpc_csr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    mips_reg_v0(ctx) = mips_s32(ctx->fcr31);
+    mips_fp_set_control(ctx, (uint32_t)mips_reg_a0(ctx));
+}
+
 // Disable guest interrupts and return the previous enable bit.
 void recomp_os_disable_int(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
@@ -13,7 +96,19 @@ void recomp_os_restore_int(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     rt->interrupts_disabled = !(mips_reg_a0(ctx) & 1);
     if (!rt->interrupts_disabled)
-        recomp_checkpoint(rt);
+        interrupt_checkpoint(rt);
+}
+
+// Store the handler and stack for an SDK hardware interrupt while interrupts are disabled.
+void recomp_os_set_hw_intr_routine_at(Runtime *rt, MipsContext *ctx, uint32_t table) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t slot = table + (uint32_t)mips_reg_a0(ctx) * 8;
+    uint32_t handler = mips_reg_a1(ctx), stack = mips_reg_a2(ctx);
+    recomp_os_disable_int(rt, ctx);
+    recomp_store32(rt, slot, handler);
+    recomp_store32(rt, slot + 4, stack);
+    mips_reg_a0(ctx) = mips_reg_v0(ctx);
+    recomp_os_restore_int(rt, ctx);
 }
 
 // Return the previous mask and apply the globally allowed CPU and RCP interrupt bits, preserving Status.IE.
@@ -28,7 +123,28 @@ void recomp_os_set_int_mask_at(Runtime *rt, MipsContext *ctx, uint32_t global_ad
     rt->interrupt_mask = (mips_reg_a0(ctx) & global & UINT32_C(0x003fff00)) | enabled;
     mips_reg_v0(ctx) = mips_s32((previous | rcp));
     if (enabled)
-        recomp_checkpoint(rt);
+        interrupt_checkpoint(rt);
+}
+
+static void update_global_int_mask(Runtime *rt, MipsContext *ctx, uint32_t address, uint32_t keep, uint32_t set) {
+    recomp_os_disable_int(rt, ctx);
+    uint64_t enabled = mips_reg_v0(ctx);
+    recomp_store32(rt, address, (recomp_load32(rt, address) & keep) | set);
+    mips_reg_a0(ctx) = enabled;
+    recomp_os_restore_int(rt, ctx);
+}
+
+// Enable the requested bits in the SDK's global interrupt mask.
+void recomp_os_set_global_int_mask(Runtime *rt, MipsContext *ctx, uint32_t global_address) {
+    RECOMP_TRACE_OS(rt, ctx);
+    update_global_int_mask(rt, ctx, global_address, UINT32_MAX, (uint32_t)mips_reg_a0(ctx));
+}
+
+// Clear requested global mask bits while preserving CPU IE and the RCP interrupt line.
+void recomp_os_reset_global_int_mask(Runtime *rt, MipsContext *ctx, uint32_t global_address) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t keep = ~(uint32_t)mips_reg_a0(ctx) | UINT32_C(0x401);
+    update_global_int_mask(rt, ctx, global_address, keep, 0);
 }
 
 // Initialize a stopped guest thread with its entry point, argument, stack and priority.
@@ -109,6 +225,12 @@ void recomp_os_release_access(Runtime *rt, MipsContext *ctx, uint32_t queue) {
     mips_reg_v0(ctx) = mips_s32(recomp_queue_send(rt, queue, 0, RECOMP_MESG_NOBLOCK, false));
 }
 
+// Return the device access token, waiting for queue space when the SDK calls for a blocking send.
+void recomp_os_release_access_blocking(Runtime *rt, MipsContext *ctx, uint32_t queue) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(recomp_queue_send(rt, queue, 0, RECOMP_MESG_BLOCK, false));
+}
+
 static int32_t create_access_queue(Runtime *rt, uint32_t initialized, uint32_t queue, uint32_t messages) {
     recomp_store32(rt, initialized, 1);
     recomp_queue_create(rt, queue, messages, 1);
@@ -157,4 +279,101 @@ void recomp_os_recv_mesg(Runtime *rt, MipsContext *ctx) {
 void recomp_os_set_event_mesg(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     recomp_event_bind(rt, mips_reg_a0(ctx), mips_reg_a1(ctx), mips_reg_a2(ctx));
+}
+
+enum {
+    SCHED_INTERRUPT_QUEUE = 0x40,
+    SCHED_COMMAND_QUEUE = 0x78,
+    SCHED_THREAD = 0xb0,
+    SCHED_CLIENTS = 0x260,
+};
+
+static void create_scheduler(Runtime *rt, MipsContext *ctx, uint32_t modes, uint32_t worker, uint32_t start_return,
+                             RecompFunction start_thread, uint32_t frame_size) {
+    uint32_t object = mips_reg_a0(ctx), thread_stack = mips_reg_a1(ctx);
+    int32_t priority = mips_i32(mips_reg_a2(ctx));
+    uint8_t mode = mips_reg_a3(ctx);
+    uint64_t sp = mips_reg_sp(ctx), ra = mips_reg_ra(ctx);
+    uint32_t interrupts = object + SCHED_INTERRUPT_QUEUE, thread = object + SCHED_THREAD;
+    mips_reg_sp(ctx) = mips_s32((uint32_t)sp - frame_size);
+
+    recomp_store16(rt, object, 1);
+    recomp_fill_ram(rt, object + SCHED_CLIENTS, 0, 0x20);
+    recomp_store16(rt, object + 0x20, 4);
+    uint32_t retraces = recomp_load8(rt, (uint32_t)sp + 0x13);
+    recomp_queue_create(rt, interrupts, object + 0x58, 8);
+    recomp_queue_create(rt, object + SCHED_COMMAND_QUEUE, object + 0x90, 8);
+
+    mips_reg_a0(ctx) = 254;
+    recomp_os_create_vi_manager(rt, ctx);
+    mips_reg_a0(ctx) = mips_s32(modes + 80 * mode);
+    recomp_os_vi_set_mode(rt, ctx);
+    mips_reg_a0(ctx) = 1;
+    recomp_os_vi_black(rt, ctx);
+    recomp_event_bind(rt, 4, interrupts, 0x29b);
+    recomp_event_bind(rt, 9, interrupts, 0x29c);
+    recomp_event_bind(rt, 14, interrupts, 0x29d);
+    mips_reg_a0(ctx) = mips_s32(interrupts);
+    mips_reg_a1(ctx) = 0x29a;
+    mips_reg_a2(ctx) = retraces;
+    recomp_os_vi_set_event(rt, ctx);
+
+    recomp_thread_create(rt, thread, 4, worker, object, thread_stack, priority);
+    mips_reg_a0(ctx) = mips_s32(thread);
+    mips_reg_a1(ctx) = 4;
+    mips_reg_a2(ctx) = mips_s32(worker);
+    mips_reg_a3(ctx) = mips_s32(object);
+    mips_reg_ra(ctx) = mips_s32(start_return);
+    start_thread(rt, ctx);
+    mips_reg_ra(ctx) = ra;
+    mips_reg_sp(ctx) = sp;
+}
+
+// Initialize the SDK scheduler and start its worker using native queues and events.
+void recomp_os_create_scheduler(Runtime *rt, MipsContext *ctx, uint32_t modes, uint32_t worker, uint32_t start_return,
+                                RecompFunction start_thread) {
+    RECOMP_TRACE_OS(rt, ctx);
+    create_scheduler(rt, ctx, modes, worker, start_return, start_thread, 0x38);
+}
+
+// Initialize the SDK scheduler with the smaller guest frame used by this variant.
+void recomp_os_create_scheduler_small_frame(Runtime *rt, MipsContext *ctx, uint32_t modes, uint32_t worker,
+                                            uint32_t start_return, RecompFunction start_thread) {
+    RECOMP_TRACE_OS(rt, ctx);
+    create_scheduler(rt, ctx, modes, worker, start_return, start_thread, 0x28);
+}
+
+// Register a scheduler client while its event interrupts are masked.
+void recomp_os_sc_add_client(Runtime *rt, MipsContext *ctx, RecompFunction set_mask) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t head = (uint32_t)mips_reg_a0(ctx) + SCHED_CLIENTS;
+    uint32_t client = mips_reg_a1(ctx), queue = mips_reg_a2(ctx);
+    mips_reg_a0(ctx) = 1;
+    set_mask(rt, ctx);
+    uint64_t previous_mask = mips_reg_v0(ctx);
+    recomp_store32(rt, client + 4, queue);
+    recomp_store32(rt, client, recomp_load32(rt, head));
+    recomp_store32(rt, head, client);
+    mips_reg_a0(ctx) = previous_mask;
+    set_mask(rt, ctx);
+}
+
+// Unlink a scheduler client while its event interrupts are masked.
+void recomp_os_sc_remove_client(Runtime *rt, MipsContext *ctx, RecompFunction set_mask) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t link = (uint32_t)mips_reg_a0(ctx) + SCHED_CLIENTS;
+    uint32_t client = mips_reg_a1(ctx), next = recomp_load32(rt, link);
+    mips_reg_a0(ctx) = 1;
+    set_mask(rt, ctx);
+    uint64_t previous_mask = mips_reg_v0(ctx);
+    while (next) {
+        if (next == client) {
+            recomp_store32(rt, link, recomp_load32(rt, client));
+            break;
+        }
+        link = next;
+        next = recomp_load32(rt, link);
+    }
+    mips_reg_a0(ctx) = previous_mask;
+    set_mask(rt, ctx);
 }

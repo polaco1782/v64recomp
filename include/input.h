@@ -22,6 +22,7 @@ typedef struct RecompCameraStick {
 RecompInput *recomp_input_create(void);
 void recomp_input_destroy(RecompInput *);
 void recomp_input_poll(RecompInput *, RecompPad *, RecompCameraStick *camera);
+RecompRumbleOutput recomp_input_rumble_output(RecompInput *);
 /* Compute the digital stick from SDL's current scancode array. This does not
  * change buttons or merge gamepads. Arrows are reserved for C-buttons only
  * when arrows_are_c_buttons is set. */

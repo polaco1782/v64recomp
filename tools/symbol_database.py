@@ -33,18 +33,46 @@ def body_identity(record: dict) -> dict:
     return dict(body_size=size, sha256=digest, expected_words=words)
 
 
+def normalize_rom_locations(locations: list) -> list[dict]:
+    if not isinstance(locations, list) or not locations:
+        raise RecompError('native ROM locations must be a nonempty list')
+    keys = set()
+    for location in locations:
+        if not isinstance(location, dict) or set(location) != {'rom_sha1', 'section', 'vram'}:
+            raise RecompError('native ROM location requires a cartridge SHA-1, section and address')
+        digest = location['rom_sha1']
+        section = name(location['section'], 'native ROM section')
+        address = integer(location['vram'], 'native ROM address')
+        key = (digest, section, address)
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{40}', digest) or address % 4 or key in keys:
+            raise RecompError('invalid or duplicate native ROM location')
+        keys.add(key)
+    return [dict(rom_sha1=digest, section=section, vram=address) for digest, section, address in sorted(keys)]
+
+
+def matches_rom_location(signature: dict, rom_sha1: str | None, section: str, address: int) -> bool:
+    locations = signature.get('rom_locations')
+    return locations is None or dict(rom_sha1=rom_sha1, section=section, vram=address) in locations
+
+
 def normalize_native(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid native signature')
     if set(record) - {'handler', 'body_size', 'sha256', 'expected_words', 'notes', 'address_offsets', 'jal_callees',
-                      'local_jump_targets', 'jal_body', 'jal_offsets', 'callee_function', 'allow_boot_callees',
-                      'alternate_entry'}:
+                      'local_jump_targets', 'jal_body', 'jal_offsets', 'callee_function', 'callee_functions', 'allow_boot_callees',
+                      'alternate_entry', 'skip_return', 'callee_return', 'rom_locations'}:
         raise RecompError('unknown native signature fields')
     handler = record.get('handler')
     if not isinstance(handler, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', handler):
         raise RecompError('invalid native handler')
     result = dict(handler=handler, **body_identity(record))
     size = result['body_size']
+    if 'rom_locations' in record:
+        result['rom_locations'] = normalize_rom_locations(record['rom_locations'])
+    if 'skip_return' in record:
+        if handler != 'recomp_os_skip' or record['skip_return'] not in ('zero', 'a1'):
+            raise RecompError('invalid skipped OS return value')
+        result['skip_return'] = record['skip_return']
     if 'alternate_entry' in record:
         entry = record['alternate_entry']
         if not isinstance(entry, dict) or set(entry) != {'offset', 'handler'}:
@@ -83,7 +111,11 @@ def normalize_native(record: dict) -> dict:
             raise RecompError('native JAL callees must be a nonempty list within the body')
         result['jal_callees'] = []
         for callee in callees:
-            if isinstance(callee, dict):
+            if isinstance(callee, dict) and set(callee) == {'body_size', 'sha256'}:
+                count = integer(callee['body_size'], 'guest callee body size')
+                if not count or count % 4 or not isinstance(callee['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', callee['sha256']):
+                    raise RecompError('guest JAL callee requires a complete body fingerprint')
+            elif isinstance(callee, dict):
                 if (set(callee) != {'symbol', 'handler'} or not isinstance(callee['handler'], str)
                         or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*', callee['handler'])):
                     raise RecompError('native JAL callee requires a symbol and a C handler')
@@ -107,6 +139,19 @@ def normalize_native(record: dict) -> dict:
         if type(index) is not int or not 0 <= index < len(result.get('jal_callees', [])):
             raise RecompError('native callee function must index a checked JAL target')
         result['callee_function'] = index
+    if 'callee_functions' in record:
+        indices = record['callee_functions']
+        if ('callee_function' in record or not isinstance(indices, list) or not indices or
+                any(type(i) is not int or not 0 <= i < len(result.get('jal_callees', [])) for i in indices) or
+                len(set(indices)) != len(indices)):
+            raise RecompError('native callee functions must index distinct checked JAL targets')
+        result['callee_functions'] = indices
+    if 'callee_return' in record:
+        index = record['callee_return']
+        callbacks = result.get('callee_functions', [result.get('callee_function')])
+        if type(index) is not int or index not in callbacks:
+            raise RecompError('native callee return address must identify a bound callback')
+        result['callee_return'] = index
     if 'address_offsets' in record:
         offsets = record['address_offsets']
         if not isinstance(offsets, list) or not offsets or len(offsets) % 2:
@@ -128,7 +173,9 @@ def normalize_native(record: dict) -> dict:
 def normalize_inline_load(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid inline load signature')
-    if 'address_offsets' in record or 'jal_callees' in record or 'jal_offsets' in record or 'local_jump_targets' in record or 'jal_body' in record or 'callee_function' in record or 'allow_boot_callees' in record or 'alternate_entry' in record:
+    if 'rom_locations' in record:
+        raise RecompError('ROM locations apply to native function replacements')
+    if 'address_offsets' in record or 'jal_callees' in record or 'jal_offsets' in record or 'local_jump_targets' in record or 'jal_body' in record or 'callee_function' in record or 'callee_functions' in record or 'allow_boot_callees' in record or 'alternate_entry' in record or 'skip_return' in record or 'callee_return' in record:
         raise RecompError('inline load cannot bind a native address argument or callees')
     body = normalize_native({k: v for k, v in record.items() if k != 'sites'})
     sites = record.get('sites')
@@ -155,13 +202,19 @@ def normalize_constant_access(record: dict) -> dict:
         raise RecompError('invalid constant word address or sites')
     sites = []
     for site in record['sites']:
-        if not isinstance(site, dict) or set(site) != {'offset', 'expected_word', 'value'}:
+        if not isinstance(site, dict) or set(site) not in (
+                {'offset', 'expected_word', 'value'}, {'offset', 'expected_word', 'discard'}):
             raise RecompError('invalid constant word access site')
         off = integer(site['offset'], 'constant access offset')
         word = integer(site['expected_word'], 'constant access instruction')
         if off % 4 or off >= result['body_size'] or word >> 26 not in (0x23, 0x2b):
             raise RecompError('invalid constant word instruction')
-        sites.append(dict(offset=off, expected_word=word, value=integer(site['value'], 'constant access value')))
+        if 'discard' in site:
+            if site['discard'] is not True or word >> 26 != 0x2b:
+                raise RecompError('only a checked word store can discard its value')
+            sites.append(dict(offset=off, expected_word=word, discard=True))
+        else:
+            sites.append(dict(offset=off, expected_word=word, value=integer(site['value'], 'constant access value')))
     return dict(result, address=address, sites=sorted(sites, key=lambda s: s['offset']))
 
 
@@ -257,8 +310,9 @@ def reorganize(database: dict) -> dict:
             identity = (record['body_size'], record['sha256'])
             owner = (symbol, record['handler'], tuple(record.get('address_offsets', [])),
                      tuple(record.get('jal_callees', [])), tuple(record.get('local_jump_targets', [])), record.get('jal_body'),
-                     record.get('callee_function'), record.get('allow_boot_callees', False), tuple(record.get('jal_offsets', [])),
-                     record.get('alternate_entry'))
+                     record.get('callee_function'), tuple(record.get('callee_functions', [])), record.get('allow_boot_callees', False), tuple(record.get('jal_offsets', [])),
+                     record.get('alternate_entry'), record.get('skip_return'), record.get('callee_return'),
+                     record.get('rom_locations'))
             if identity in native_owners and native_owners[identity] != owner:
                 raise RecompError('conflicting native bindings for a complete body')
             prefix = tuple(record['expected_words'])

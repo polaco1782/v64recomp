@@ -14,12 +14,6 @@ static RecompAudio *audio;
 static bool core_services, idle_configured;
 static uint64_t wall_origin;
 
-void recomp_banjo_get_sr(Runtime *rt, MipsContext *ctx) {
-    /* CPU interrupt-mask bits come from the current native scheduler thread.
-     * The guest executes with CU1 enabled, outside EXL/ERL. */
-    mips_reg_v0(ctx) = UINT32_C(0x20000000) | (rt->interrupt_mask & 0xff00u) | (rt->interrupts_disabled ? 0u : 1u);
-}
-
 void recomp_banjo_ucode_load(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(recomp_task_stats(rt).submissions == 0, "Banjo IPL3 RSP state requested after task execution",
                         0x80255c30);
@@ -144,7 +138,7 @@ int main(int argc, char **argv) {
         recomp_store(&rt, boot_parameters[n][0], boot_parameters[n][1], 4);
     services(&rt, false);
     RecompIOConfig io = {.connected_mask = 1, .eeprom_size = 512, .eeprom_path = options.save};
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend),
                         "Banjo IO/task initialization failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Banjo-Kazooie");

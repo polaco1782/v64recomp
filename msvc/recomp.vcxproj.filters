@@ -46,12 +46,6 @@
     <ClCompile Include="$(RecompRoot)backends\gles2\framebuffer.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>
-    <ClCompile Include="$(RecompRoot)backends\gles2\hq2x.c">
-      <Filter>Source Files\backends\gles2</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)backends\gles2\hq2x.h">
-      <Filter>Header Files\backends\gles2</Filter>
-    </ClInclude>
     <ClInclude Include="$(RecompRoot)backends\gles2\internal.h">
       <Filter>Header Files\backends\gles2</Filter>
     </ClInclude>
@@ -109,9 +103,9 @@
     <ClCompile Include="$(RecompRoot)backends\gles2\textures.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>
-    <ClInclude Include="$(RecompRoot)backends\gles2\tile.h">
-      <Filter>Header Files\backends\gles2</Filter>
-    </ClInclude>
+    <ClCompile Include="$(RecompRoot)backends\hq2x.c">
+      <Filter>Source Files\backends</Filter>
+    </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\input.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
@@ -136,6 +130,24 @@
     <ClCompile Include="$(RecompRoot)backends\rt64\plugin.cpp">
       <Filter>Source Files\backends\rt64</Filter>
     </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\software\plugin.c">
+      <Filter>Source Files\backends\software</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\software\rdp.c">
+      <Filter>Source Files\backends\software</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\software\rdp.h">
+      <Filter>Header Files\backends\software</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)backends\software\texture.c">
+      <Filter>Source Files\backends\software</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)backends\software\worker.c">
+      <Filter>Source Files\backends\software</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\software\worker.h">
+      <Filter>Header Files\backends\software</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)backends\torch_lights.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
@@ -196,6 +208,9 @@
     <ClInclude Include="$(RecompRoot)include\host.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
+    <ClInclude Include="$(RecompRoot)include\hq2x.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
     <ClInclude Include="$(RecompRoot)include\input.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
@@ -209,6 +224,9 @@
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="$(RecompRoot)include\rdp_plugin.h">
+      <Filter>Header Files\include</Filter>
+    </ClInclude>
+    <ClInclude Include="$(RecompRoot)include\rdp_tile.h">
       <Filter>Header Files\include</Filter>
     </ClInclude>
     <ClInclude Include="$(RecompRoot)include\rdp_triangle.h">
@@ -292,15 +310,39 @@
     <ClCompile Include="$(RecompRoot)runtime\os\ai.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\controller.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\controller_pak.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\eeprom.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\flash.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\os\io.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
+    <ClInclude Include="$(RecompRoot)runtime\os\io_internal.h">
+      <Filter>Header Files\runtime\os</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)runtime\os\kernel.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\leo.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\os\memory.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\pak_filesystem.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)runtime\os\pak_internal.h">
+      <Filter>Header Files\runtime\os</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)runtime\os\pi.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
@@ -310,6 +352,9 @@
     <ClInclude Include="$(RecompRoot)runtime\os\platform_internal.h">
       <Filter>Header Files\runtime\os</Filter>
     </ClInclude>
+    <ClCompile Include="$(RecompRoot)runtime\os\save.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\os\scheduler.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
@@ -320,6 +365,9 @@
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\os\vi.c">
+      <Filter>Source Files\runtime\os</Filter>
+    </ClCompile>
+    <ClCompile Include="$(RecompRoot)runtime\os\voice.c">
       <Filter>Source Files\runtime\os</Filter>
     </ClCompile>
     <ClCompile Include="$(RecompRoot)runtime\profiler.c">
@@ -564,6 +612,9 @@
     <Filter Include="Header Files\backends\gles2\texture_editor">
       <UniqueIdentifier>{A2E02B8D-FF4C-5EE4-8AA6-0C3F3E01BBF9}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\backends\software">
+      <UniqueIdentifier>{5976B3F5-F82A-572F-829A-D7D12483DD5A}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\cmake">
       <UniqueIdentifier>{F591A1D5-BCE9-5FF5-A942-7F8276F6DCEA}</UniqueIdentifier>
     </Filter>
@@ -605,6 +656,9 @@
     </Filter>
     <Filter Include="Source Files\backends\rt64">
       <UniqueIdentifier>{E7250266-A796-51BA-A498-51827E0861D4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\backends\software">
+      <UniqueIdentifier>{66722EBA-8B3D-5DE1-9544-922C9DC4169A}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\runtime">
       <UniqueIdentifier>{A3D86264-2A17-570D-952E-83E60C166BA8}</UniqueIdentifier>

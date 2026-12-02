@@ -160,6 +160,9 @@ void *create(const RecompRdpCreateInfo *info) {
             }
             s->app->userConfig.resolutionMultiplier = requested[0] - '0';
         }
+        s->app->userConfig.antialiasing = RT64::UserConfiguration::Antialiasing::MSAA4X;
+        s->app->userConfig.threePointFiltering = false;
+        s->app->enhancementConfig.textureLOD.scale = true;
         s->app->userConfig.refreshRate = RT64::UserConfiguration::RefreshRate::Manual;
         s->app->userConfig.refreshRateTarget = 60;
         // LLE triangles are already projected; expanding their vertices again
@@ -342,6 +345,10 @@ RecompCameraStick camera(void *opaque) {
     return recomp_sdl_input_camera_stick(static_cast<Backend *>(opaque)->controls);
 }
 
+RecompRumbleOutput rumble_output(void *opaque) {
+    return recomp_sdl_input_rumble_output(static_cast<Backend *>(opaque)->controls);
+}
+
 const RecompRdpPlugin api = [] {
     RecompRdpPlugin t{};
     t.abi = RECOMP_RDP_ABI_V1;
@@ -360,6 +367,7 @@ const RecompRdpPlugin api = [] {
     t.set_input_config = configure_input;
     t.mouse_frame = mouse;
     t.camera_stick = camera;
+    t.rumble_output = rumble_output;
     return t;
 }();
 } // namespace

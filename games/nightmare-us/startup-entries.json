@@ -4869,11 +4869,6 @@
       "sha256": "9efb2649962d2cad05c425ef47d4d589d19fd77896ebfdbbdfeab96314f79afd"
     },
     {
-      "vram": 2148014768,
-      "origin": "direct-jal",
-      "sha256": "faf8eb55f0eb39c05afc7af728f372269b0cb947735525a7d916d45672f7a212"
-    },
-    {
       "vram": 2148014784,
       "origin": "stack-prologue",
       "sha256": "6035c2a933189ec44e61659cc90b72ed1ab330b1583b89189fa29a16607d5586"

@@ -35,7 +35,6 @@ hooks = [
   {symbol = "osInitialize", vram = 0x7000d080, kind = "replace_function", handler = "recomp_ge_os_initialize", expected_words = [0x27bdffc0, 0xafbf001c, 0x240e0001]},
   {symbol = "osViRepeatLine", vram = 0x7000e260, kind = "replace_function", handler = "recomp_ge_vi_repeat_line", expected_words = [0x27bdffd8, 0xafbf001c, 0xafa40028, 0xc00617c, 0xafb00018, 0x93ae002b, 0x408025, 0x11c00007, 0x0, 0x3c0f8003, 0x8def8044, 0x95f80000, 0x37190040]},
   {symbol = "__osGetTLBHi", vram = 0x7000e880, kind = "replace_function", handler = "recomp_ge_tlb_hi", expected_words = [0x40840000, 0x0, 0x42000001]},
-  {symbol = "__osSetCompare", vram = 0x7001f8e0, kind = "replace_function", handler = "recomp_ge_set_compare", expected_words = [0x40845800, 0x3e00008, 0x0]},
 ]
 checkpoints = [
   {pc = 0x7000071c, expected_word = 0x1000ffff, kind = "yield", reason = "Yield the original GoldenEye idle loop"},

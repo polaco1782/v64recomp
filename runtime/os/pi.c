@@ -85,7 +85,9 @@ void recomp_pi_service(Runtime *rt) {
             uint32_t type = (uint32_t)recomp_load(rt, mb, 2);
             uint32_t handle = type == 15 || type == 16 ? (uint32_t)recomp_load(rt, mb + 20, 4) : 0;
             uint32_t base = handle ? (uint32_t)recomp_load(rt, handle + 12, 4) : UINT32_C(0xb0000000);
-            if ((base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram) {
+            if (type == 15 && recomp_flash_matches_handle(p, handle, base)) {
+                recomp_flash_dma_read(rt, address, offset, size);
+            } else if ((base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram) {
                 offset = ((base | offset) & UINT32_C(0x1fffffff)) - UINT32_C(0x08000000);
                 if (type != 15 && type != 16)
                     recomp_fail("unsupported SRAM DMA direction", mb);
@@ -135,13 +137,6 @@ static int32_t submit_pi(Runtime *rt, uint32_t mb) {
     return submission.result;
 }
 
-// Report that the emulated platform has no attached 64DD drive.
-void recomp_leo_drive_exist(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)rt;
-    mips_reg_v0(ctx) = 0; /* No 64DD device is attached to the native platform. */
-}
-
 /* __createSpeedParam is private to osInitialize. At cartridge boot IPL2
  * has configured domain 1 from the ROM header. Domain 2 is at reset. */
 void recomp_os_create_speed_param(Runtime *rt, MipsContext *ctx, uint32_t cart_type, uint32_t dom2_type) {
@@ -188,46 +183,80 @@ void recomp_os_drive_rom_init(Runtime *rt, MipsContext *ctx) {
     rom_handle(rt, ctx, platform(rt)->config.drive_handle, true);
 }
 
-static void init_disk_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head, uint32_t disk_handle,
-                             bool set_domain_and_speed) {
-    recomp_store8(rt, handle + 4, 2); /* 64DD disk, PI domain 2 */
-    recomp_store8(rt, handle + 5, 3); /* latency */
-    recomp_store8(rt, handle + 6, 6); /* page size */
-    recomp_store8(rt, handle + 7, 2); /* release */
-    recomp_store8(rt, handle + 8, 6); /* pulse */
-    if (set_domain_and_speed) {
-        recomp_store8(rt, handle + 9, 1);
-        recomp_store32(rt, handle + 16, 0);
-    }
-    recomp_store32(rt, handle + 12, UINT32_C(0xa5000000));
-    recomp_fill_ram(rt, handle + 20, 0, 0x60);
+static void init_linked_rom_handle(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head, bool drive,
+                                   bool clear_speed) {
+    uint32_t base = drive ? UINT32_C(0xa6000000) : UINT32_C(0xb0000000);
+    if (recomp_load32(rt, handle + 12) != base) {
+        /* The drive's fixed timings use the cartridge header's byte layout. */
+        static const uint8_t drive_timing[] = {0, 0x27, 7, 0x40};
+        const uint8_t *timing = drive ? drive_timing : rt->rom;
+        recomp_ram_address_write_slow(rt, handle, 0x74);
+        recomp_store8(rt, handle + 4, drive ? 1 : 0);
+        recomp_store8(rt, handle + 5, timing[3]);
+        recomp_store8(rt, handle + 6, timing[1] & 15);
+        recomp_store8(rt, handle + 7, timing[1] >> 4);
+        recomp_store8(rt, handle + 8, timing[2]);
+        recomp_store8(rt, handle + 9, 0);
+        recomp_store32(rt, handle + 12, base);
+        if (clear_speed)
+            recomp_store32(rt, handle + 16, 0);
+        recomp_fill_ram(rt, handle + 20, 0, 0x60);
 
-    recomp_os_disable_int(rt, ctx);
-    uint32_t enabled = (uint32_t)mips_reg_v0(ctx);
-    recomp_store32(rt, handle, recomp_load32(rt, table_head));
-    recomp_store32(rt, table_head, handle);
-    recomp_store32(rt, disk_handle, handle);
-    mips_reg_a0(ctx) = enabled;
-    recomp_os_restore_int(rt, ctx);
+        recomp_os_disable_int(rt, ctx);
+        uint64_t enabled = mips_reg_v0(ctx);
+        link_pi_handle(rt, handle, table_head);
+        mips_reg_a0(ctx) = enabled;
+        recomp_os_restore_int(rt, ctx);
+    }
     mips_reg_v0(ctx) = mips_s32(handle);
 }
 
-void recomp_os_leo_disk_init(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head,
-                             uint32_t disk_handle) {
+// Initialize the cartridge ROM handle and link it into the SDK's PI handle list.
+void recomp_os_cart_rom_init_linked(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head) {
     RECOMP_TRACE_OS(rt, ctx);
-    init_disk_handle(rt, ctx, handle, table_head, disk_handle, true);
+    init_linked_rom_handle(rt, ctx, handle, table_head, false, true);
 }
 
-void recomp_os_leo_disk_init_legacy(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head,
-                                    uint32_t disk_handle) {
+// Link the cartridge ROM handle for SDKs that leave its speed field untouched.
+void recomp_os_cart_rom_init_linked_legacy(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head) {
     RECOMP_TRACE_OS(rt, ctx);
-    init_disk_handle(rt, ctx, handle, table_head, disk_handle, false);
+    init_linked_rom_handle(rt, ctx, handle, table_head, false, false);
 }
 
-// The GCC body links the type field and subtracts four to recover the handle.
-void recomp_os_leo_disk_init_from_type(Runtime *rt, MipsContext *ctx, uint32_t type_field, uint32_t table_head,
-                                       uint32_t disk_handle) {
-    recomp_os_leo_disk_init(rt, ctx, type_field - 4, table_head, disk_handle);
+// Initialize and link the disk drive ROM handle using the SDK's fixed timings.
+void recomp_os_drive_rom_init_linked(Runtime *rt, MipsContext *ctx, uint32_t handle, uint32_t table_head) {
+    RECOMP_TRACE_OS(rt, ctx);
+    init_linked_rom_handle(rt, ctx, handle, table_head, true, true);
+}
+
+// Insert a device handle at the head of the SDK's PI handle list.
+void recomp_os_epi_link_handle(Runtime *rt, MipsContext *ctx, uint32_t table_head) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t handle = mips_reg_a0(ctx);
+    recomp_os_disable_int(rt, ctx);
+    uint64_t enabled = mips_reg_v0(ctx);
+    link_pi_handle(rt, handle, table_head);
+    mips_reg_a0(ctx) = enabled;
+    recomp_os_restore_int(rt, ctx);
+    mips_reg_v0(ctx) = 0;
+}
+
+// Hold the SDK's PI access token around a synchronous programmed word transfer.
+void recomp_os_pi_programmed_io(Runtime *rt, MipsContext *ctx, RecompFunction acquire, RecompFunction transfer,
+                                RecompFunction release) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint64_t a0 = mips_reg_a0(ctx), a1 = mips_reg_a1(ctx), a2 = mips_reg_a2(ctx);
+    uint64_t sp = mips_reg_sp(ctx);
+    mips_reg_sp(ctx) = mips_s32((uint32_t)sp - 0x20);
+    acquire(rt, ctx);
+    mips_reg_a0(ctx) = a0;
+    mips_reg_a1(ctx) = a1;
+    mips_reg_a2(ctx) = a2;
+    transfer(rt, ctx);
+    uint64_t result = mips_reg_v0(ctx);
+    release(rt, ctx);
+    mips_reg_sp(ctx) = sp;
+    mips_reg_v0(ctx) = result;
 }
 
 // Read an aligned cartridge ROM word through a PI handle into guest memory.
@@ -252,7 +281,9 @@ void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     uint32_t handle = mips_reg_a0(ctx), mb = mips_reg_a1(ctx);
     uint32_t base = (uint32_t)recomp_load(rt, handle + 12, 4), direction = mips_reg_a2(ctx);
     bool sram = (base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram;
-    if (!p->pi_created || direction > 1 || (direction && !sram) || (!sram && base != UINT32_C(0xb0000000))) {
+    bool flash_read = direction == 0 && recomp_flash_matches_handle(p, handle, base);
+    if (!p->pi_created || direction > 1 || (direction && !sram) ||
+        (!sram && !flash_read && base != UINT32_C(0xb0000000))) {
         mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
@@ -451,15 +482,6 @@ void recomp_os_pi_raw_read_io_at(Runtime *rt, MipsContext *ctx, uint32_t rom_bas
     pi_raw_word(rt, ctx, recomp_load32(rt, rom_base) | mips_reg_a0(ctx), mips_reg_a1(ctx), false);
 }
 
-// Return zero for the GIO interrupt request on a retail system without a development board.
-void recomp_os_gio_raw_interrupt(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    /* The retail cartridge configuration has no GIO development board at
-     * 0xb8000000. Both PI waits complete synchronously, leaving zero in v0. */
-    (void)rt;
-    mips_reg_v0(ctx) = 0;
-}
-
 // Write one PI word at the offset relative to the supplied device handle.
 void recomp_os_epi_raw_write_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
@@ -492,25 +514,6 @@ void recomp_os_epi_raw_write_io_timing(Runtime *rt, MipsContext *ctx, uint32_t t
     RECOMP_TRACE_OS(rt, ctx);
     update_pi_timing(rt, mips_reg_a0(ctx), table);
     epi_raw_word(rt, ctx, true);
-}
-
-// Resume a PI waiter after a 64DD error and restore the guest interrupt mask bits.
-void recomp_os_leo_abnormal_resume(Runtime *rt, MipsContext *ctx, uint32_t disk_global, uint32_t mask,
-                                   uint32_t event_slot) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)ctx;
-    /* The original writes bmCtlShadow twice to the unattached 64DD, then
-     * resumes one PI waiter and restores the mask before interrupt dispatch. */
-    uint32_t handle = (uint32_t)recomp_load(rt, disk_global, 4);
-    (void)recomp_load(rt, handle + 0x24, 4);
-    recomp_resume_pi_event(rt, event_slot);
-    recomp_store(rt, mask, recomp_load(rt, mask, 4) | UINT32_C(0x00100401), 4);
-}
-
-// Locate the PI slot in the guest event table and resume the 64DD error handler's waiter.
-void recomp_os_leo_abnormal_resume_table(Runtime *rt, MipsContext *ctx, uint32_t disk_global, uint32_t mask,
-                                         uint32_t event_table) {
-    recomp_os_leo_abnormal_resume(rt, ctx, disk_global, mask, event_table + 8 * 8);
 }
 
 // Return an idle PI status after synchronous cartridge transfers.

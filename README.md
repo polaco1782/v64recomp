@@ -241,14 +241,13 @@ From the repository root, these commands build Super Mario 64 US:
 
 | Target | Release | Debug |
 | --- | --- | --- |
-| Desktop (GLES3 + paraLLEl-RDP) | `python3 tools/build.py sm64-us --release` | `python3 tools/build.py sm64-us --debug` |
+| Desktop (GLES3, software, paraLLEl-RDP) | `python3 tools/build.py sm64-us --release` | `python3 tools/build.py sm64-us --debug` |
 | Browser WebAssembly | `python3 tools/build.py sm64-us --release --wasm` | `python3 tools/build.py sm64-us --debug --wasm` |
 
 `python3 tools/build.py sm64-us` defaults to desktop Release. Replace `sm64-us`
-with any [game ID](#games-and-progress). The script puts both desktop RDP
+with any [game ID](#games-and-progress). The script puts the desktop RDP
 plugins next to every game executable; the first build fetches the pinned
-Vulkan backend sources. Use `--without-parallel-rdp` for an offline GLES-only
-build. The browser build uses only built-in WebGL 2 and finds an installed
+Vulkan backend sources. Use `--without-parallel-rdp` for an offline build with GLES and software rendering. The browser build uses only built-in WebGL 2 and finds an installed
 Emscripten SDK or reuses one from an existing Wasm configuration.
 
 Run the executable from its build tree, or serve the browser build locally:
@@ -365,7 +364,8 @@ for the stick, A/X/Z for N64 A/B/Z, S for Start, C/V for L/R, and I/J/K/L for
 C-buttons. See the [individual control guides](#controls-that-feel-familiar)
 for the WASD layouts.
 
-On desktop, `--rdp gles3.so` selects the GLES module and `--rdp parallel-rdp.so`
+On desktop, `--rdp software` draws raw RDP commands on the CPU at native resolution. It applies HQ2x to textures before drawing and to the completed frame before display. Set `RECOMP_SOFTWARE_TEXTURE_HQ2X=0` to use the frame filter alone.
+`--rdp gles3.so` selects the GLES module and `--rdp parallel-rdp.so`
 selects paraLLEl-RDP. An optional build from the patched RT64 fork adds
 `--rdp rt64.so`. With no flag, the built-in GLES renderer is used. See
 [RDP plugins](docs/rdp-plugins.md) for build and compatibility details.

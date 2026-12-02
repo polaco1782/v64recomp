@@ -1,33 +1,31 @@
 #include "runtime.h"
 #include "runtime_debug.h"
 
-uint32_t recomp_virtual_to_physical(Runtime *rt, uint32_t address) {
-    if (address >= UINT32_C(0x80000000) && address < UINT32_C(0xc0000000)) {
-        return address & UINT32_C(0x1fffffff);
-    }
-    uint32_t physical;
-    if (rt->resolve_address && rt->resolve_address(rt, address, 1, false, &physical)) {
-        return recomp_physical_address(rt, physical, 1);
-    }
+static uint32_t probe_tlb(const Runtime *rt, uint32_t address) {
     bool found = false;
     uint32_t translated = UINT32_MAX;
     for (unsigned i = 0; i < 32; i++) {
         const RecompPageMapping *m = &rt->page_mappings[i];
-        if (m->installed && address >= m->virtual_base &&
-            (uint64_t)address < (uint64_t)m->virtual_base + 2 * m->page_size) {
-            if (found)
-                recomp_fail("overlapping native page mappings", address);
-            found = true;
-            uint32_t offset = address - m->virtual_base;
-            unsigned page = offset / m->page_size;
-            if (m->physical[page] != UINT32_MAX)
-                translated = m->physical[page] + offset % m->page_size;
-        }
+        uint32_t offset = address - m->virtual_base;
+        if (!m->installed || offset >= 2 * m->page_size)
+            continue;
+        if (found)
+            recomp_fail("overlapping native page mappings", address);
+        found = true;
+        uint32_t physical = m->physical[offset >= m->page_size];
+        if (physical != UINT32_MAX)
+            translated = physical + (offset & (m->page_size - 1));
     }
-    /* __osProbeTLB returns -1 for a probe miss or an invalid EntryLo half.
-     * Translation does not dereference the result; actual RAM accesses retain
-     * their normal bounds/validity checks. */
     return translated;
+}
+
+uint32_t recomp_virtual_to_physical(Runtime *rt, uint32_t address) {
+    if (recomp_direct_address(address))
+        return address & UINT32_C(0x1fffffff);
+    uint32_t physical;
+    if (rt->resolve_address && rt->resolve_address(rt, address, 1, false, &physical))
+        return recomp_physical_address(rt, physical, 1);
+    return probe_tlb(rt, address);
 }
 
 /* DMA translates the initial CPU address. The device advances on the physical bus. */
@@ -40,6 +38,12 @@ uint32_t recomp_dma_address(Runtime *rt, uint32_t address, size_t bytes, bool wr
 void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     mips_reg_v0(ctx) = mips_s32(recomp_virtual_to_physical(rt, mips_reg_a0(ctx)));
+}
+
+// Probe installed guest mappings and return -1 for a miss or invalid page half.
+void recomp_os_probe_tlb(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(probe_tlb(rt, (uint32_t)mips_reg_a0(ctx)));
 }
 
 // Install the even and odd page mappings in the selected guest TLB slot.
@@ -66,22 +70,12 @@ void recomp_os_unmap_tlb_all(Runtime *rt, MipsContext *ctx) {
     recomp_unmap_pages(rt);
 }
 
-// Treat a full data-cache writeback as complete because the CPU and backends share coherent RAM.
-void recomp_os_writeback_dcache_all(Runtime *rt, MipsContext *ctx) {
+// Clear the 31 game mappings while retaining the SDK's reserved RDB slot.
+void recomp_os_unmap_tlb_except_rdb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    /* CPU-generated code and native backends share coherent host RAM. */
-    (void)rt;
     (void)ctx;
-}
-
-// Treat cache maintenance over a guest range as complete without accessing the addressed bytes.
-void recomp_os_cache_range(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    /* Cache instructions operate on cache tags, without reading the addressed
-     * RAM. SDK callers also pass ROM aliases and entire virtual ranges.
-     * Native CPU and backend snapshots already provide coherent storage. */
-    (void)rt;
-    (void)ctx;
+    for (unsigned i = 0; i < 31; i++)
+        recomp_unmap_page(rt, i);
 }
 
 // Copy bytes forward between guest addresses and return the destination.

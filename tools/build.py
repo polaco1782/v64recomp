@@ -186,7 +186,7 @@ def wasm_toolchain(game, mode, env):
 
 def main():
     presets = json.loads((ROOT / 'CMakePresets.json').read_text())
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Default: desktop Release with GLES and paraLLEl-RDP. Browser builds require Emscripten.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Default: desktop Release with GLES, software and paraLLEl-RDP. Browser builds require Emscripten.')
     parser.add_argument('game', choices=[p['name'] for p in presets['workflowPresets']])
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--debug', dest='mode', action='store_const', const='Debug', help='build with diagnostics')

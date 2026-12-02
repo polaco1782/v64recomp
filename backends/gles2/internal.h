@@ -7,7 +7,7 @@
 #include "diagnostics/diagnostics.h"
 #include "renderer_input.h"
 #include "rdp_gles2.h"
-#include "tile.h"
+#include "rdp_tile.h"
 #ifndef __EMSCRIPTEN__
 #include "texture_editor/editor.h"
 #include "rice.h"
@@ -345,18 +345,6 @@ static inline uint32_t load(RecompRDPGles2 *s, uint32_t a, unsigned n) {
     if (a & 1)
         recomp_fail("unaligned RDP halfword", a);
     return recomp_ram_load16(s->draw_ram, a);
-}
-
-static inline void pixel16(unsigned bits, uint8_t *p, bool ia) {
-    if (ia) {
-        p[0] = p[1] = p[2] = (uint8_t)(bits >> 8);
-        p[3] = (uint8_t)bits;
-    } else {
-        p[0] = (uint8_t)(((bits >> 11) & 31) * 255 / 31);
-        p[1] = (uint8_t)(((bits >> 6) & 31) * 255 / 31);
-        p[2] = (uint8_t)(((bits >> 1) & 31) * 255 / 31);
-        p[3] = (bits & 1) ? 255 : 0;
-    }
 }
 
 #endif

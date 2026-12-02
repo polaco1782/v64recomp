@@ -4,6 +4,7 @@ The default is the built-in GLES3 renderer (WebGL 2 in the browser). Desktop gam
 can opt into a native module without changing the recompiled game or RSP:
 
 ```sh
+./duke-us --rdp software
 ./duke-us --rdp gles3.so
 ./duke-us --rdp parallel-rdp.so
 ./duke-us --rdp ./plugins/parallel-rdp.so
@@ -23,9 +24,43 @@ For a desktop executable with no GLES renderer linked in, configure with
 `--rdp builtin` is unavailable in that build. This option does not affect WASM,
 which always links its GLES renderer and never builds a module.
 
+## Software rendering
+
+Run a desktop game with `--rdp software`. The game loads the adjacent `software.so`
+(`software.dll` on Windows). A CPU worker rasterizes graphics tasks while the game
+continues running. The worker reads a snapshot of guest memory. At task completion
+the main thread publishes the color and depth bytes the RDP wrote, then delivers
+the DP event for a full sync. Direct DPC submissions remain synchronous.
+Set `RECOMP_SOFTWARE_RENDER_THREAD=0` to run drawing and frame filtering on the main thread.
+
+The rasterizer decodes texture tiles from TMEM, applies HQ2x and caches the enlarged
+tiles. Draws sample those tiles at fractional texture coordinates. Copy-cycle commands
+read the original texels. Set `RECOMP_SOFTWARE_TEXTURE_HQ2X=0` to use native textures.
+
+The rasterizer writes native-resolution color and depth pixels to guest RDRAM.
+A second worker applies HQ2x to changed VI frames at twice their native width and
+height. SDL presents the most recently filtered frame on the main thread. If the
+filter is busy, the window repeats the previous frame. Debug captures contain the
+displayed frame. Headless
+runs can use `SDL_VIDEODRIVER=dummy`.
+
+Press **F6** to cycle from full rendering through colored wireframes and solid
+colored polygons, then back to full rendering. Textured surfaces keep a color
+keyed to their texture image. Untextured draws use their fill or shading color.
+Wireframes outline individual primitives against black, including adjacent
+primitives that share a material.
+
+The rasterizer supports fill and textured rectangles, shaded and perspective-textured
+triangles, TMEM tile/block and palette loads, basic one- and two-cycle color
+combining, alpha blending and depth compare/update. Enlarged tiles use point sampling
+or bilinear interpolation according to the RDP sample mode. The rasterizer uses one
+coverage sample per pixel and progressive VI scanout. Hardware coverage and
+depth-delta rules, texture LOD and hardware three-point filtering, YUV conversion, dither and VI
+postprocessing are outside this mode's current scope.
+
 ## Build and install desktop plugins
 
-The desktop script puts `gles3.so` and `parallel-rdp.so` (or the corresponding
+The desktop script puts `gles3.so`, `software.so` and `parallel-rdp.so` (or the corresponding
 `.dll` files) next to every game in `build/<game>-release/bin/` or
 `build/<game>-debug/bin/`. It fetches the pinned paraLLEl-RDP source once, then
 shares the native Vulkan plugin build across games and configurations. No plugin
@@ -44,7 +79,7 @@ works as an alias for `--desktop`, but build directory names no longer contain
 
 ### Manual CMake build
 
-A direct CMake game build produces the game and the GLES module without fetching
+A direct CMake game build produces the game and the GLES and software modules without fetching
 dependencies. To build the Vulkan module manually, use the pinned upstream
 revision:
 
@@ -127,7 +162,9 @@ display list from a synthetic RDRAM address. In the adapter, a private RT64
 interrupt flag records the completed FULL_SYNC; only v64recomp posts guest
 SP/DP events, after RT64's native framebuffer writeback reaches guest RDRAM.
 RT64 uses the same SDL WASD, mouse and gamepad code as the other modules.
-It defaults to 4× internal resolution and a 60 Hz presentation target. The
+It defaults to 4× internal resolution and a 60 Hz presentation target. It
+requests 4× MSAA and uses bilinear texture filtering and resolution-scaled
+texture LOD, matching the original RT64 backend's image settings. The
 target is limited by the display, rendering cost and RT64's interpolation
 eligibility; it does not change guest timing. Set `RECOMP_RT64_SCALE=1` (or
 another integer from 1 to 8) to change the internal scale.
@@ -144,6 +181,7 @@ the enhanced swapchain output.
 
 ```sh
 bin=build/rdp/bin
+SDL_VIDEODRIVER=dummy "$bin/recomp_check_rdp_plugin" test-software.ppm --rdp software
 SDL_VIDEODRIVER=offscreen RECOMP_GLES2_TEXTURE_EDITOR=0 \
   "$bin/recomp_check_rdp_plugin" test-gles.ppm --rdp gles3.so
 SDL_VIDEODRIVER=offscreen \

@@ -41,6 +41,7 @@ typedef struct MipsContext {
     uint32_t pc;           /* Debug instruction/call location; thread entry in Release. Not execution state. */
     uint32_t fpr_high[32]; /* Independent upper words when Status.FR is one. */
     bool fpu_fr1;
+    bool cpu_cu0; /* Status.CU0 can be read back during SDK bootstrap. */
 } MipsContext;
 
 /* MIPS o32 general-purpose registers. Register zero always reads as zero. */
@@ -151,6 +152,7 @@ struct Runtime {
     bool platform_initialized;
     /* Raw RDP DMA snapshots a physical span with the guest parked through completion. */
     bool (*submit_dp_buffer)(void *renderer, uint32_t physical, uint32_t size);
+    bool (*submit_dp_words)(void *renderer, const uint32_t *, size_t count);
     void *dp_renderer;
     RecompTasks *tasks;
     void (*destroy_tasks)(Runtime *);
@@ -167,8 +169,9 @@ struct Runtime {
     /* Optional game loader: map relocated entries to their compiled addresses. */
     uint32_t (*canonical_function_address)(Runtime *, uint32_t);
     uint32_t (*relocated_address)(Runtime *, uint32_t section, uint32_t address);
-    bool interrupts_disabled; /* Native OS critical section; serialized guest scheduling. */
-    uint32_t interrupt_mask;  /* Logical SDK CPU/RCP interrupt mask. */
+    bool interrupts_disabled;     /* Native OS critical section; serialized guest scheduling. */
+    uint32_t interrupt_mask;      /* Logical SDK CPU/RCP interrupt mask. */
+    uint32_t software_interrupts; /* Pending CPU software interrupts in Cause bit positions. */
     RecompPageMapping page_mappings[32];
 #ifdef RECOMP_DEBUG
     /* Shared crash history; guest execution is serialized by the scheduler. */

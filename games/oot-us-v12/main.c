@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
     /* The priority-15 pad thread continuously reads. A 1 ms serial transfer
      * allows priority-10 game code to run between controller reads. */
     RecompIOConfig io = {.connected_mask = 1, .si_transfer_ticks = BOOT_COUNTER_HZ / 1000};
-    RecompTaskBackend backend = {.submit = submit, .additional_task_types = 1u << 4};
+    RecompTaskBackend backend = {.submit = submit, .additional_task_types = 1u << 4, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend),
                         "Ocarina of Time IO/task init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "The Legend of Zelda: Ocarina of Time");

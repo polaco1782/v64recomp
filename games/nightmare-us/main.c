@@ -77,7 +77,8 @@ int main(int argc, char **argv) {
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .running_thread = BOOT_RUNNING_THREAD,
                                        .idle_thread = BOOT_MAIN_OBJECT,
-                                       .stop_before_entry = 0};
+                                       .stop_before_entry = 0,
+                                       .event_count = RECOMP_OS_RDB_EVENTS};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
                                      .clock_rate = BOOT_CLOCK_RATE,
@@ -89,7 +90,10 @@ int main(int argc, char **argv) {
      * allows priority-10 game code to run between controller reads. */
     RecompIOConfig io = {
         .connected_mask = 1, .pak_mask = 1, .pak_paths = {options.save}, .si_transfer_ticks = BOOT_COUNTER_HZ / 1000};
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {.submit = submit,
+                                 .clear_task_done_on_interrupt = true,
+                                 .raw_sp_write = recomp_rsp_raw_write,
+                                 .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend),
                         "Nightmare Creatures IO/task init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Nightmare Creatures");

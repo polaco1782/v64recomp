@@ -11,10 +11,17 @@ typedef struct NativeTimer {
     bool active;
 } NativeTimer;
 
+enum {
+    COUNTER_EVENT = 3,
+};
+
 struct RecompClock {
     RecompClockConfig config;
     uint64_t origin_ns, last_ns, offset, order;
+    uint64_t compare_deadline;
     uint64_t paused_ns;
+    uint32_t count_bias, compare;
+    bool compare_armed, compare_pending;
     bool paused;
     NativeTimer *timers;
 };
@@ -71,6 +78,46 @@ void recomp_set_time(Runtime *rt, uint64_t time) {
     clock_state(rt)->offset = time - recomp_count64(rt);
 }
 
+static uint32_t cpu_count(const RecompClock *c, uint64_t now) {
+    return (uint32_t)now + c->count_bias;
+}
+
+uint32_t recomp_cpu_count_at(Runtime *rt, uint64_t ticks) {
+    return cpu_count(clock_state(rt), ticks);
+}
+
+static void schedule_compare(RecompClock *c, uint64_t now) {
+    uint64_t delay = (uint32_t)(c->compare - cpu_count(c, now));
+    /* When Count already equals Compare, the next match is one full wrap away. */
+    if (!delay)
+        delay = UINT64_C(1) << 32;
+    if (delay > UINT64_MAX - now)
+        recomp_fail("CPU counter deadline exhausted", c->compare);
+    c->compare_deadline = now + delay;
+}
+
+static void write_compare(RecompClock *c, uint64_t now, uint32_t compare) {
+    c->compare = compare;
+    c->compare_armed = true;
+    c->compare_pending = false;
+    schedule_compare(c, now);
+}
+
+static void latch_compare(RecompClock *c, uint64_t now) {
+    if (c->compare_armed && now >= c->compare_deadline) {
+        c->compare_pending = true;
+        schedule_compare(c, now);
+    }
+}
+
+bool recomp_cpu_compare_pending(Runtime *rt) {
+    RecompClock *c = rt->clock;
+    if (!c || !c->compare_armed)
+        return false;
+    latch_compare(c, recomp_count64(rt));
+    return c->compare_pending;
+}
+
 static bool before(NativeTimer *a, NativeTimer *b) {
     /* libultra inserts a new timer before older timers with the same deadline. */
     return a->deadline < b->deadline || (a->deadline == b->deadline && a->order > b->order);
@@ -106,6 +153,10 @@ static void mirror(Runtime *rt, uint64_t now) {
 static void poll_clock(Runtime *rt) {
     RecompClock *c = clock_state(rt);
     uint64_t now = recomp_count64(rt);
+    latch_compare(c, now);
+    if (c->compare_pending && recomp_scheduler_interrupt_enabled(rt, RECOMP_CAUSE_COUNTER) &&
+        recomp_event_post(rt, COUNTER_EVENT))
+        c->compare_pending = false;
     /* Missed periodic firings coalesce to one delivery; rearm from poll time,
      * as an OS service, rather than generating unbounded catch-up messages. */
     for (unsigned i = 0; i < 256; i++) {
@@ -225,8 +276,10 @@ bool recomp_timer_stop(Runtime *rt, uint32_t object) {
 }
 
 uint64_t recomp_clock_next_deadline(Runtime *rt) {
-    NativeTimer *next = next_timer(clock_state(rt), NULL);
-    return next ? next->deadline : UINT64_MAX;
+    RecompClock *c = clock_state(rt);
+    NativeTimer *next = next_timer(c, NULL);
+    uint64_t deadline = next ? next->deadline : UINT64_MAX;
+    return c->compare_armed && c->compare_deadline < deadline ? c->compare_deadline : deadline;
 }
 
 uint32_t recomp_clock_timer_sentinel(Runtime *rt) {
@@ -237,10 +290,64 @@ uint64_t recomp_clock_frequency(Runtime *rt) {
     return clock_state(rt)->config.ticks_per_second;
 }
 
-// Return the low 32 bits of the emulated CPU counter.
+// Read the writable 32-bit CPU Count register.
 void recomp_os_get_count(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_v0(ctx) = mips_s32((uint32_t)recomp_count64(rt));
+    mips_reg_v0(ctx) = mips_s32(recomp_cpu_count_at(rt, recomp_count64(rt)));
+}
+
+// Write CPU Count while preserving any latched Compare interrupt.
+void recomp_os_set_count(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    RecompClock *c = clock_state(rt);
+    uint64_t now = recomp_count64(rt);
+    if (c->compare_armed && now >= c->compare_deadline)
+        c->compare_pending = true;
+    c->count_bias = (uint32_t)mips_reg_a0(ctx) - (uint32_t)now;
+    if (c->compare_armed)
+        schedule_compare(c, now);
+}
+
+// Return the last value written to CPU Compare.
+void recomp_os_get_compare(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(clock_state(rt)->compare);
+}
+
+// Acknowledge the previous Compare interrupt and schedule the next Count match.
+void recomp_os_set_compare(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    RecompClock *c = clock_state(rt);
+    write_compare(c, recomp_count64(rt), (uint32_t)mips_reg_a0(ctx));
+}
+
+static void set_timer_intr(Runtime *rt, MipsContext *ctx, uint32_t counter_address, uint32_t delay) {
+    recomp_os_disable_int(rt, ctx);
+    uint64_t enabled = mips_reg_v0(ctx);
+    RecompClock *c = clock_state(rt);
+    uint64_t now = recomp_count64(rt);
+    uint32_t count = cpu_count(c, now);
+    recomp_store32(rt, counter_address, count);
+    write_compare(c, now, count + delay);
+    mips_reg_v0(ctx) = mips_s32(count);
+    mips_reg_a0(ctx) = enabled;
+    recomp_os_restore_int(rt, ctx);
+}
+
+// Record Count in the SDK timer counter and schedule the requested 32-bit delay.
+void recomp_os_set_timer_intr(Runtime *rt, MipsContext *ctx, uint32_t counter_address) {
+    RECOMP_TRACE_OS(rt, ctx);
+    set_timer_intr(rt, ctx, counter_address, (uint32_t)mips_reg_a1(ctx));
+}
+
+// Program CPU Compare with the SDK's 468-tick minimum for short delays.
+void recomp_os_set_timer_intr_minimum(Runtime *rt, MipsContext *ctx, uint32_t counter_address) {
+    RECOMP_TRACE_OS(rt, ctx);
+    const uint32_t minimum_delay = 468;
+    uint32_t delay = (uint32_t)mips_reg_a1(ctx);
+    if (!(uint32_t)mips_reg_a0(ctx) && delay < minimum_delay)
+        delay = minimum_delay;
+    set_timer_intr(rt, ctx, counter_address, delay);
 }
 
 // Return the 64-bit guest OS time in counter ticks.

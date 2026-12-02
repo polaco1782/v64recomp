@@ -24,6 +24,7 @@ RecompSdlInput *recomp_sdl_input_create(SDL_Window *);
 void recomp_sdl_input_destroy(RecompSdlInput *);
 bool recomp_sdl_input_events(RecompSdlInput *, RecompInputEventHook, void *);
 void recomp_sdl_input_read(RecompSdlInput *, bool ui_active, RecompPad *);
+RecompRumbleOutput recomp_sdl_input_rumble_output(RecompSdlInput *);
 void recomp_sdl_input_release_mouse(RecompSdlInput *);
 bool recomp_sdl_input_mouse_captured(const RecompSdlInput *);
 void recomp_sdl_input_configure(RecompSdlInput *, const RecompRdpInputConfig *);

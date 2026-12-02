@@ -3,13 +3,6 @@
 # original load/execute mapping is ROM 0x1000 -> 0x80000400. The first stub
 # clears BSS and jumps to the kernel main at 0x80000460.
 
-[[boundaries]]
-symbol = "__osProbeTLB"
-vram = 0x80005120
-kind = "unsupported_function"
-reason = "Privileged TLB probe needs an exact native mapping; fail if the loader reaches it"
-expected_words = [0x40085000, 0x310900ff]
-
 # Bootup SDK paths requiring exact CP0/TLB or exception semantics. These remain
 # fail-closed until a replay proves one is needed and its complete ABI is mapped.
 [[boundaries]]
@@ -25,20 +18,6 @@ vram = 0x80115234
 kind = "unsupported_function"
 reason = "Bootup thread dispatch uses CP0 EPC and ERET"
 expected_words = [0x3c048009, 0x0c045489, 0x24844e78]
-
-[[boundaries]]
-symbol = "func_80117d50"
-vram = 0x80117d50
-kind = "unsupported_function"
-reason = "Bootup TLB probe/read requires exact native mapping"
-expected_words = [0x40085000, 0x310900ff, 0x2401e000, 0x00815024]
-
-[[boundaries]]
-symbol = "func_8011a7d0"
-vram = 0x8011a7d0
-kind = "unsupported_function"
-reason = "Bootup CP0 Compare timer path needs verified native scheduling"
-expected_words = [0x40845800, 0x03e00008, 0x00000000]
 
 [[boundaries]]
 symbol = "func_80114ab0"
@@ -67,27 +46,6 @@ vram = 0x801150a8
 kind = "unsupported_function"
 reason = "Coprocessor-unusable exception branch enters the CP0 handler interior; fail if reached"
 expected_words = [0x3c013000, 0x01014824]
-
-[[boundaries]]
-symbol = "func_80116e90"
-vram = 0x80116e90
-kind = "unsupported_function"
-reason = "SDK Status write needs exact native CP0 semantics; fail if reached"
-expected_words = [0x40846000, 0x00000000]
-
-[[boundaries]]
-symbol = "func_80116ea0"
-vram = 0x80116ea0
-kind = "unsupported_function"
-reason = "SDK Status read needs exact native CP0 semantics; fail if reached"
-expected_words = [0x40026000, 0x03e00008]
-
-[[boundaries]]
-symbol = "func_8011d720"
-vram = 0x8011d720
-kind = "unsupported_function"
-reason = "TLB initialization writes CP0 registers and indexed TLB entries; fail if reached"
-expected_words = [0x40085000, 0x2409001f]
 
 [game]
 name = "1080 Snowboarding (JU, revision 0)"

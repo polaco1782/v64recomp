@@ -102,7 +102,8 @@ int main(int argc, char **argv) {
                             recomp_platform_init(&rt, &platform),
                         "1080 native services initialization failed", 0);
     RecompIOConfig io = {.connected_mask = 1};
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {
+        .submit = submit, .clear_task_done_on_interrupt = true, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend),
                         "1080 IO/task initialization failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "1080 Snowboarding");

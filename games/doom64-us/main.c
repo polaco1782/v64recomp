@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
                                      .final_rom = BOOT_FINAL_ROM,
                                      .app_nmi_buffer = 0x8000031c};
     RecompIOConfig io = {.connected_mask = 1, .pak_mask = 1, .pak_paths = {options.save}};
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &scheduler) &&
                             recomp_platform_init(&rt, &platform) && recomp_io_init(&rt, &io) &&
                             recomp_tasks_init(&rt, &backend),

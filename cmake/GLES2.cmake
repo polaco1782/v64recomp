@@ -1,8 +1,11 @@
 if(NOT TARGET SDL2::SDL2)
     find_package(SDL2 REQUIRED)
 endif()
-add_library(recomp_rdp STATIC backends/rdp_triangle.c include/rdp_triangle.h)
-target_link_libraries(recomp_rdp PUBLIC recomp_runtime)
+add_library(recomp_rdp STATIC backends/rdp_triangle.c include/rdp_triangle.h backends/hq2x.c include/hq2x.h)
+target_include_directories(recomp_rdp PUBLIC include)
+if(NOT WIN32)
+    target_link_libraries(recomp_rdp PUBLIC m)
+endif()
 if(MSVC)
     target_compile_options(recomp_rdp PRIVATE /W4 /fp:strict)
 else()
@@ -19,8 +22,6 @@ add_library(recomp_rdp_gles2 STATIC
     backends/gles2/context.c
     backends/renderer_controls.c
     backends/gles2/framebuffer.c
-    backends/gles2/hq2x.c
-    backends/gles2/hq2x.h
     backends/gles2/textures.c
     backends/gles2/diagnostics/diagnostics.h
     backends/gles2/diagnostics/views.c
@@ -31,7 +32,7 @@ add_library(recomp_rdp_gles2 STATIC
     backends/gles2/internal.h
     backends/gles2/screen_space.h
     include/rdp_gles2.h)
-target_link_libraries(recomp_rdp_gles2 PUBLIC recomp_rdp SDL2::SDL2 PRIVATE recomp_input)
+target_link_libraries(recomp_rdp_gles2 PUBLIC recomp_runtime recomp_rdp SDL2::SDL2 PRIVATE recomp_input)
 target_compile_definitions(recomp_rdp_gles2 PRIVATE SDL_MAIN_HANDLED)
 target_include_directories(recomp_rdp_gles2 PRIVATE backends)
 target_include_directories(recomp_rdp_gles2 SYSTEM PRIVATE "${PROJECT_SOURCE_DIR}/third_party/stb")
@@ -105,6 +106,22 @@ else()
 endif()
 
 if(NOT EMSCRIPTEN)
+    target_compile_definitions(recomp_renderer PRIVATE RECOMP_MODULE_SUFFIX="${CMAKE_SHARED_MODULE_SUFFIX}")
+    add_library(recomp_rdp_software_module MODULE
+        backends/software/plugin.c backends/software/rdp.c backends/software/texture.c backends/software/worker.c)
+    target_compile_definitions(recomp_rdp_software_module PRIVATE SDL_MAIN_HANDLED)
+    target_link_libraries(recomp_rdp_software_module PRIVATE recomp_rdp recomp_input SDL2::SDL2)
+    if(MSVC)
+        target_compile_options(recomp_rdp_software_module PRIVATE /W4)
+    else()
+        target_compile_options(recomp_rdp_software_module PRIVATE -Wall -Wextra -Werror)
+    endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(recomp_rdp_software_module PRIVATE "LINKER:--exclude-libs,ALL" "LINKER:-z,defs")
+    endif()
+    set_target_properties(recomp_rdp_software_module PROPERTIES C_VISIBILITY_PRESET hidden)
+    recomp_rdp_module_output(recomp_rdp_software_module software)
+
     add_library(recomp_rdp_gles_module MODULE backends/gles2/plugin.c)
     target_link_libraries(recomp_rdp_gles_module PRIVATE recomp_rdp_gles2)
     target_compile_definitions(recomp_rdp_gles_module PRIVATE RECOMP_GLES_MODULE)
@@ -119,5 +136,5 @@ if(NOT EMSCRIPTEN)
     add_executable(recomp_check_rdp_plugin EXCLUDE_FROM_ALL tools/analysis/check_rdp_plugin.c)
     set_target_properties(recomp_check_rdp_plugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     target_link_libraries(recomp_check_rdp_plugin PRIVATE recomp_renderer)
-    add_dependencies(recomp_check_rdp_plugin recomp_rdp_gles_module)
+    add_dependencies(recomp_check_rdp_plugin recomp_rdp_gles_module recomp_rdp_software_module)
 endif()

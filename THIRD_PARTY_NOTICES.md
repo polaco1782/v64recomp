@@ -22,9 +22,10 @@ The media player interface and GLES panel labels use Sean Barrett's
 public-domain license options. The external homebrew ROM and user music are not
 included in the repository or executable.
 
-## HQ2x texture enhancement
+## HQ2x image enhancement
 
-The GLES renderer implements the HQ2x algorithm by Maxim Stepin. It uses the
+The GLES texture filter and the software renderer's texture and framebuffer filters share an implementation
+of the HQ2x algorithm by Maxim Stepin. It uses the
 integer color conversion and declared Y/U/V/A thresholds from
 [vnes](https://github.com/polaco1782/vnes/tree/51a7be8d2f4927254333feb1f3d92e78665cb411/src)
 and compares each threshold in the corresponding channel's byte range. The

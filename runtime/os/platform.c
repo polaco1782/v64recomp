@@ -92,6 +92,7 @@ void recomp_platform_destroy(Runtime *rt) {
     if (!rt->platform)
         return;
     free(rt->platform->sram);
+    free(rt->platform->flash);
     free(rt->platform->code_received);
     free(rt->platform);
     rt->platform = NULL;
@@ -142,15 +143,17 @@ static void initialize(Runtime *rt, MipsContext *ctx, RecompFunction init_pi_tim
         recomp_store(rt, p->config.timer_list, recomp_clock_timer_sentinel(rt), 4);
     if (rt->poll_clock)
         rt->poll_clock(rt);
-    /* Exceptions/TLB/cache operations are replaced at the OS boundary. No
-     * emulated exception vector or privileged CPU state is installed. */
+    /* Scheduler event delivery and coherent RAM cover the SDK's exception
+     * vector setup and cache maintenance. */
 }
 
+// Initialize the guest OS services and boot globals.
 void recomp_os_initialize(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     initialize(rt, ctx, NULL);
 }
 
+// Apply the linked PI timing setup before initializing the guest OS services.
 void recomp_os_initialize_pi_timing(Runtime *rt, MipsContext *ctx, RecompFunction init_pi_timing) {
     RECOMP_TRACE_OS(rt, ctx);
     initialize(rt, ctx, init_pi_timing);

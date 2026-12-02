@@ -19,6 +19,7 @@ typedef enum Gles2AiLayout {
 
 typedef struct Gles2AiTile {
     uint64_t key;
+    bool intensity; /* Native reference is opaque grayscale for I4/I8. */
     Gles2PackImage native, improved;
 } Gles2AiTile;
 

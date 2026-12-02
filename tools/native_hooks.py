@@ -5,7 +5,7 @@ from functools import lru_cache
 import hashlib
 
 from common import RecompError
-from symbol_database import load_database, native_signatures
+from symbol_database import load_database, matches_rom_location, native_signatures
 
 
 @lru_cache(maxsize=1)
@@ -47,8 +47,9 @@ def resolve_word_load_hooks(rom, profile, functions, sections, replaced):
             for site in signature['sites']:
                 binding = dict(pc=f['vram'] + site['offset'], expected_word=site['expected_word'],
                                register=(site['expected_word'] >> 16) & 31)
-                if 'value' in site:
-                    binding['value'] = site['value']
+                for field in ('value', 'discard'):
+                    if field in site:
+                        binding[field] = site[field]
                 group['sites'].append(binding)
             groups.append(group)
     return groups
@@ -93,11 +94,15 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
         raise RecompError('native_hooks.enabled must be boolean')
     if not enabled:
         return list(custom)
+    regions = {r['name']: r for r in profile.get('discovery', {}).get('regions', [])}
+    boot_sections = set(profile.get('game', {}).get('boot_sections', []))
+    rom_sha1 = profile.get('game', {}).get('rom_sha1')
+
     def custom_key(hook):
         address = hook.get('vram')
         if address is None:
             return None
-        matches = [r for r in profile.get('discovery', {}).get('regions', [])
+        matches = [r for r in regions.values()
                    if r['vram'] <= address < r['vram'] + r['size']
                    and ('section' not in hook or hook['section'] == r['name'])]
         if len(matches) != 1:
@@ -105,20 +110,34 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
         return matches[0]['name'], address
 
     custom_handlers = {custom_key(h): h['handler'] for h in custom}
+    wrapped = {(w['section'], w['vram']) for w in profile.get('function_wrappers', [])}
+
+    def callee_key(caller_section, address, allow_boot):
+        region = regions[caller_section]
+        if region['vram'] <= address < region['vram'] + region['size']:
+            return caller_section, address
+        if allow_boot:
+            # A linked boot service can be called from a later-loaded segment.
+            # An overlapping mapping could dispatch to a different body.
+            owners = [name for name, r in regions.items() if r['vram'] <= address < r['vram'] + r['size']]
+            if len(owners) == 1 and owners[0] in boot_sections:
+                return owners[0], address
+        return None
 
     found = {}
     required_calls = {}
     alternate_entries = {}
-    for region in profile.get('discovery', {}).get('regions', []):
+    for region in regions.values():
         offset, end = region['rom_offset'], region['rom_offset'] + region['size']
         for signature in catalog():
             prefix = b''.join(w.to_bytes(4, 'big') for w in signature['expected_words'])
             position = rom.find(prefix, offset, end)
             while position != -1:
                 size = signature['body_size']
+                address = region['vram'] + position - offset
                 if (position % 4 == offset % 4 and position + size <= end
+                        and matches_rom_location(signature, rom_sha1, region['name'], address)
                         and hashlib.sha256(rom[position:position + size]).hexdigest() == signature['sha256']):
-                    address = region['vram'] + position - offset
                     words = [int.from_bytes(rom[p:p + 4], 'big') for p in range(position, position + size, 4)]
                     overridden_child = ('jal_body' in signature and any(
                         (region['name'], target) in custom_handlers for target in jump_targets(words, address, 3)))
@@ -139,50 +158,73 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
                     found[key] = dict(symbol=signature['symbol'], vram=address, section=region['name'],
                         kind='replace_function', handler=signature['handler'],
                         expected_words=words, catalog_body_size=size)
+                    if 'skip_return' in signature:
+                        found[key]['skip_return'] = signature['skip_return']
                     if 'address_offsets' in signature:
                         found[key]['address_offsets'] = signature['address_offsets']
                     if 'address_offsets' in signature.get('jal_body', {}):
                         callee, = jump_targets(words, address, 3)
                         found[key]['callee_address'] = (callee, signature['jal_body']['address_offsets'])
                     if 'jal_callees' in signature:
-                        if 'jal_offsets' in signature:
-                            targets = []
-                            for i in signature['jal_offsets']:
-                                word = words[i // 4]
-                                if word >> 26 != 3:
-                                    raise RecompError(f'expected JAL at offset {i:#x} in {signature["symbol"]}')
-                                targets.append(jump_target(word, address + i))
-                        else:
-                            targets = jump_targets(words, address, 3)
+                        call_offsets = signature.get('jal_offsets')
+                        if call_offsets is None:
+                            call_offsets = [i * 4 for i, word in enumerate(words) if word >> 26 == 3]
+                        targets = []
+                        for i in call_offsets:
+                            word = words[i // 4]
+                            if word >> 26 != 3:
+                                raise RecompError(f'expected JAL at offset {i:#x} in {signature["symbol"]}')
+                            targets.append(jump_target(word, address + i))
                         if len(targets) != len(signature['jal_callees']):
                             raise RecompError(f'wrong number of JAL callees for {signature["symbol"]}')
-                        required_calls[key] = (list(zip(targets, signature['jal_callees'])), signature.get('allow_boot_callees', False))
+                        allow_boot = signature.get('allow_boot_callees', False)
+                        calls = [(callee_key(key[0], pc, allow_boot), callee)
+                                 for pc, callee in zip(targets, signature['jal_callees'])]
+                        required_calls[key] = calls
+                        guest = {resolved[1]: (resolved[0], callee['body_size']) for resolved, callee in calls
+                                 if resolved is not None and isinstance(callee, dict) and 'sha256' in callee}
+                        if guest:
+                            found[key]['guest_callees'] = guest
                         if 'callee_function' in signature:
-                            found[key]['callee_function'] = targets[signature['callee_function']]
+                            found[key]['callee_functions'] = [targets[signature['callee_function']]]
+                        elif 'callee_functions' in signature:
+                            found[key]['callee_functions'] = [targets[i] for i in signature['callee_functions']]
+                        if 'callee_return' in signature:
+                            call = call_offsets[signature['callee_return']]
+                            if call + 8 >= size:
+                                raise RecompError(f'native callback has no return instruction in {signature["symbol"]}')
+                            found[key]['callee_return_address'] = address + call + 8
                 position = rom.find(prefix, position + 4, end)
 
-    def matches_callee(key, required, allow_boot):
-        address = key[1]
-        if allow_boot and key not in found:
-            # A linked boot service can be called from a later-loaded segment.
-            # An overlapping mapping could dispatch to a different body.
-            owners = [r['name'] for r in profile['discovery']['regions']
-                      if r['vram'] <= address < r['vram'] + r['size']]
-            if len(owners) != 1 or owners[0] not in profile.get('game', {}).get('boot_sections', []):
-                return False
-            key = (owners[0], address)
-        callee = found.get(key)
-        if callee is None or custom_handlers.get(key, callee['handler']) != callee['handler']:
+    def matches_callee(key, required):
+        if key is None:
             return False
+        address = key[1]
+        if isinstance(required, dict) and 'sha256' in required:
+            if key in custom_handlers or key in wrapped:
+                return False
+            region = regions[key[0]]
+            offset = address - region['vram']
+            size = required['body_size']
+            start = region['rom_offset'] + offset
+            return 0 <= offset <= region['size'] - size and hashlib.sha256(rom[start:start + size]).hexdigest() == required['sha256']
+        callee = found.get(key)
+        if callee is None:
+            return False
+        handler = custom_handlers.get(key, callee['handler'])
         if isinstance(required, dict):
-            return callee['symbol'] == required['symbol'] and callee['handler'] == required['handler']
-        return callee['symbol'] == required
+            return callee['symbol'] == required['symbol'] and handler == required['handler']
+        return callee['symbol'] == required and handler == callee['handler']
 
     # A byte-identical copy in another virtual segment can jump elsewhere.
     # Recheck callers until every dependent target also satisfies its own guards.
     while required_calls:
-        rejected = [key for key, (calls, allow_boot) in required_calls.items()
-                    if any(not matches_callee((key[0], target), symbol, allow_boot) for target, symbol in calls)]
+        rejected = [key for key, calls in required_calls.items()
+                    if any(not matches_callee(target, required) for target, required in calls)]
+        if not rejected:
+            # Only surviving native bindings can displace an original guest helper.
+            rejected = [key for key in required_calls if any((section, pc) in found
+                        for pc, (section, _) in found[key].get('guest_callees', {}).items())]
         if not rejected:
             break
         for key in rejected:

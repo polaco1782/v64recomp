@@ -3,7 +3,6 @@
 hooks = [
   {symbol = "osInitialize", vram = 0x116920, kind = "replace_function", handler = "recomp_shadowman_initialize", expected_words = [0x27bdffe0, 0x24020001, 0xafbf0018, 0xafa00014, 0x3c018005, 0xac2203a8, 0xc0460c8, 0x0]},
   {symbol = "osStartThread", vram = 0x1171a0, kind = "replace_function", handler = "recomp_shadowman_start_thread", expected_words = [0x27bdffe0, 0xafb00010, 0x808021, 0xafbf001c, 0xafb20018, 0xc0460cc, 0xafb10014, 0x409021]},
-  {symbol = "__osGetSR", vram = 0x118320, kind = "replace_function", handler = "recomp_shadowman_get_sr", expected_words = [0x40026000, 0x3e00008, 0x0]},
   {symbol = "boot_tlb", vram = 0x80000434, kind = "replace_function", handler = "recomp_shadowman_boot_tlb", expected_words = [0x40085000, 0x40840000, 0x3c098000, 0x40895000, 0x40801000, 0x40801800, 0x0, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x0, 0x1480fff1, 0x2084ffff, 0x2404001f, 0x3c05001f, 0x34a5e000, 0x24060000, 0x2407ffff, 0x24090000, 0xafa90010, 0x24080007, 0xc00012d, 0xafa80014, 0x3c040010, 0x24843060, 0x80f809, 0x0]},
   {symbol = "osMapTLB", vram = 0x1079e0, kind = "replace_function", handler = "recomp_shadowman_map_tlb", expected_words = [0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0xf84824, 0x112f0019, 0x37390018]},
 ]
@@ -41,6 +40,8 @@ roots = [
   {name = "system_start", vram = 0x103060},
   {name = "mainproc", vram = 0x103298},
   {name = "application", vram = 0x103210},
+  # ROM-verified function roots.
+  {name = "live_0010a990", vram = 0x0010a990, section = ".system"},
 ]
 transfers = [
   # func_002d2b40 selects 20-byte records through the pointers at 0x80045b64.

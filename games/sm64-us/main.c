@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
         .ticks_per_second = GAME_COUNTER_HZ, .now_ns = guest_time, .timer_sentinel = GAME_TIMER_SENTINEL};
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_platform_init(&rt, &game_platform),
                         "SM64 platform init failed", 0);
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_tasks_init(&rt, &backend), "SM64 task init failed", 0);
     RecompIOConfig io = {.connected_mask = 1, .eeprom_size = 512, .eeprom_path = options.save};
     recomp_game_require(recomp_io_init(&rt, &io), "SM64 save/input init failed", 0);

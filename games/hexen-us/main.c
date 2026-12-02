@@ -131,7 +131,7 @@ static void game_init(Game *g, const RecompGameOptions *options) {
                             recomp_platform_init(rt, &platform),
                         "Hexen native services initialization failed", 0);
     RecompIOConfig io = {.connected_mask = 1, .pak_mask = 1, .pak_paths = {options->save}};
-    RecompTaskBackend backend = {.submit = submit, .userdata = g};
+    RecompTaskBackend backend = {.submit = submit, .userdata = g, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(rt, &io) && recomp_tasks_init(rt, &backend),
                         "Hexen IO/tasks initialization failed", 0);
     g->renderer = recomp_renderer_create_named(rt, options->data, "Hexen");

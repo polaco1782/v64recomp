@@ -18,7 +18,7 @@ if(MSVC)
     endforeach()
 endif()
 foreach(target ${RECOMP_GAME} recomp_runtime recomp_jpeg recomp_audio recomp_renderer
-        recomp_rdp recomp_rdp_gles2 recomp_rsp)
+        recomp_rdp recomp_rdp_software_module recomp_rdp_gles2 recomp_rsp)
     if(TARGET "${target}")
         if(MSVC)
             target_compile_options(${target} PRIVATE /O2 /Ob2)

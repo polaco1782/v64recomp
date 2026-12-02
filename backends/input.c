@@ -7,13 +7,55 @@
 struct RecompInput {
     SDL_GameController *controller;
     uint16_t held_axes;
+    bool rumbling;
+    uint32_t rumble_refresh;
 };
+
+static uint32_t rumble_device(const RecompInput *input) {
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (input && input->controller && SDL_GameControllerHasRumble(input->controller)) {
+        SDL_JoystickID id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(input->controller));
+        if (id >= 0)
+            return (uint32_t)id + 1;
+    }
+#else
+    (void)input;
+#endif
+    return 0;
+}
+
+static bool set_rumble(void *userdata, uint32_t device, bool enabled) {
+#if SDL_VERSION_ATLEAST(2, 0, 9)
+    RecompInput *input = userdata;
+    if (!device || device != rumble_device(input))
+        return false;
+    /* Renew the effect while the guest motor stays on. A finite duration
+     * also stops the physical motor if the game is paused or suspended. */
+    input->rumble_refresh = SDL_GetTicks() + 120;
+    if (SDL_GameControllerRumble(input->controller, enabled ? UINT16_MAX : 0, 0, enabled ? 250 : 0) < 0)
+        return false;
+    input->rumbling = enabled;
+    return true;
+#else
+    (void)userdata;
+    (void)device;
+    (void)enabled;
+    return false;
+#endif
+}
+
+RecompRumbleOutput recomp_input_rumble_output(RecompInput *input) {
+    uint32_t device = rumble_device(input);
+    return device ? (RecompRumbleOutput){.userdata = input, .device = device, .set = set_rumble}
+                  : (RecompRumbleOutput){0};
+}
 
 static void connect_controller(RecompInput *input) {
     if (input->controller && !SDL_GameControllerGetAttached(input->controller)) {
         SDL_GameControllerClose(input->controller);
         input->controller = NULL;
         input->held_axes = 0;
+        input->rumbling = false;
         fprintf(stderr, "Gamepad disconnected; keyboard input remains available.\n");
     }
     if (input->controller)
@@ -44,8 +86,11 @@ RecompInput *recomp_input_create(void) {
 void recomp_input_destroy(RecompInput *input) {
     if (!input)
         return;
-    if (input->controller)
+    if (input->controller) {
+        if (input->rumbling)
+            set_rumble(input, rumble_device(input), false);
         SDL_GameControllerClose(input->controller);
+    }
     free(input);
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
 }
@@ -100,6 +145,8 @@ void recomp_input_poll(RecompInput *input, RecompPad *pad, RecompCameraStick *ca
     connect_controller(input);
     if (!input->controller)
         return;
+    if (input->rumbling && SDL_TICKS_PASSED(SDL_GetTicks(), input->rumble_refresh))
+        set_rumble(input, rumble_device(input), true);
     pad->connected = true;
 
     const struct {

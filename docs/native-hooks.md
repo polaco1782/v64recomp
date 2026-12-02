@@ -53,11 +53,15 @@ used. Neither that source tree nor a matching ELF/map is a build dependency.
 Recognition is deliberately specific to known compiler/SDK bodies. A changed
 instruction or delay slot prevents automatic replacement.
 
-In 1080° and Nightmare Creatures, the RMON single-step routine branches into
-the wait loop inside `__rmonIdleRCP`. Its `alternate_entry` binds the loop at
-offset `0x24` after verifying the full 68-byte routine. The main entry halts
-the SP and disables break interrupts. The alternate entry waits for HALT or
-BROKE and returns the observed bits, preserving the single-step command.
+In the original 1080° and Nightmare Creatures ROMs, the RMON single-step
+routine branches into the wait loop inside `__rmonIdleRCP`. The catalog
+routes the 20-byte step routine and both idle entries to `recomp_os_skip`.
+The idle routine's `alternate_entry` binds the loop at offset `0x24` after
+verifying the full 68-byte routine.
+The checked RMON worker entries in both games return immediately. Their
+command dispatcher, breakpoint helpers and SP word wrappers also use
+`recomp_os_skip`. Nightmare Creatures' RAMROM worker returns before it
+registers the legacy transport queues.
 
 For every new game, reuse the shared catalog for ordinary OS and library calls.
 Do not duplicate recognized calls in the game's TOML. If a plain call uses an
@@ -71,6 +75,12 @@ Game TOML `hooks` entries take precedence at their explicit address. Reserve
 them for game-specific customization and special game or hardware behavior.
 For example, GoldenEye and Shadow Man retain their custom cache/TLB and startup
 adapters. Existing fingerprints still validate those overrides.
+
+When other functions share an SDK routine's complete body, the catalog can
+require `rom_locations` as well as the fingerprint. Each location records the
+pinned cartridge SHA-1, discovery section and entry address. The four retail
+`osSyncPrintf` bindings use these checks because the same argument-spilling
+stubs also appear at unrelated entries.
 
 Keep inline hardware accesses owned by a game in its `profile.toml`.
 Each `[[word_load_hooks]]` entry verifies the containing function's size and
@@ -91,8 +101,18 @@ Native cartridge transfers complete before guest execution resumes.
 after matching the complete owner. Conker, Shadow Man and Turok 2 declare
 their own PI polls in their game profiles. At execution the generated C checks the
 effective address. A load returns the recorded word. A store checks the
-recorded value and completes without updating a register. Branch and delay
-slot rules apply to both. The shared CPU memory path has no PI register map.
+recorded value and completes without updating a register. A store marked
+`discard` checks the address and accepts any word. Branch and delay slot rules
+apply to both. The shared CPU memory path has no PI register map.
+
+The checked `__osLeoInterrupt` bodies use the same absent-drive values as raw PI
+reads for the two disk ASIC registers they access. Writes to the unpopulated
+buffer-manager register are discarded. The SDK's interrupt flow stays translated.
+
+`__osLeoResume` delivers the linked PI event through the native scheduler. It
+appends the message when the queue has space and makes one waiter runnable for
+the next dispatch. The signature verifies both original thread-list helpers,
+including Ocarina of Time's calls into its boot section.
 
 The four checked `__osLeoAbnormalResume` variants read the disk handle's
 control shadow, notify the PI queue if it has space, and restore bits
@@ -123,10 +143,21 @@ release sends it back without blocking. The compiler variants use different
 stack slots for the received message. A separate initializer uses the linked
 flag, queue and message buffer from its own body. `callee_function` selects
 its zero-based index in `jal_callees` so the generated acquire wrapper can
-call it on first use. Required callees match in the caller's section. For
-verified calls from Ocarina of Time's later-loaded code into its boot services,
+call it on first use. A wrapper with multiple dependencies can use
+`callee_functions` to pass several checked targets in order. When a callback
+needs the original guest return address, `callee_return` selects its index in
+that same JAL list. The wrapper passes the return address before the callback
+arguments. For translated packet helpers, a `jal_callees` entry pins the
+helper's full size and SHA-256.
+Required callees match in the caller's section. For verified calls from
+Ocarina of Time's later-loaded code into its boot services,
 `allow_boot_callees` also accepts a target in a single, unambiguous boot
 mapping. Game replacements take precedence.
+
+Checked `osContSetCh` variants acquire the SDK's SI token, update both the
+native poll count and the linked channel count, and write `0xfe` to the SDK's
+last-command byte before releasing the token. Conker's PI access routines use
+their own linked queue for the game's cartridge reads.
 
 Raw PI DMA delivers one PI event after the transfer. Each checked
 `osPiRawStartDma` reads the linked `osRomBase` that the IPL initializes.
@@ -143,10 +174,17 @@ call to this helper inside the full initializer fingerprint. Both bodies must
 match before the generated initializer can call it.
 [IPL2 cartridge timing setup](https://github.com/decompals/N64-IPL/blob/master/src/pifrom.s)
 
+The checked cartridge and drive ROM initializers set up the linked PI handle
+and insert it into the SDK list once. Cartridge timings come from the ROM
+header. The drive ROM handle uses the SDK's fixed timings even when no drive
+is attached. Older cartridge initializers leave the handle's speed field
+intact. The checked raw word-read variants use `osRomBase` and read the
+attached cartridge through the native PI service.
+
 For a native routine that needs a linked
-guest global, `address_offsets` identifies the LUI and signed load, store or ADDIU
-displacement within its fingerprinted body. The pairs supply the linked
-globals in handler argument order. The generated binding reads any
+guest global, `address_offsets` identifies the LUI and the signed displacement
+from the load, store or ADDIU within its fingerprinted body. The pairs supply
+the linked globals in handler argument order. The generated binding reads any
 relocated operands from the loaded code, including 1080°'s bootup USO.
 The raw extended PI word routines take the handle, device offset and word or
 output pointer in `a0..a2`. They share SRAM with PI DMA and complete without
@@ -155,6 +193,13 @@ platform has no 64DD attached, so writes to its windows have no device effect
 and reads repeat the low 16 address bits. Other device protocols require a
 device-specific implementation. The absent-device read value follows the
 undriven bus after address selection. [PI bus reference](https://github.com/ares-emulator/ares/blob/master/ares/n64/pi/bus.hpp)
+
+The checked `osPiReadIo`, `osPiWriteIo` and `osEPiWriteIo` wrappers hold the
+SDK PI access token through the native word transfer, then return the
+transfer's result. Their signatures check all three linked calls. Read and
+write wrappers can have identical instructions once the JAL targets are masked.
+`osEPiLinkHandle` inserts a handle at the front of the guest list with
+interrupts masked.
 
 In 1080°, Nightmare Creatures and Ocarina of Time, `osLeoDiskInit` initializes the 64DD disk
 handle in guest RAM, including the domain timing bytes and the cleared
@@ -171,9 +216,9 @@ also reach the recorded offsets inside the matched body.
 
 The checked plain PI word routines in 1080° and Nightmare Creatures use the
 linked `osRomBase` and take the device offset and data or output pointer in
-`a0..a1`. The GIO interrupt routine in Donald Duck and Rayman 2 waits for
-PI, writes to the development-board port, and waits again. That port has no
-device attached on the retail configuration.
+`a0..a1`. Donald Duck and Rayman 2 skip the development-board GIO interrupt
+request and return zero. The wrapper fingerprint also checks the linked PI
+access and release routines.
 
 The checked `__osViInit` routines initialize two 48-byte guest contexts, set the
 retrace counts and latch black output through the linked `__osViSwapContext`.
@@ -182,6 +227,10 @@ the loader relocates those operands when it places the boot module. Newer SDKs u
 a KSEG0 framebuffer at startup. Older versions leave it at zero and set
 `osViClock` according to the TV standard. GoldenEye uses its linked NTSC flag
 to select between two modes. Conker uses the three-way IPL TV type selection.
+The checked `osCreateViManager` calls in 1080° and Conker run their linked
+initializer before the first retrace. 1080° binds both scale setters against
+the relocated boot module. Conker binds its VI feature setter against the
+interrupt helpers in the boot section.
 
 The checked `__osViSwapContext` bindings require all three address translation
 calls to resolve to `osVirtualToPhysical`. At a swap the native VI service
@@ -190,7 +239,9 @@ and publishes the scanout settings. It also rotates the guest pointers and
 copies the full 48-byte context. Three variants read an additional linked
 vertical-start adjustment. On the first explicit swap, an empty guest mode
 inherits the settings already supplied to the native manager. Subsequent VI
-setters update the pending guest context. While VI output is black, the
+setters update the pending guest context. Enabling the dither filter clears
+the antialias mode bits. Disabling it clears the filter bit and restores the
+mode's antialias bits. While VI output is black, the
 renderer can leave a placeholder framebuffer unresolved. Interlaced retraces
 advance the scanout field. The checked `osViGetCurrentLine` in 1080° scales
 elapsed guest ticks within the native field period to the active mode's
@@ -202,8 +253,6 @@ The checked `osAfterPreNMI` wrappers pass zero to `__osSpSetPc`. Both the
 wrapper and its JAL destination must match their full ROM fingerprints in the
 same section. The native service checks for SP completion and returns −1 while
 SP is running. The next compiled RSP bootstrap starts at offset zero.
-Nightmare Creatures’ checked `__rmonRCPrunning` reads the same SP task state,
-returning one while SP is running and zero once it halts or yields.
 The checked SDK interrupt-mask routines use the same mechanism to locate
 `__OSGlobalIntMask` and filter the CPU and RCP masks.
 
@@ -224,6 +273,13 @@ An unknown routine without an explicit override keeps its translated CPU code.
 EEPROM services include the blocking eight-byte `osEepromRead`/`osEepromWrite`
 calls as well as the long transfers. The single-block ABI has three arguments;
 an unrelated value in the fourth argument register does not change its size.
+GoldenEye, Perfect Dark, and Duke Nukem: Zero Hour bind the EEPROM status
+routine and the single-block read and write packet builders. The builders
+preserve each SDK variant's PIF buffer and stack writes, including whether
+the read response bytes are cleared or copied from the stack. The block
+calls wait for SI completion before passing verified packets to the EEPROM
+service. The general Joybus scan covers other packet layouts.
+
 To disable automatic recognition, a profile can set:
 
 ```toml

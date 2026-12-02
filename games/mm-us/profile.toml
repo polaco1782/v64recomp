@@ -6,8 +6,7 @@ function_wrappers = [
   {section = ".boot", vram = 0x800874ec, size = 0xf8, sha256 = "408f801369fe35f8d7935f13591d52f2672e22f17b92e36e9edcc7e094a70867", handler = "mm_arena_free"},
   {section = ".code", vram = 0x800babfc, size = 0x64, sha256 = "746c00f9c87129fb671564b4a991e5277755e569253cb3a93d6e00fbe8f7e461", handler = "mm_actor_free_overlay"},
   {section = ".code", vram = 0x801637b4, size = 0x50, sha256 = "0e6d275a3f9e228b2caa14f97162ad568d5ba49ea7aa935aade9857fd10315d8", handler = "mm_kaleido_clear"},
-  # Flash I/O beneath the original asynchronous worker and save checksum logic.
-  {section = ".code", vram = 0x80185908, size = 0x60, sha256 = "479f725e1a4dba7a85e7eb0adfa65831d2c525c4b720b73a4d2c94086e3799b0", handler = "mm_flash_init"},
+  # Flash range checks and atomic sector writes beneath the original save worker.
   {section = ".code", vram = 0x80185968, size = 0x88, sha256 = "4dd76ecc961eac7b4483ac15adb605d752a022cfe53372418deb537a31cf8762", handler = "mm_flash_read"},
   {section = ".code", vram = 0x80185b1c, size = 0xc8, sha256 = "a120bce59340e2443d880c4cd3a18bd8d048380451280ac583201645ba6899ca", handler = "mm_flash_program"},
   {section = ".boot", vram = 0x80080250, size = 0xb0, sha256 = "9abe99a71255fd2746da982634325604a5066889e8b57cf7e3a3228da48bef2d", handler = "mm_main_init"},

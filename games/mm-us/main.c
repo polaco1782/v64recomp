@@ -5,7 +5,6 @@
 #include "audio.h"
 #include "controls.h"
 #include "recomp_jpeg.h"
-#include "flash.h"
 #include "overlays.h"
 #include "game_config.h"
 #include <stdlib.h>
@@ -62,7 +61,6 @@ int main(int argc, char **argv) {
     uint8_t *rom = recomp_game_rom(&rt, &options, MM_ROM_SIZE, mm_sha1);
     recomp_copy_to_ram(&rt, MM_INITIAL_LOAD_ADDRESS, rom + MM_INITIAL_ROM_OFFSET, MM_INITIAL_LOAD_SIZE);
     mm_init_code(&rt);
-    mm_flash_open(options.save);
     for (size_t i = 0; i < sizeof(mm_boot_parameters) / sizeof(mm_boot_parameters[0]); i++)
         recomp_store32(&rt, mm_boot_parameters[i][0], mm_boot_parameters[i][1]);
     rt.prepare_call = retire_boot;
@@ -80,11 +78,12 @@ int main(int argc, char **argv) {
                                      .cart_handle = MM_CART_HANDLE,
                                      .app_nmi_buffer = 0x8000031c};
     RecompIOConfig io = {.connected_mask = 1, .si_transfer_ticks = MM_COUNTER_HZ / 1000};
-    RecompTaskBackend backend = {.submit = submit, .additional_task_types = 1u << 4};
+    RecompTaskBackend backend = {.submit = submit, .additional_task_types = 1u << 4, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &scheduler) &&
                             recomp_platform_init(&rt, &platform) && recomp_io_init(&rt, &io) &&
                             recomp_tasks_init(&rt, &backend),
                         "Majora's Mask services init failed", 0);
+    recomp_game_require(recomp_flash_open(&rt, options.save), "cannot open MM FlashRAM save", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "The Legend of Zelda: Majora's Mask");
     recomp_game_require(renderer != NULL, "renderer initialization failed", 0);
     mm_controls_init(&rt, renderer);

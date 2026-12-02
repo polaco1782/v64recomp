@@ -69,6 +69,7 @@ GLES_VOID(collect, TAIL(uint64_t *elapsed, uint64_t *cpu), (s, elapsed, cpu))
 GLES_WRAP(bool, full_sync, , (s))
 GLES_WRAP(bool, present, , (s))
 GLES_WRAP(bool, input, TAIL(RecompPad *pad), (s, pad))
+GLES_WRAP(RecompRumbleOutput, rumble_output, , (s))
 GLES_WRAP(bool, capture, TAIL(const char *path), (s, path))
 GLES_VOID(set_input_config, TAIL(const RecompRdpInputConfig *config), (s, config))
 GLES_WRAP(RecompMouseFrame, mouse_frame, , (s))
@@ -105,6 +106,7 @@ static const RecompRdpPlugin api = {
 #ifndef __EMSCRIPTEN__
     .editor_paused_ns = recomp_rdp_gles2_editor_paused_ns,
 #endif
+    .rumble_output = rumble_output,
 };
 
 #ifdef RECOMP_GLES_MODULE

@@ -28,7 +28,7 @@ bool recomp_jpeg_submit(Runtime *rt, const RecompTask *task) {
 
     RecompRspState rsp;
     recomp_rsp_init(&rsp, rt->rdram, rt->rdram_size, profile->program);
-    if (!recomp_rsp_start_with_status(&rsp, words, recomp_task_rsp_status(rt, task->token)))
+    if (!recomp_rsp_run_task(rt, &rsp, task))
         recomp_fail(rsp.error, rsp.error_address);
     RECOMP_STAT_ADD(rt, rsp_instructions, rsp.instructions);
     bool completed = (rsp.cp0[4] & RECOMP_RSP_STATUS_TASKDONE) && !rsp.rdp_count;

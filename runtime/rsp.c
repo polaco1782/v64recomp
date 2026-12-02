@@ -1,5 +1,5 @@
 #include "rsp.h"
-#include "recomp.h"
+#include "runtime.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,6 +29,25 @@ static uint32_t ram_word(const RecompRspState *s, uint32_t address) {
     for (unsigned i = 0; i < 4; i++)
         value = (value << 8) | recomp_ram_load8(s->ram, address + i);
     return value;
+}
+
+static uint32_t imem_word(const RecompRspState *s, uint32_t address) {
+    const uint8_t *word = s->imem + address;
+    return (uint32_t)word[0] << 24 | (uint32_t)word[1] << 16 | (uint32_t)word[2] << 8 | word[3];
+}
+
+/* An exact word from the current compiled program can be restored at a new PC. */
+static uint16_t compiled_word_entry(const RecompRspProgram *program, uint32_t word) {
+    if (!word)
+        return RECOMP_RSP_ZERO_NOP;
+    if (program)
+        for (size_t i = 0; i < program->image_count; i++) {
+            const RecompRspCode *image = &program->images[i];
+            for (size_t j = 0; j < image->count; j++)
+                if (image->words[j] == word && image->entries[j] < program->entry_count)
+                    return image->entries[j];
+        }
+    return UINT16_MAX;
 }
 
 uint32_t recomp_rsp_load(RecompRspState *s, uint32_t address, unsigned bytes) {
@@ -64,6 +83,10 @@ static void bind_blocks(RecompRspState *s) {
 }
 
 static bool bind_imem(RecompRspState *s, uint32_t dram, uint32_t target, unsigned bytes) {
+    if (!s->program) {
+        recomp_rsp_fault(s, "RSP IMEM DMA has no compiled program", dram, bytes);
+        return false;
+    }
     for (size_t image = 0; image < s->program->image_count; image++) {
         const RecompRspCode *code = &s->program->images[image];
         unsigned words = bytes / 4;
@@ -94,7 +117,7 @@ static bool bind_imem(RecompRspState *s, uint32_t dram, uint32_t target, unsigne
 
 /* SP_DRAM_ADDR is 24 bits. Missing RDRAM supplies zeroes on a read, including
  * transfers that straddle installed RAM or wrap from 0xffffff to address 0. */
-static bool dma_read_row(RecompRspState *s, uint32_t dram, uint32_t mem, unsigned bytes) {
+static bool dma_read_row(RecompRspState *s, uint32_t dram, uint32_t mem, unsigned bytes, bool raw) {
     bool imem = (mem & 4096) != 0;
     while (bytes) {
         bool populated = dram < s->ram_size;
@@ -104,17 +127,18 @@ static bool dma_read_row(RecompRspState *s, uint32_t dram, uint32_t mem, unsigne
         if (count > bytes)
             count = bytes;
 
-        if (imem && populated) {
+        if (imem && !raw && populated) {
             if (!bind_imem(s, dram, mem, count))
                 return false;
-        } else if (imem) {
+        } else if (imem && !raw) {
             for (unsigned i = 0; i < count; i += 4)
                 s->native[((mem + i) & 4095) / 4] = RECOMP_RSP_ZERO_NOP;
             for (unsigned i = 0; i < count; i++)
                 s->imem[(mem + i) & 4095] = 0;
         } else {
+            uint8_t *bank = imem ? s->imem : s->dmem;
             for (unsigned i = 0; i < count; i++)
-                s->dmem[(mem + i) & 4095] = populated ? recomp_ram_load8(s->ram, dram + i) : 0;
+                bank[(mem + i) & 4095] = populated ? recomp_ram_load8(s->ram, dram + i) : 0;
         }
         bytes -= count;
         mem += count;
@@ -149,7 +173,7 @@ static bool journal(RecompRspState *s, uint32_t address, unsigned bytes) {
     return true;
 }
 
-static void dma(RecompRspState *s, uint32_t value, bool write) {
+static void dma(RecompRspState *s, uint32_t value, bool write, bool raw) {
     unsigned bytes = (value & 0xff8) + 8, rows = ((value >> 12) & 255) + 1, skip = (value >> 20) & 0xff8;
     uint32_t mem = s->cp0[0] & 0x1ff8, dram = s->cp0[1] & 0xfffff8;
     bool imem = (mem & 4096) != 0;
@@ -160,16 +184,32 @@ static void dma(RecompRspState *s, uint32_t value, bool write) {
             const uint8_t *source = imem ? s->imem : s->dmem;
             for (unsigned i = 0; i < bytes; i++)
                 recomp_ram_store8(s->ram, dram + i, source[(mem + i) & 4095]);
-        } else if (!dma_read_row(s, dram, mem, bytes))
-            return;
+        } else {
+            if (!dma_read_row(s, dram, mem, bytes, raw))
+                return;
+            if (imem && raw && s->program) {
+                /* A CPU upload can store arbitrary bytes. Execution still
+                 * requires a verified native entry. */
+                for (unsigned i = 0; i < bytes; i += 4) {
+                    unsigned offset = (mem + i) & 4095;
+                    s->native[offset / 4] = compiled_word_entry(s->program, imem_word(s, offset));
+                }
+            }
+        }
         mem = (mem & 4096) | ((mem + bytes) & 4095);
         dram = (dram + bytes + (row + 1 < rows ? skip : 0)) & 0xffffff;
     }
-    if (imem && !write)
+    if (imem && !write && s->program)
         bind_blocks(s);
     s->cp0[0] = mem;
     s->cp0[1] = dram;
     s->cp0[write ? 3 : 2] = 0xff8;
+}
+
+void recomp_rsp_raw_dma(RecompRspState *s, uint32_t sp, uint32_t physical, uint32_t encoded_length, bool write) {
+    s->cp0[0] = sp & 0x1fff;
+    s->cp0[1] = physical & 0xffffff;
+    dma(s, encoded_length, write, true);
 }
 
 static void rdp_append(RecompRspState *s, uint32_t end) {
@@ -230,7 +270,7 @@ void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
             break;
         case 2:
         case 3:
-            dma(s, value, reg == 3);
+            dma(s, value, reg == 3, false);
             break;
         case 4:
             if (value & 1)
@@ -241,6 +281,10 @@ void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
             }
             if (value & 4)
                 s->cp0[4] &= ~2u;
+            if ((value & 0x18) == 0x08)
+                s->interrupt_pending = false;
+            else if ((value & 0x18) == 0x10)
+                s->interrupt_pending = true;
             for (unsigned i = 0; i < 10; i++) {
                 unsigned status_bit = i + 5;
                 unsigned command_bit = i * 2 + 5;
@@ -273,11 +317,37 @@ void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
     }
 }
 
+void recomp_rsp_raw_write(RecompRspState *s, uint32_t address, uint32_t value) {
+    if (address >= 0x04000000 && address < 0x04001000) {
+        recomp_rsp_store(s, address & 0xfff, value, 4);
+    } else if (address >= 0x04001000 && address < 0x04002000) {
+        uint32_t offset = address & 0xfff;
+        for (unsigned i = 0; i < 4; i++)
+            s->imem[offset + i] = (uint8_t)(value >> (24 - i * 8));
+        s->native[offset / 4] = compiled_word_entry(s->program, value);
+        if (s->program)
+            bind_blocks(s);
+    } else if (address == 0x04080000) {
+        s->pc = value & 0xffc;
+        s->next_pc = (s->pc + 4) & 0xfff;
+    } else if (address >= 0x04040000 && address <= 0x0404001c) {
+        unsigned reg = (address & 0x1f) / 4;
+        if (reg == 2 || reg == 3)
+            dma(s, value, reg == 3, true);
+        else
+            recomp_rsp_cp0_write(s, reg, value);
+        if (reg == 4)
+            s->halted = (s->cp0[4] & 1) != 0;
+    } else {
+        recomp_rsp_fault(s, "unsupported raw SP word write", address, value);
+    }
+}
+
 void recomp_rsp_init(RecompRspState *s, uint8_t *ram, size_t ram_size, const RecompRspProgram *program) {
     if (!ram || (ram_size & 3))
         recomp_fail("invalid word-swapped RSP RAM backing", (uint32_t)ram_size);
     *s = (RecompRspState){
-        .ram = ram, .ram_size = ram_size, .program = program, .instruction_limit = UINT64_C(100000000)};
+        .ram = ram, .ram_size = ram_size, .program = program, .instruction_limit = RECOMP_RSP_INSTRUCTION_LIMIT};
     recomp_rsp_vector_tables_init();
 }
 
@@ -288,6 +358,7 @@ bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
 
 bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], uint32_t *status) {
     s->halted = false;
+    s->interrupt_pending = false;
     s->error = NULL;
     s->instructions = s->rdp_count = s->write_count = 0;
     s->pc = 0;
@@ -314,6 +385,13 @@ bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], ui
     if (!s->error)
         *status = s->cp0[4];
     return !s->error && s->halted;
+}
+
+bool recomp_rsp_run_task(Runtime *rt, RecompRspState *s, const RecompTask *task) {
+    if (!recomp_rsp_start_with_status(s, task->physical_words, recomp_task_rsp_status(rt, task->token)))
+        return false;
+    recomp_task_capture_rsp(rt, task->token, s);
+    return true;
 }
 
 void recomp_rsp_destroy(RecompRspState *s) {

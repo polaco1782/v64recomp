@@ -1702,9 +1702,9 @@
       "vram": 1879145696
     },
     {
-      "origin": "stack-prologue",
-      "sha256": "2eea3c05ef47babf01bd331623286d5c650a8b0a7c5a486dd6fb2fcd540071a9",
-      "vram": 1879145784
+      "origin": "checked-root",
+      "sha256": "50f8ef1db36cf5f9b6e69428196fd43ef71376713e29042a5a0615a9229a0e8e",
+      "vram": 1879145776
     },
     {
       "origin": "direct-jal",

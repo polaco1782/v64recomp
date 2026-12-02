@@ -372,6 +372,8 @@ tail call or saved return. A checked switch table needs its instruction `pc`,
 count from the bounds check, not from how many following words resemble pointers.
 `jump_tables` describes local computed jumps; `function_tables` describes indirect
 calls. Explicit `transfers` handles proven fixed target sets and return patterns.
+Use `restrict_targets = true` on a complete function table to emit checked
+targets at that site when the profile also allows registered indirect calls.
 The existing [Duke startup metadata](../games/duke-us/profile.toml) provides examples.
 
 Keep these declarations in the game's single `profile.toml`, including overlay

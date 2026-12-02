@@ -77,7 +77,10 @@ add_library(recomp_runtime STATIC
     runtime/hash.c runtime/host.c runtime/memory.c runtime/dispatch.c runtime/live_patch.c runtime/fpu.c
     runtime/bootstrap.c runtime/profiler.c runtime/cheats.c runtime/timing.c runtime/fov_control.c
     runtime/os/kernel.c runtime/os/scheduler.c runtime/os/memory.c runtime/os/time.c runtime/os/platform.c
-    runtime/os/ai.c runtime/os/vi.c runtime/os/pi.c runtime/os/io.c runtime/os/tasks.c)
+    runtime/os/ai.c runtime/os/vi.c runtime/os/tasks.c
+    runtime/os/pi.c runtime/os/flash.c runtime/os/leo.c
+    runtime/os/io.c runtime/os/controller.c runtime/os/controller_pak.c runtime/os/pak_filesystem.c
+    runtime/os/eeprom.c runtime/os/voice.c runtime/os/save.c)
 target_link_libraries(recomp_runtime PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 if(NOT EMSCRIPTEN)
     add_executable(recomp_check_si EXCLUDE_FROM_ALL tools/analysis/check_si.c)

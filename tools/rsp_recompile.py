@@ -66,7 +66,7 @@ def instruction(word: int) -> str:
         if fn == 9:
             return f'uint32_t target = {a}; {assign(rd, "(at + 8) & 4095")} s->next_pc = target & 4092;'
         if fn == 13:
-            return 's->cp0[4] |= 3; s->halted = true;'
+            return 'if (s->cp0[4] & 0x40) s->interrupt_pending = true; s->cp0[4] |= 3; s->halted = true;'
     elif op == 1 and rt in (0, 1, 16, 17):
         return branch(f'(int32_t){a} {">=" if rt & 1 else "<"} 0', rt >= 16)
     elif op in (2, 3):
@@ -274,7 +274,7 @@ def emit_program(output: Path, images: list[tuple[str, bytes]], *, stem: str = '
         lines.append(f'{{{json.dumps(name)}, rsp_words_{index}, rsp_entries_{index}, {len(image)}, {dma_size}}},')
     lines.extend(['};', f'const RecompRspProgram {stem}_program = {{',
                   '.images = rsp_images, .image_count = sizeof(rsp_images)/sizeof(rsp_images[0]), .run = rsp_run,',
-                  '.block_lengths = rsp_block_lengths, .entry_count = sizeof(rsp_block_lengths)', '};', ''])
+                  '.block_lengths = rsp_block_lengths, .entry_count = sizeof(rsp_block_lengths), .step = rsp_step', '};', ''])
     path = output / f'{stem}.c'
     path.write_text('\n'.join(lines))
     return path

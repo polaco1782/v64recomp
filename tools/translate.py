@@ -19,12 +19,20 @@ from native_hooks import resolve_native_hooks, resolve_word_load_hooks
 
 def word_binding(group, site):
     if 'address' in group:
-        for value in (group['address'], site.get('value')):
-            if type(value) is not int or not 0 <= value <= 0xffffffff:
-                raise RecompError('invalid constant word binding')
-        if 'handler' in group or 'store_handler' in group or group['address'] % 4:
+        address = group['address']
+        if type(address) is not int or not 0 <= address <= 0xffffffff or address % 4 or (
+                'handler' in group or 'store_handler' in group):
             raise RecompError('invalid constant word address or handler')
-        return group['address'], site['value']
+        if 'discard' in site:
+            if site['discard'] is not True or 'value' in site or site['expected_word'] >> 26 != 0x2b:
+                raise RecompError('only a checked word store can discard its value')
+            return address, None
+        value = site.get('value')
+        if type(value) is not int or not 0 <= value <= 0xffffffff:
+            raise RecompError('invalid constant word binding')
+        return address, value
+    if 'discard' in site:
+        raise RecompError('discarded word store requires a fixed address')
     if site['expected_word'] >> 26 == 0x2b:
         handler = group.get('store_handler', '')
         if not re.fullmatch(r'[A-Za-z_]\w*', handler):
@@ -56,7 +64,7 @@ def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, l
             if not i or pc in sites or pc in f.get('relocation_pcs', []) or i.word != site['expected_word']:
                 raise RecompError(f'invalid word hook at {pc:#010x}')
             if load:
-                valid = i.rt == site['register'] and (i.opcode == 'lw' and i.rt != 0 or
+                valid = i.rt == site['register'] and (i.opcode == 'lw' and (i.rt != 0 or 'address' in group) or
                                                       i.opcode == 'sw' and ('address' in group or 'store_handler' in group))
             else:
                 valid = (pc not in delay_slots and i.opcode in ('addu', 'subu', 'sll', 'sra', 'srl')
@@ -102,7 +110,7 @@ def native_address_argument(rom, function, offsets):
         pc = function['vram'] + offset
         pos = function['rom_offset'] + offset
         word = int.from_bytes(rom[pos:pos + 4], 'big')
-        if pc not in instruction_addresses(function) or word >> 26 not in ((0x0f,) if index == 0 else (0x09, 0x23, 0x28, 0x2b)):
+        if pc not in instruction_addresses(function) or word >> 26 not in ((0x0f,) if index == 0 else (0x09, 0x23, 0x24, 0x28, 0x2b)):
             raise RecompError(f'invalid native address instruction at {pc:#010x}')
         if pc in function.get('relocation_pcs', []):
             parts.append(f'recomp_load32(runtime, recomp_relocated_address(runtime, {function["section"]}, '
@@ -131,8 +139,10 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     log_emission('Start %s: %d functions, %d sections; output %s',
                  'coverage analysis' if report_only else 'translation', len(functions), len(metadata['sections']), output)
     registry = FunctionRegistry(functions)
+    section_names = {s['id']: s['name'] for s in metadata['sections']}
     hooks = {}
     address_hooks = {}
+    skip_returns = {}
     os_names = {}
     for hook in profile.get('hooks', []):
         if hook.get('kind') != 'replace_function':
@@ -149,23 +159,33 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
             raise RecompError(f"duplicate hook: {hook['symbol']}")
         if hook['handler'].startswith(('recomp_os_', 'recomp_leo_')):
             os_names[key] = hook['symbol']
-        if 'address_offsets' in hook or 'callee_function' in hook:
+        if 'skip_return' in hook:
+            if hook['handler'] != 'recomp_os_skip' or hook['skip_return'] not in ('zero', 'a1'):
+                raise RecompError('invalid skipped OS return value')
+            skip_returns[key] = hook['skip_return']
+            hooks[key] = cname(f)
+        elif 'address_offsets' in hook or 'callee_functions' in hook:
             offsets = hook.get('address_offsets', [])
             arguments = [native_address_argument(rom, f, offsets[i:i + 2]) for i in range(0, len(offsets), 2)]
+            if 'callee_return_address' in hook:
+                arguments.append(f'UINT32_C(0x{hook["callee_return_address"]:08x})')
             if 'callee_address' in hook:
                 target_pc, pair = hook['callee_address']
                 callee = next((c for c in functions if c['section'] == f['section'] and c['vram'] == target_pc), None)
                 if callee is None:
                     raise RecompError(f'undiscovered native callee at {target_pc:#x}')
                 arguments.append(native_address_argument(rom, callee, pair))
-            callee_key = None
-            if 'callee_function' in hook:
-                target_pc = hook['callee_function']
+            callee_keys = []
+            for target_pc in hook.get('callee_functions', []):
                 child = resolve_function(registry, f['section'], target_pc)
                 if child is None:
                     raise RecompError(f'undiscovered native callee at {target_pc:#x}')
-                callee_key = (child['section'], target_pc)
-            address_hooks[key] = (hook['handler'], arguments, callee_key)
+                guest = hook.get('guest_callees', {}).get(target_pc)
+                if guest is not None and ((section_names[child['section']], child['size']) != guest
+                        or child['origin'] in ('native-replacement', 'unsupported-boundary') or child['discovery_errors']):
+                    raise RecompError(f'guest callee ownership mismatch at {target_pc:#x}')
+                callee_keys.append((child['section'], target_pc))
+            address_hooks[key] = (hook['handler'], arguments, callee_keys)
             hooks[key] = cname(f)
         else:
             hooks[key] = hook['handler']
@@ -206,15 +226,14 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
         for f in selected:
             key = (f['section'], f['vram'])
             if key in address_hooks:
-                callee_key = address_hooks[key][2]
-                if callee_key is not None and callee_key not in seen:
-                    selected.append(registry[callee_key])
-                    seen.add(callee_key)
+                for callee_key in address_hooks[key][2]:
+                    if callee_key not in seen:
+                        selected.append(registry[callee_key])
+                        seen.add(callee_key)
     selected_keys = {(f['section'], f['vram']) for f in selected}
     # Wrappers retain the original translated body. Both fixed and dynamic calls
     # route through a generated thunk; the handler receives the unwrapped body.
     wrappers = {}
-    section_names = {s['id']: s['name'] for s in metadata['sections']}
     for wrapper in profile.get('function_wrappers', []):
         matches = [f for f in functions if f['vram'] == wrapper['vram']
                    and section_names[f['section']] == wrapper['section']]
@@ -338,6 +357,8 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     direct_targets = {} if live_mode else direct_call_targets(registry, bindings, selected)
     for handler in sorted({handler for key in selected_keys for handler in word_results.get(key, {}).values()}):
         header.append(f'int32_t {handler}(int32_t);')
+    if skip_returns:
+        header.append('void recomp_os_skip(Runtime *, MipsContext *);')
     access_declarations = set()
     for key, sites in word_loads.items():
         if key in selected_keys:
@@ -369,12 +390,15 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
                           f'    RECOMP_TRACE(ctx, UINT32_C(0x{f["vram"]:08x}));'
                           f'    if (recomp_live_boundary(runtime, ctx, UINT32_C(0x{f["vram"]:08x}))) return;\n'
                           f'    recomp_fail({json.dumps(boundaries[key])}, UINT32_C(0x{f["vram"]:08x}));\n}}')
+        elif key in skip_returns:
+            result = '0' if skip_returns[key] == 'zero' else 'mips_s32((uint32_t)mips_reg_a1(ctx))'
+            source.append(f'void {symbol}(Runtime *rt, MipsContext *ctx) {{\n'
+                          f'    recomp_os_skip(rt, ctx);\n'
+                          f'    mips_reg_v0(ctx) = {result};\n}}')
         elif key in address_hooks:
-            handler, arguments, callee_key = address_hooks[key]
-            types = ['uint32_t'] * len(arguments)
-            if callee_key is not None:
-                arguments = [*arguments, bindings[callee_key]]
-                types.append('RecompFunction')
+            handler, arguments, callee_keys = address_hooks[key]
+            types = ['uint32_t'] * len(arguments) + ['RecompFunction'] * len(callee_keys)
+            arguments = [*arguments, *(bindings.get(k, cname(registry[k])) for k in callee_keys)]
             parameters = ', '.join(types)
             header.append(f'void {handler}(Runtime *, MipsContext *, {parameters});')
             source.append(f'void {symbol}(Runtime *runtime, MipsContext *ctx) {{\n'

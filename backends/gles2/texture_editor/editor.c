@@ -36,7 +36,7 @@ typedef struct Thumbnail {
     uint64_t key, frame, ai_id, loose_id;
     struct Thumbnail *newer, *older, *next_hash;
     unsigned width, height, gallery_index;
-    bool replaced, ai, loose;
+    bool replaced, ai, loose, intensity;
     unsigned selection_order; /* One-based, zero when unselected. */
     uint8_t *original;
     Gles2EditorPreview preview;
@@ -256,7 +256,8 @@ void gles2_editor_presented(Gles2TextureEditor *s) {
     ++s->frame;
 }
 
-static Thumbnail *observe(Gles2TextureEditor *s, uint64_t key, unsigned width, unsigned height, bool replaced) {
+static Thumbnail *observe(Gles2TextureEditor *s, uint64_t key, unsigned width, unsigned height, bool replaced,
+                          bool intensity) {
     if (!width || !height || width > 4096 || height > 4096)
         return NULL;
     Thumbnail *t = find(s, key);
@@ -266,6 +267,7 @@ static Thumbnail *observe(Gles2TextureEditor *s, uint64_t key, unsigned width, u
             return NULL;
         unsigned slot = bucket(key);
         t->key = key;
+        t->intensity = intensity;
         t->width = width;
         t->height = height;
         t->next_hash = s->buckets[slot];
@@ -286,11 +288,11 @@ static uint8_t *allocate_original(Thumbnail *t) {
     return t->original;
 }
 
-void gles2_editor_observe(Gles2TextureEditor *editor, uint64_t key, unsigned width, unsigned height,
+void gles2_editor_observe(Gles2TextureEditor *editor, uint64_t key, unsigned width, unsigned height, bool intensity,
                           const uint8_t *rgba) {
     if (!editor || !rgba || gles2_editor_touch(editor, key, false))
         return;
-    Thumbnail *t = observe(editor, key, width, height, false);
+    Thumbnail *t = observe(editor, key, width, height, false, intensity);
     if (t) {
         uint8_t *original = allocate_original(t);
         if (original)
@@ -300,10 +302,10 @@ void gles2_editor_observe(Gles2TextureEditor *editor, uint64_t key, unsigned wid
 }
 
 uint8_t *gles2_editor_observe_replacement(Gles2TextureEditor *editor, uint64_t key, unsigned width, unsigned height,
-                                          const Gles2EditorPreview *preview) {
+                                          bool intensity, const Gles2EditorPreview *preview) {
     if (!editor || !preview)
         return NULL;
-    Thumbnail *t = observe(editor, key, width, height, true);
+    Thumbnail *t = observe(editor, key, width, height, true, intensity);
     if (t)
         t->preview = *preview;
     return allocate_original(t);
@@ -417,12 +419,18 @@ static const char *queue_tiles(Gles2TextureEditor *s, const char *zip, const Thu
         size_t bytes = (size_t)t->width * t->height * 4;
         Gles2AiTile *tile = &request->tiles[i];
         tile->key = t->key;
+        tile->intensity = t->intensity;
         tile->native = (Gles2PackImage){.width = t->width, .height = t->height, .pixels = malloc(bytes)};
         if (!request->zip || !tile->native.pixels) {
             free_request(request);
             return "Out of memory queuing textures";
         }
         memcpy(tile->native.pixels, t->original, bytes);
+        /* Present I4/I8 as one grayscale signal. The RDP also samples that
+         * signal as alpha, which the editor restores on the finished PNG. */
+        if (tile->intensity)
+            for (size_t a = 3; a < bytes; a += 4)
+                tile->native.pixels[a] = 255;
     }
     if (s->last)
         s->last->next = request;

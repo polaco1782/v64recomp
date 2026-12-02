@@ -144,7 +144,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             printf("usage: %s [--rom FILE] [--data DIR] [--save FILE] [--crash-dir DIR] [--frames N] [--mute] "
                    "\n"
 #ifndef __EMSCRIPTEN__
-                   "  --rdp LIB              Choose an RDP plugin (or builtin, if available)\n"
+                   "  --rdp LIB              Choose software, builtin (if available), or a plugin filename\n"
                    "  --texture-pack ZIP     Load a Rice/GLideN64 PNG archive\n"
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
@@ -336,6 +336,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
         return -1;
 #ifdef RECOMP_DEBUG
     debug_options = *o;
+    recomp_renderer_enable_rumble(!o->input);
     if (o->capture_every)
         directory(RECOMP_DEBUG_OUTPUT);
     if (o->input) {

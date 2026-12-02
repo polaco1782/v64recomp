@@ -54,6 +54,7 @@ bool recomp_renderer_submit_rdp(RecompRenderer *, uint32_t start, uint32_t end, 
                                 uint32_t framebuffer);
 bool recomp_renderer_present(RecompRenderer *);
 bool recomp_renderer_input(RecompRenderer *, RecompPad *);
+void recomp_renderer_enable_rumble(bool);
 uint64_t recomp_renderer_paused_ns(void);
 /* Opt into keypad +/- FOV changes, one degree per keydown (including repeat).
  * Callback runs on the host owner with guest execution parked. */

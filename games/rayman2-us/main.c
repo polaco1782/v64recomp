@@ -92,7 +92,7 @@ int main(int argc, char **argv) {
                             recomp_platform_init(&rt, &platform),
                         "Rayman 2 services init failed", 0);
     RecompIOConfig io = {.connected_mask = 1, .pak_mask = 1, .pak_paths = {options.save}};
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend), "Rayman 2 IO/task init failed",
                         0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Rayman 2: The Great Escape");

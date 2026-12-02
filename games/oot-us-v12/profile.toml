@@ -8,12 +8,6 @@ boundaries = [
   {symbol = "func_80002b24", vram = 0x80002b24, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x3c0a8001, 0x254aa420]},
   {symbol = "func_80002c0c", vram = 0x80002c0c, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x3c058000, 0x8ca568c0]},
   {symbol = "func_80002d64", vram = 0x80002d64, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x3c048000, 0xc000b55]},
-  {symbol = "func_800035e0", vram = 0x800035e0, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x40846000, 0x0]},
-  {symbol = "func_800035f0", vram = 0x800035f0, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x40026000, 0x3e00008]},
-  {symbol = "func_80003f90", vram = 0x80003f90, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x40085000, 0x310900ff]},
-  {symbol = "func_80004fc0", vram = 0x80004fc0, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x40845800, 0x3e00008]},
-  {symbol = "func_80005bc0", vram = 0x80005bc0, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x40085000, 0x2409001f]},
-  {symbol = "func_80005c70", vram = 0x80005c70, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x40026800, 0x3e00008]},
 ]
 hooks = [
   {symbol = "CIC6105_RunBootTask", vram = 0x80001640, kind = "replace_function", handler = "recomp_oot_cic_boot_task", expected_words = [0x27bdff60, 0xafbf0014]},

@@ -204,7 +204,8 @@ int main(int argc, char **argv) {
                             recomp_platform_init(&rt, &platform),
                         "RE2 services init failed", 0);
     RecompIOConfig io = {.connected_mask = 1};
-    RecompTaskBackend backend = {.submit = submit, .validate_custom_data = re2_video_validate};
+    RecompTaskBackend backend = {
+        .submit = submit, .validate_custom_data = re2_video_validate, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend), "RE2 IO/task init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Resident Evil 2");
     recomp_game_require(renderer != NULL, "renderer initialization failed", 0);

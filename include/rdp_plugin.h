@@ -78,6 +78,11 @@ typedef struct RecompRdpPlugin {
     void (*set_level_reflections)(void *, RecompReflectionSource);
     void (*set_torch_source)(void *, RecompTorchSource);
     uint64_t (*editor_paused_ns)(void);
+    /* Optional tail extension. Port 1 uses the same gamepad as input(). */
+    RecompRumbleOutput (*rumble_output)(void *);
+    /* Optional. Owner-side VI, presentation and input callbacks can use published
+     * state while a graphics batch is pending. Other callbacks retain their fences. */
+    bool (*can_present_pending)(void *);
 } RecompRdpPlugin;
 
 typedef const RecompRdpPlugin *(*RecompRdpEntry)(void);

@@ -87,9 +87,10 @@ left to right for Across or top to bottom for Down. Select animation frames in
 playback order for Frames. Auto stacks matching wide strips vertically, places
 matching tall strips side by side and otherwise uses a compact grid.
 
-The AI receives an enlarged reference with the original proportions, exact
-tile bounds and instructions to redraw the artwork in high definition. The
-editor checks each result at native scale for displaced features and changes
+The AI receives an enlarged reference with the original proportions and exact
+tile bounds. For a set, the reference canvas fits the assembled tiles. The
+editor maps the cuts to the returned PNG and can also recognize a sheet centered
+in a larger canvas. It checks each tile at native scale for displaced features and changes
 in transparency. It also checks explicit joins for new seams and checks textured
 regions for a simple enlargement. If a check fails, the editor sends the model
 one correction describing the problem. A second failure leaves the pack intact.
@@ -97,6 +98,17 @@ Accepted tiles keep the generated color and detail at 8×. Along silhouettes
 and cutouts, the editor keeps the redraw’s high-resolution transparency so
 curves and diagonals can be smooth. Uniform regions keep their original
 opacity. A set is saved together.
+
+Some games repeat a scanline in neighboring sprite strips for texture
+filtering. When every join shares a matching, patterned row or column, the
+editor assembles the strips into one sprite for the redraw. It can use a
+solid key color behind a cutout to recover transparency from an RGB result.
+It checks the assembled silhouette and splits the accepted image so both
+copies of each shared edge contain identical pixels.
+
+For N64 intensity textures (I4 and I8), the editor sends an opaque grayscale
+reference. After checking the redraw, it writes the resulting intensity into
+both color and alpha so the game can tint and blend it as it did the original.
 
 Single and grouped rebuilds use the proxy’s authenticated `/v1/images/create`
 route. The editor resolves it from the usual `/v1/textures/improve` URL or

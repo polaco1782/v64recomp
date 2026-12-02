@@ -310,7 +310,8 @@ stacks and generated functions. See [CPU profiling](profiling.md).
 | Dispatch, guest memory and FPU | [`runtime/dispatch.c`](../runtime/dispatch.c), [`runtime/memory.c`](../runtime/memory.c), [`runtime/fpu.c`](../runtime/fpu.c) |
 | Guest scheduling and OS | [`runtime/os/scheduler.c`](../runtime/os/scheduler.c), [`runtime/os/kernel.c`](../runtime/os/kernel.c), [threading](threading.md), [OS emulation](os-emulation.md) |
 | Time, devices and task receipts | [`runtime/os/time.c`](../runtime/os/time.c), [`runtime/os/platform.c`](../runtime/os/platform.c), [`runtime/os/tasks.c`](../runtime/os/tasks.c), [`runtime/os/vi.c`](../runtime/os/vi.c) |
-| Input and saves | [`runtime/os/io.c`](../runtime/os/io.c) |
+| Serial input and saves | [SI](../runtime/os/io.c), [controllers and rumble](../runtime/os/controller.c), [Controller Pak](../runtime/os/controller_pak.c), [Pak filesystem](../runtime/os/pak_filesystem.c), [EEPROM](../runtime/os/eeprom.c), [voice](../runtime/os/voice.c), [save files](../runtime/os/save.c) |
+| Cartridge and disk services | [PI](../runtime/os/pi.c), [FlashRAM](../runtime/os/flash.c), [64DD](../runtime/os/leo.c) |
 | Graphics and textures | [`backends/renderer.c`](../backends/renderer.c), [`backends/gles2/textures.c`](../backends/gles2/textures.c), [texture editor](../backends/gles2/texture_editor/), [textures](textures.md) |
 | Audio synthesis and output | [`backends/audio.c`](../backends/audio.c), [`runtime/rsp.c`](../runtime/rsp.c), [audio](audio.md) |
 | Shared renderer build | [`cmake/GLES2.cmake`](../cmake/GLES2.cmake) |

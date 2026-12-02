@@ -11,7 +11,10 @@ extern "C" {
  * elements. RDRAM keeps the runtime's native-word layout. Generated C contains
  * the instruction implementations; IMEM DMA only binds verified translations. */
 typedef struct RecompRspState RecompRspState;
+struct RecompTask;
+struct Runtime;
 #define RECOMP_RSP_STATUS_TASKDONE 0x200u
+#define RECOMP_RSP_INSTRUCTION_LIMIT UINT64_C(100000000)
 /* Outside the generated entry range; a zero-filled IMEM word executes as a NOP. */
 #define RECOMP_RSP_ZERO_NOP (UINT16_MAX - 1)
 
@@ -29,6 +32,7 @@ typedef struct RecompRspProgram {
     void (*run)(RecompRspState *);
     const uint8_t *block_lengths;
     size_t entry_count;
+    void (*step)(RecompRspState *);
 } RecompRspProgram;
 
 typedef struct RecompRspWrite {
@@ -52,7 +56,7 @@ struct RecompRspState {
     size_t ram_size;
     const RecompRspProgram *program;
     uint64_t instructions, instruction_limit;
-    bool halted;
+    bool halted, interrupt_pending;
     const char *error;
     uint32_t error_address, error_word;
     uint32_t *rdp;
@@ -65,6 +69,7 @@ void recomp_rsp_init(RecompRspState *, uint8_t *ram, size_t ram_size, const Reco
 void recomp_rsp_destroy(RecompRspState *);
 bool recomp_rsp_start(RecompRspState *, const uint32_t task[16]);
 bool recomp_rsp_start_with_status(RecompRspState *, const uint32_t task[16], uint32_t *status);
+bool recomp_rsp_run_task(struct Runtime *, RecompRspState *, const struct RecompTask *);
 void recomp_rsp_fault(RecompRspState *, const char *, uint32_t address, uint32_t word);
 uint32_t recomp_rsp_load(RecompRspState *, uint32_t address, unsigned bytes);
 void recomp_rsp_store(RecompRspState *, uint32_t address, uint32_t value, unsigned bytes);

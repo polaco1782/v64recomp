@@ -98,7 +98,7 @@ static unsigned flip_y(unsigned mask) {
     return ((mask & 0x07) << 5) | ((mask & 0xe0) >> 5) | (mask & 0x18);
 }
 
-void gles2_hq2x(const uint8_t *rgba, unsigned width, unsigned height, bool wrap_x, bool wrap_y, uint32_t *out) {
+void recomp_hq2x(const uint8_t *rgba, unsigned width, unsigned height, bool wrap_x, bool wrap_y, uint32_t *out) {
     for (unsigned y = 0; y < height; ++y) {
         unsigned above = y ? y - 1 : (wrap_y ? height - 1 : 0);
         unsigned below = y + 1 < height ? y + 1 : (wrap_y ? 0 : y);

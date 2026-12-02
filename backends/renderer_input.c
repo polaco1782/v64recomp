@@ -222,6 +222,10 @@ void recomp_sdl_input_read(RecompSdlInput *s, bool ui_active, RecompPad *pad) {
     recomp_input_poll(s->input, pad, s->input_config.gamepad_camera ? &s->camera_stick : NULL);
 }
 
+RecompRumbleOutput recomp_sdl_input_rumble_output(RecompSdlInput *s) {
+    return recomp_input_rumble_output(s->input);
+}
+
 void recomp_sdl_input_configure(RecompSdlInput *s, const RecompRdpInputConfig *config) {
     // A held menu selection must not become a new press when the next screen
     // binds the same host key to a different native button or chord.

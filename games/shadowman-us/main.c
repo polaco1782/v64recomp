@@ -50,10 +50,6 @@ void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_fail("Shadow Man system startup returned", BOOT_SYSTEM_ENTRY);
 }
 
-void recomp_shadowman_get_sr(Runtime *rt, MipsContext *ctx) {
-    mips_reg_v0(ctx) = 0x2400ff00 | (rt->interrupts_disabled ? 0 : 1);
-}
-
 void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {
     recomp_os_start_thread(rt, ctx);
     if (!application_started) {

@@ -320,6 +320,10 @@ RecompCameraStick camera_stick(void *opaque) {
     return recomp_sdl_input_camera_stick(static_cast<Backend *>(opaque)->controls);
 }
 
+RecompRumbleOutput rumble_output(void *opaque) {
+    return recomp_sdl_input_rumble_output(static_cast<Backend *>(opaque)->controls);
+}
+
 const RecompRdpPlugin api = [] {
     RecompRdpPlugin table{};
     table.abi = RECOMP_RDP_ABI_V1;
@@ -338,6 +342,7 @@ const RecompRdpPlugin api = [] {
     table.set_input_config = configure_input;
     table.mouse_frame = mouse_frame;
     table.camera_stick = camera_stick;
+    table.rumble_output = rumble_output;
     return table;
 }();
 } // namespace

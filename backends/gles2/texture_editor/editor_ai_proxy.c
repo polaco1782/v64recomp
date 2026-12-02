@@ -409,7 +409,7 @@ static bool png_checksums_valid(const Gles2AiPng *png) {
 
 /* Average over the output pixel's source footprint in premultiplied alpha.
  * A one-pixel minimum footprint gives bilinear interpolation when enlarging. */
-static void resize_rgba(const Gles2PackImage *src, unsigned stride, const Gles2PackImage *dst) {
+static void resize_rgba(const Gles2PackImage *src, unsigned stride, const Gles2PackImage *dst, unsigned dst_stride) {
     float sx = (float)src->width / dst->width, sy = (float)src->height / dst->height;
     float span_x = fmaxf(sx, 1), span_y = fmaxf(sy, 1);
     for (unsigned y = 0; y < dst->height; ++y) {
@@ -429,7 +429,7 @@ static void resize_rgba(const Gles2PackImage *src, unsigned stride, const Gles2P
                     sums[3] += alpha;
                 }
             }
-            uint8_t *pixel = dst->pixels + 4 * ((size_t)y * dst->width + x);
+            uint8_t *pixel = dst->pixels + 4 * ((size_t)y * dst_stride + x);
             for (unsigned c = 0; c < 3; ++c)
                 pixel[c] = sums[3] > 0 ? (uint8_t)SDL_clamp(lroundf(sums[c] / sums[3]), 0L, 255L) : 0;
             pixel[3] = (uint8_t)SDL_clamp(lroundf(sums[3] / (span_x * span_y)), 0L, 255L);
@@ -437,22 +437,23 @@ static void resize_rgba(const Gles2PackImage *src, unsigned stride, const Gles2P
     }
 }
 
-static SDL_Rect scale_bounds(SDL_Rect r, unsigned width, unsigned height, unsigned side) {
-    unsigned x = (r.x * side + width / 2) / width;
-    unsigned y = (r.y * side + height / 2) / height;
-    unsigned end_x = ((r.x + r.w) * side + width / 2) / width;
-    unsigned end_y = ((r.y + r.h) * side + height / 2) / height;
-    return (SDL_Rect){(int)x, (int)y, (int)(end_x - x), (int)(end_y - y)};
-}
-
 typedef struct TileSheet {
     SDL_Rect cells[GLES2_AI_MAX_SET];
-    unsigned side, scale;
+    unsigned width, height, scale;
     Gles2AiLayout arrangement;
+    const uint8_t *matte;
 } TileSheet;
 
-/* Wide slices of a sprite stack vertically. Keep native proportions and
- * center the assembled art in the square image canvas. */
+/* Round shared endpoints identically in output coordinates so adjoining tiles
+ * neither overlap nor lose a row when the model uses a different canvas. */
+static SDL_Rect scale_bounds(SDL_Rect r, const TileSheet *sheet, SDL_Rect output) {
+    int x = (r.x * output.w + sheet->width / 2) / sheet->width;
+    int y = (r.y * output.h + sheet->height / 2) / sheet->height;
+    int right = ((r.x + r.w) * output.w + sheet->width / 2) / sheet->width;
+    int bottom = ((r.y + r.h) * output.h + sheet->height / 2) / sheet->height;
+    return (SDL_Rect){output.x + x, output.y + y, right - x, bottom - y};
+}
+
 static TileSheet layout_set(const Gles2AiTile *tiles, unsigned count, Gles2AiLayout arrangement) {
     TileSheet sheet = {0};
     bool wide_strips = true, tall_strips = true;
@@ -479,15 +480,15 @@ static TileSheet layout_set(const Gles2AiTile *tiles, unsigned count, Gles2AiLay
         x += gutter;
         height = SDL_max(height, y + native.height);
     }
-    sheet.side = SDL_max(width, height);
-    for (unsigned i = 0; i < count; ++i) {
-        sheet.cells[i].x += (sheet.side - width) / 2;
-        sheet.cells[i].y += (sheet.side - height) / 2;
+    unsigned side = SDL_max(width, height);
+    sheet.scale = (512 + side - 1) / side;
+    if (count == 1) {
+        sheet.cells[0].x = (side - width) / 2;
+        sheet.cells[0].y = (side - height) / 2;
+        width = height = side;
     }
-    /* Enlarge the actual reference before sending it through image tokenization.
-     * Integer replication keeps every source texel and cut boundary exact. */
-    sheet.scale = (512 + sheet.side - 1) / sheet.side;
-    sheet.side *= sheet.scale;
+    sheet.width = width * sheet.scale;
+    sheet.height = height * sheet.scale;
     for (unsigned i = 0; i < count; ++i) {
         SDL_Rect *r = &sheet.cells[i];
         r->x *= sheet.scale;
@@ -499,33 +500,34 @@ static TileSheet layout_set(const Gles2AiTile *tiles, unsigned count, Gles2AiLay
 }
 
 static void *encode_set_png(const Gles2AiTile *tiles, unsigned count, const TileSheet *layout, size_t *size) {
-    unsigned side = layout->side;
-    uint8_t *sheet = calloc((size_t)side * side, 4);
+    uint8_t *sheet = calloc((size_t)layout->width * layout->height, 4);
     if (!sheet)
         return NULL;
     for (unsigned i = 0; i < count; ++i) {
         Gles2PackImage tile = tiles[i].native;
         SDL_Rect r = layout->cells[i];
         for (int y = 0; y < r.h; ++y) {
-            uint8_t *dst = sheet + 4 * ((size_t)(r.y + y) * side + r.x);
+            uint8_t *dst = sheet + 4 * ((size_t)(r.y + y) * layout->width + r.x);
             const uint8_t *row = tile.pixels + 4 * (size_t)(y / layout->scale) * tile.width;
-            for (int x = 0; x < r.w; ++x)
-                memcpy(dst + 4 * x, row + 4 * (x / layout->scale), 4);
+            for (int x = 0; x < r.w; ++x) {
+                const uint8_t *pixel = row + 4 * (x / layout->scale);
+                memcpy(dst + 4 * x, layout->matte && !pixel[3] ? layout->matte : pixel, 4);
+            }
         }
     }
-    void *png = tdefl_write_image_to_png_file_in_memory(sheet, side, side, 4, size);
+    void *png = tdefl_write_image_to_png_file_in_memory(sheet, layout->width, layout->height, 4, size);
     free(sheet);
     return png;
 }
 
-static char *rebuild_request_body(const uint8_t *png, size_t png_size, unsigned count, const TileSheet *layout,
-                                  const char *feedback, size_t *body_size) {
-    unsigned side = layout->side;
-    char bounds[GLES2_AI_MAX_SET * 32 + 1];
+static char *rebuild_request_body(const uint8_t *png, size_t png_size, const Gles2AiTile *tiles, unsigned count,
+                                  const TileSheet *layout, const char *feedback, size_t *body_size) {
+    char bounds[GLES2_AI_MAX_SET * 64 + 1];
     size_t used = 0;
     for (unsigned i = 0; i < count; ++i) {
         SDL_Rect r = layout->cells[i];
-        int written = snprintf(bounds + used, sizeof(bounds) - used, " (%d,%d,%d,%d)", r.x, r.y, r.w, r.h);
+        int written = snprintf(bounds + used, sizeof(bounds) - used, " (%d,%d,%d,%d)%s", r.x, r.y, r.w, r.h,
+                               tiles[i].intensity ? " opaque grayscale on black" : "");
         if (written < 0 || (size_t)written >= sizeof(bounds) - used)
             return NULL;
         used += (size_t)written;
@@ -542,22 +544,28 @@ static char *rebuild_request_body(const uint8_t *png, size_t png_size, unsigned 
             : "These are related texture pieces in reading order. Match materials and repeated features across the "
               "set, preserving the distinct contents of each piece.";
     char prefix[2400];
-    int length =
-        snprintf(prefix, sizeof(prefix),
-                 "{\"prompt\":\"Fully redraw this low-resolution game art as a finished high-definition texture. "
-                 "Use the supplied image as a registration template. Reconstruct crisp contours, clean lettering, "
-                 "material texture and shading at full output resolution. The enlarged pixel blocks indicate "
-                 "positions and colors, not the desired rendering style. %s "
-                 "The %u by %u reference canvas has %u occupied rectangle(s), given as (left,top,width,height):%s. "
-                 "Return one high-resolution square image. Keep every boundary, silhouette, feature center, "
-                 "letter, motif count, orientation and spacing at the same fractional coordinates. "
-                 "Resolve curved and diagonal silhouettes into smooth high-resolution contours with antialiased alpha. "
-                 "Follow the shape through the reference's pixel steps. Keep sharp corners, thin features and cutouts. "
-                 "Keep transparent areas clear. Preserve original text and palette. Fill only the occupied rectangles. "
-                 "Do not add gutters, labels or borders. Check the redraw against the reference at native scale before "
-                 "saving. %s"
-                 "\",\"image_base64\":\"",
-                 assembly, side, side, count, bounds, feedback);
+    int length = snprintf(
+        prefix, sizeof(prefix),
+        "{\"prompt\":\"Fully redraw this low-resolution game art as a finished high-definition texture. "
+        "Use the supplied image as a registration template. Reconstruct crisp contours, clean lettering, "
+        "material texture and shading at full output resolution. The enlarged pixel blocks indicate "
+        "positions and colors, not the desired rendering style. %s "
+        "The %u by %u reference canvas has %u occupied rectangle(s), given as (left,top,width,height):%s. "
+        "Return the complete sheet at high resolution in the same proportions. Keep every boundary, "
+        "silhouette, feature center, "
+        "letter, motif count, orientation and spacing at the same fractional coordinates, including "
+        "upside-down artwork. "
+        "Resolve curved and diagonal silhouettes into smooth high-resolution contours. "
+        "Follow the shape through the reference's pixel steps. Keep sharp corners, thin features and cutouts. "
+        "%s Preserve original text and palette. Fill only the occupied rectangles. "
+        "Do not add gutters, labels or borders. Check the redraw against the reference at native scale before "
+        "saving. %s"
+        "\",\"image_base64\":\"",
+        assembly, layout->width, layout->height, count, bounds,
+        layout->matte ? "Preserve the flat chroma-key background exactly, including cutouts. Trace the subject "
+                        "in place, keeping its original margins and crop at the canvas edges."
+                      : "Keep transparent areas clear and antialias the alpha edges.",
+        feedback);
     if (length < 0 || (size_t)length >= sizeof(prefix) || png_size > 5 * 1024 * 1024)
         return NULL;
     *body_size = (size_t)length + ((png_size + 2) / 3) * 4 + 2;
@@ -621,7 +629,23 @@ static bool misplaced_block(const Gles2PackImage *native, const Gles2PackImage *
     return gg < 0.04 * nn || ng < 0.5 * sqrt(nn * gg);
 }
 
-static const char *alignment_issue(const Gles2PackImage *native, const Gles2PackImage *sample) {
+/* A small detail such as a front sight can disappear without much change in
+ * total sprite area. Allow one native texel for antialiasing across a block. */
+static bool lost_coverage(Gles2PackImage from, Gles2PackImage to, SDL_Rect block) {
+    unsigned before = 0, after = 0;
+    for (int y = block.y; y < block.y + block.h; ++y)
+        for (int x = block.x; x < block.x + block.w; ++x)
+            before += from.pixels[4 * ((size_t)y * from.width + x) + 3];
+    if (before < 4 * 255)
+        return false;
+    for (int y = SDL_max(0, block.y - 1); y < SDL_min((int)to.height, block.y + block.h + 1); ++y)
+        for (int x = SDL_max(0, block.x - 1); x < SDL_min((int)to.width, block.x + block.w + 1); ++x)
+            after += to.pixels[4 * ((size_t)y * to.width + x) + 3];
+    return after * 4 < before;
+}
+
+static const char *alignment_issue(const Gles2PackImage *native, const Gles2PackImage *sample,
+                                   bool check_small_features) {
     uint64_t intersection = 0, combined = 0, clear = 0, filled = 0;
     for (size_t i = 3; i < (size_t)native->width * native->height * 4; i += 4) {
         unsigned a = native->pixels[i], b = sample->pixels[i];
@@ -632,15 +656,18 @@ static const char *alignment_issue(const Gles2PackImage *native, const Gles2Pack
             filled += b - a;
     }
     if (intersection * 100 < combined * 82 || (clear >= 4 * 255 && filled * 100 > clear * 30))
-        return "the transparent outline or cutouts moved";
+        return "AI moved the transparent outline or cutouts";
     unsigned tested = 0, misplaced = 0;
     for (unsigned y = 0; y < native->height; y += 8)
         for (unsigned x = 0; x < native->width; x += 8) {
             SDL_Rect block = {(int)x, (int)y, (int)SDL_min(8u, native->width - x),
                               (int)SDL_min(8u, native->height - y)};
+            if (check_small_features &&
+                (lost_coverage(*native, *sample, block) || lost_coverage(*sample, *native, block)))
+                return "AI moved or erased part of the sprite silhouette";
             misplaced += misplaced_block(native, sample, block, &tested);
         }
-    return misplaced * 5 > tested ? "the colors or main features moved inside the tile" : NULL;
+    return misplaced * 5 > tested ? "AI changed the colors or moved features inside the tile" : NULL;
 }
 
 /* A plain enlargement can pass every alignment test. Compare quarter-texel
@@ -740,6 +767,13 @@ static void preserve_alpha_regions(Gles2PackImage native, Gles2PackImage resized
     }
 }
 
+static const char *encode_improved(Gles2PackImage image, Gles2AiPng *result) {
+    result->bytes = tdefl_write_image_to_png_file_in_memory(image.pixels, image.width, image.height, 4, &result->size);
+    return result->bytes && result->size <= GLES2_TEXTURE_MAX_PNG_BYTES
+               ? NULL
+               : "Could not encode the resized texture within 16 MiB";
+}
+
 static const char *finish_tile(Gles2AiTile *tile, Gles2PackImage framed, unsigned stride, Gles2AiPng *result) {
     unsigned width = tile->native.width, height = tile->native.height;
     Gles2PackImage resized = {.width = width * GLES2_AI_SCALE, .height = height * GLES2_AI_SCALE};
@@ -751,33 +785,36 @@ static const char *finish_tile(Gles2AiTile *tile, Gles2PackImage framed, unsigne
             memcpy(resized.pixels + 4 * (size_t)y * resized.width, framed.pixels + 4 * (size_t)y * stride,
                    resized.width * 4);
     } else {
-        resize_rgba(&framed, stride, &resized);
+        resize_rgba(&framed, stride, &resized, resized.width);
     }
-    preserve_alpha_regions(tile->native, resized);
-    result->bytes =
-        tdefl_write_image_to_png_file_in_memory(resized.pixels, resized.width, resized.height, 4, &result->size);
-    if (!result->bytes || result->size > GLES2_TEXTURE_MAX_PNG_BYTES) {
-        gles2_texture_pack_free_image(&resized);
-        return "Could not encode the resized texture within 16 MiB";
+    if (tile->intensity) {
+        for (size_t i = 0; i < (size_t)resized.width * resized.height * 4; i += 4)
+            resized.pixels[i + 3] = resized.pixels[i];
+    } else {
+        preserve_alpha_regions(tile->native, resized);
     }
     tile->improved = resized;
-    return NULL;
+    return result ? encode_improved(resized, result) : NULL;
 }
 
-static const char *rebuild_sheet(Gles2AiTile *tiles, unsigned count, const TileSheet *layout, Gles2PackImage decoded,
-                                 SDL_atomic_t *canceled, Gles2AiPng *results, char feedback[256]) {
-    unsigned native_side = layout->side / layout->scale;
-    if (decoded.width != decoded.height ||
-        decoded.width < SDL_max(native_side, SDL_min(512u, native_side * GLES2_AI_SCALE))) {
-        snprintf(feedback, 256,
-                 "The previous output changed the canvas proportions or was too small. Return the entire square sheet "
-                 "in high resolution.");
-        return "AI changed the sheet dimensions";
+static void flatten_intensity(Gles2PackImage image, unsigned stride) {
+    for (unsigned y = 0; y < image.height; ++y) {
+        uint8_t *p = image.pixels + 4 * (size_t)y * stride;
+        for (unsigned x = 0; x < image.width; ++x, p += 4) {
+            unsigned gray = (77u * p[0] + 150u * p[1] + 29u * p[2] + 128) >> 8;
+            p[0] = p[1] = p[2] = (gray * p[3] + 127) / 255;
+            p[3] = 255;
+        }
     }
-    Gles2PackImage cells[GLES2_AI_MAX_SET], samples[GLES2_AI_MAX_SET] = {0};
+}
+
+static const char *check_sheet_bounds(const Gles2AiTile *tiles, unsigned count, const TileSheet *layout,
+                                      Gles2PackImage decoded, SDL_Rect bounds, Gles2PackImage *cells,
+                                      char feedback[256]) {
+    Gles2PackImage samples[GLES2_AI_MAX_SET] = {0};
     const char *error = NULL;
     for (unsigned i = 0; !error && i < count; ++i) {
-        SDL_Rect r = scale_bounds(layout->cells[i], layout->side, layout->side, decoded.width);
+        SDL_Rect r = scale_bounds(layout->cells[i], layout, bounds);
         cells[i] = (Gles2PackImage){decoded.pixels + 4 * ((size_t)r.y * decoded.width + r.x), r.w, r.h};
         Gles2PackImage native = tiles[i].native;
         samples[i] = (Gles2PackImage){malloc((size_t)native.width * native.height * 4), native.width, native.height};
@@ -785,20 +822,15 @@ static const char *rebuild_sheet(Gles2AiTile *tiles, unsigned count, const TileS
             error = "Could not allocate texture alignment samples";
             break;
         }
-        resize_rgba(&cells[i], decoded.width, &samples[i]);
-        const char *issue = alignment_issue(&native, &samples[i]);
+        resize_rgba(&cells[i], decoded.width, &samples[i], samples[i].width);
+        if (tiles[i].intensity)
+            flatten_intensity(samples[i], samples[i].width);
+        const char *issue = alignment_issue(&native, &samples[i], layout->matte != NULL);
         if (issue) {
             snprintf(feedback, 256,
                      "Correct rectangle %u: %s in the previous redraw. Follow the source positions precisely.", i + 1,
                      issue);
-            error = "AI redraw did not match the native texture layout";
-        }
-        if (!error && plain_enlargement(&native, cells[i], decoded.width)) {
-            snprintf(feedback, 256,
-                     "Rectangle %u looks like a simple enlargement. Reconstruct its edges and surface with new "
-                     "high-resolution artwork in the same positions.",
-                     i + 1);
-            error = "AI returned an enlargement without a visible redraw";
+            error = issue;
         }
         bool joined = layout->arrangement == GLES2_AI_ROW || layout->arrangement == GLES2_AI_COLUMN;
         for (unsigned j = 0; !error && joined && j < i; ++j)
@@ -813,15 +845,150 @@ static const char *rebuild_sheet(Gles2AiTile *tiles, unsigned count, const TileS
     }
     for (unsigned i = 0; i < count; ++i)
         free(samples[i].pixels);
-    for (unsigned i = 0; !error && i < count; ++i)
-        error = SDL_AtomicGet(canceled) ? "Texture request canceled"
-                                        : finish_tile(&tiles[i], cells[i], decoded.width, &results[i]);
     return error;
 }
 
-const char *gles2_ai_proxy_improve(Gles2AiTile *tiles, unsigned count, Gles2AiLayout arrangement,
-                                   SDL_atomic_t *canceled, Gles2AiPng *results) {
-    TileSheet layout = layout_set(tiles, count, arrangement);
+static SDL_Rect visible_bounds(Gles2PackImage image) {
+    SDL_Rect r = {(int)image.width, (int)image.height, 0, 0};
+    int right = 0, bottom = 0;
+    for (int y = 0; y < (int)image.height; ++y)
+        for (int x = 0; x < (int)image.width; ++x)
+            if (image.pixels[4 * ((size_t)y * image.width + x) + 3]) {
+                r.x = SDL_min(r.x, x);
+                r.y = SDL_min(r.y, y);
+                right = SDL_max(right, x + 1);
+                bottom = y + 1;
+            }
+    if (right) {
+        r.w = right - r.x;
+        r.h = bottom - r.y;
+    }
+    return r;
+}
+
+/* Recover the source margins when a generator recenters or rescales the
+ * entire cutout. The resulting pixels must still pass every alignment check. */
+static Gles2PackImage register_cutout(Gles2PackImage native, Gles2PackImage redraw, unsigned min_w, unsigned min_h) {
+    SDL_Rect subject = visible_bounds(native), art = visible_bounds(redraw);
+    if (!subject.w || !art.w || (unsigned)art.w * native.width < (unsigned)subject.w * min_w ||
+        (unsigned)art.h * native.height < (unsigned)subject.h * min_h)
+        return (Gles2PackImage){0};
+    Gles2PackImage canvas = {.width = native.width * GLES2_AI_SCALE, .height = native.height * GLES2_AI_SCALE};
+    canvas.pixels = calloc((size_t)canvas.width * canvas.height, 4);
+    if (canvas.pixels) {
+        Gles2PackImage src = {redraw.pixels + 4 * ((size_t)art.y * redraw.width + art.x), art.w, art.h};
+        Gles2PackImage dst = {canvas.pixels + 4 * GLES2_AI_SCALE * ((size_t)subject.y * canvas.width + subject.x),
+                              subject.w * GLES2_AI_SCALE, subject.h * GLES2_AI_SCALE};
+        resize_rgba(&src, redraw.width, &dst, canvas.width);
+    }
+    return canvas;
+}
+
+static const char *rebuild_sheet(Gles2AiTile *tiles, unsigned count, const TileSheet *layout, Gles2PackImage decoded,
+                                 SDL_atomic_t *canceled, Gles2AiPng *results, char feedback[256]) {
+    unsigned w = layout->width / layout->scale, h = layout->height / layout->scale;
+    unsigned side = SDL_max(w, h);
+    unsigned minimum = SDL_max(side, SDL_min(512u, side * GLES2_AI_SCALE));
+    unsigned min_w = (w * minimum + side / 2) / side, min_h = (h * minimum + side / 2) / side;
+    if (decoded.width < min_w || decoded.height < min_h) {
+        snprintf(feedback, 256,
+                 "The previous PNG was %u by %u. Return the whole sheet at least %u pixels wide "
+                 "and %u pixels tall, with the same proportions as the reference.",
+                 decoded.width, decoded.height, min_w, min_h);
+        SDL_Log("GLES2 texture editor: %s", feedback);
+        return "AI returned too few pixels for the texture sheet";
+    }
+
+    SDL_Rect bounds = {0, 0, (int)decoded.width, (int)decoded.height};
+    Gles2PackImage cells[GLES2_AI_MAX_SET];
+    const char *error = check_sheet_bounds(tiles, count, layout, decoded, bounds, cells, feedback);
+    /* Some generators preserve proportions by centering the reference on a
+     * different canvas. Try that framing before requesting another generation. */
+    if (error && feedback[0] && decoded.width * h != decoded.height * w) {
+        if (decoded.width * h > decoded.height * w) {
+            bounds.w = (decoded.height * w + h / 2) / h;
+            bounds.x = (decoded.width - bounds.w) / 2;
+        } else {
+            bounds.h = (decoded.width * h + w / 2) / w;
+            bounds.y = (decoded.height - bounds.h) / 2;
+        }
+        feedback[0] = 0;
+        error = check_sheet_bounds(tiles, count, layout, decoded, bounds, cells, feedback);
+    }
+    Gles2PackImage registered = {0};
+    if (error && feedback[0] && layout->matte && !SDL_AtomicGet(canceled)) {
+        registered = register_cutout(tiles[0].native, decoded, min_w, min_h);
+        if (registered.pixels) {
+            decoded = registered;
+            feedback[0] = 0;
+            bounds = (SDL_Rect){0, 0, (int)decoded.width, (int)decoded.height};
+            error = check_sheet_bounds(tiles, count, layout, decoded, bounds, cells, feedback);
+        }
+    }
+    for (unsigned i = 0; !error && i < count; ++i) {
+        if (tiles[i].intensity)
+            flatten_intensity(cells[i], decoded.width);
+        if (plain_enlargement(&tiles[i].native, cells[i], decoded.width)) {
+            snprintf(feedback, 256,
+                     "Rectangle %u looks like a simple enlargement. Reconstruct its edges and surface with new "
+                     "high-resolution artwork in the same positions.",
+                     i + 1);
+            error = "AI returned an enlargement without a visible redraw";
+        }
+    }
+    for (unsigned i = 0; !error && i < count; ++i)
+        error = SDL_AtomicGet(canceled) ? "Texture request canceled"
+                                        : finish_tile(&tiles[i], cells[i], decoded.width, results ? &results[i] : NULL);
+    free(registered.pixels);
+    return error;
+}
+
+/* A binary cutout can be returned by the generator as an opaque RGB image.
+ * Choose a key absent from the subject and recover antialiased coverage from
+ * that color. Existing alpha and ordinary subject colors survive the conversion. */
+static int matte_spill(const uint8_t *p, const uint8_t *key) {
+    return key[1] ? p[1] - SDL_max(p[0], p[2]) : SDL_min(p[0], p[2]) - p[1];
+}
+
+static const uint8_t *cutout_matte(Gles2PackImage image) {
+    static const uint8_t keys[][4] = {{255, 0, 255, 255}, {0, 255, 0, 255}};
+    bool clear = false, visible = false;
+    int spill[2] = {0};
+    for (size_t i = 0; i < (size_t)image.width * image.height * 4; i += 4) {
+        const uint8_t *p = image.pixels + i;
+        if (!p[3]) {
+            clear = true;
+            continue;
+        }
+        if (p[3] != 255)
+            return NULL;
+        visible = true;
+        for (unsigned k = 0; k < 2; ++k)
+            spill[k] = SDL_max(spill[k], matte_spill(p, keys[k]));
+    }
+    unsigned k = spill[0] <= spill[1] ? 0 : 1;
+    return clear && visible && spill[k] <= 16 ? keys[k] : NULL;
+}
+
+static void remove_matte(Gles2PackImage image, const uint8_t *key) {
+    for (size_t i = 0; i < (size_t)image.width * image.height * 4; i += 4) {
+        uint8_t *p = image.pixels + i;
+        int spill = matte_spill(p, key);
+        if (spill <= 16)
+            continue;
+        if (spill >= 240) {
+            memset(p, 0, 4);
+            continue;
+        }
+        int alpha = 255 - spill;
+        for (unsigned c = 0; c < 3; ++c)
+            p[c] = SDL_clamp(((int)p[c] * 255 - key[c] * spill + alpha / 2) / alpha, 0, 255);
+        p[3] = (p[3] * alpha + 127) / 255;
+    }
+}
+
+static const char *request_sheet(Gles2AiTile *tiles, unsigned count, TileSheet layout, SDL_atomic_t *canceled,
+                                 Gles2AiPng *results) {
     size_t png_size = 0;
     void *png = encode_set_png(tiles, count, &layout, &png_size);
     if (!png)
@@ -834,7 +1001,7 @@ const char *gles2_ai_proxy_improve(Gles2AiTile *tiles, unsigned count, Gles2AiLa
             break;
         }
         size_t size = 0;
-        char *json = rebuild_request_body(png, png_size, count, &layout, feedback, &size);
+        char *json = rebuild_request_body(png, png_size, tiles, count, &layout, feedback, &size);
         feedback[0] = 0;
         Gles2AiPng response = {0};
         error = json ? request_png(json, size, canceled, &response) : "Could not prepare the texture rebuild request";
@@ -844,6 +1011,8 @@ const char *gles2_ai_proxy_improve(Gles2AiTile *tiles, unsigned count, Gles2AiLa
             (!png_checksums_valid(&response) || !gles2_texture_decode_ai_png(response.bytes, response.size, &decoded)))
             error = "Texture proxy returned an invalid PNG";
         free(response.bytes);
+        if (!error && layout.matte)
+            remove_matte(decoded, layout.matte);
         if (!error)
             error = rebuild_sheet(tiles, count, &layout, decoded, canceled, results, feedback);
         gles2_texture_pack_free_image(&decoded);
@@ -851,5 +1020,87 @@ const char *gles2_ai_proxy_improve(Gles2AiTile *tiles, unsigned count, Gles2AiLa
             break;
     }
     mz_free(png);
+    return error;
+}
+
+/* Filtering strips can repeat one scanline from the previous load. A
+ * patterned, identical edge with changing neighbors distinguishes a shared
+ * scanline from padding or a texture repeated along the direction of travel. */
+static bool shared_scanline(Gles2PackImage a, Gles2PackImage b, bool down) {
+    if ((down ? a.width != b.width : a.height != b.height) ||
+        (down ? SDL_min(a.height, b.height) : SDL_min(a.width, b.width)) < 2)
+        return false;
+    unsigned count = down ? a.width : a.height;
+    const uint8_t *last = a.pixels + 4 * (down ? (a.height - 1) * a.width : a.width - 1);
+    size_t step_a = 4 * (down ? 1 : a.width), step_b = 4 * (down ? 1 : b.width);
+    size_t row_a = 4 * (down ? a.width : 1), row_b = 4 * (down ? b.width : 1);
+    bool patterned = false, change_a = false, change_b = false;
+    for (unsigned i = 0; i < count; ++i) {
+        const uint8_t *p = last + i * step_a, *q = b.pixels + i * step_b;
+        if (memcmp(p, q, 4))
+            return false;
+        if (p[3] || last[3])
+            patterned |= memcmp(p, last, 4) != 0;
+        change_a |= memcmp(p, p - row_a, 4) != 0;
+        change_b |= memcmp(q, q + row_b, 4) != 0;
+    }
+    return patterned && change_a && change_b;
+}
+
+const char *gles2_ai_proxy_improve(Gles2AiTile *tiles, unsigned count, Gles2AiLayout arrangement,
+                                   SDL_atomic_t *canceled, Gles2AiPng *results) {
+    TileSheet layout = layout_set(tiles, count, arrangement);
+    bool down = layout.arrangement == GLES2_AI_COLUMN;
+    if (count == 1 || (!down && layout.arrangement != GLES2_AI_ROW))
+        return request_sheet(tiles, count, layout, canceled, results);
+    for (unsigned i = 1; i < count; ++i)
+        if (tiles[i].intensity != tiles[0].intensity || !shared_scanline(tiles[i - 1].native, tiles[i].native, down))
+            return request_sheet(tiles, count, layout, canceled, results);
+
+    /* Register, validate and filter the whole sprite once. Both output strips
+     * then sample exactly the same 8x band, even at a curved silhouette. */
+    unsigned w = layout.width / layout.scale - (down ? 0 : count - 1);
+    unsigned h = layout.height / layout.scale - (down ? count - 1 : 0);
+    Gles2AiTile sprite = {.intensity = tiles[0].intensity, .native = {malloc((size_t)w * h * 4), w, h}};
+    if (!sprite.native.pixels)
+        return "Could not allocate the assembled texture";
+    SDL_Rect cuts[GLES2_AI_MAX_SET];
+    unsigned pos = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        Gles2PackImage tile = tiles[i].native;
+        cuts[i] = (SDL_Rect){down ? 0 : (int)pos, down ? (int)pos : 0, (int)tile.width, (int)tile.height};
+        for (unsigned y = 0; y < tile.height; ++y)
+            memcpy(sprite.native.pixels + 4 * ((size_t)(cuts[i].y + y) * w + cuts[i].x),
+                   tile.pixels + 4 * (size_t)y * tile.width, tile.width * 4);
+        pos += (down ? tile.height : tile.width) - 1;
+    }
+    unsigned side = SDL_max(w, h);
+    layout.scale = (512 + side - 1) / side;
+    layout.width = w * layout.scale;
+    layout.height = h * layout.scale;
+    layout.cells[0] = (SDL_Rect){0, 0, (int)layout.width, (int)layout.height};
+    layout.matte = cutout_matte(sprite.native);
+    const char *error = request_sheet(&sprite, 1, layout, canceled, NULL);
+    free(sprite.native.pixels);
+    for (unsigned i = 0; !error && i < count; ++i) {
+        if (SDL_AtomicGet(canceled)) {
+            error = "Texture request canceled";
+            break;
+        }
+        SDL_Rect r = cuts[i];
+        unsigned width = (unsigned)r.w * GLES2_AI_SCALE, height = (unsigned)r.h * GLES2_AI_SCALE;
+        Gles2PackImage image = {malloc((size_t)width * height * 4), width, height};
+        if (!image.pixels) {
+            error = "Could not allocate the resized AI texture";
+            break;
+        }
+        for (unsigned y = 0; y < height; ++y) {
+            size_t offset = ((size_t)r.y * GLES2_AI_SCALE + y) * sprite.improved.width + (size_t)r.x * GLES2_AI_SCALE;
+            memcpy(image.pixels + 4 * (size_t)y * width, sprite.improved.pixels + 4 * offset, width * 4);
+        }
+        tiles[i].improved = image;
+        error = encode_improved(image, &results[i]);
+    }
+    free(sprite.improved.pixels);
     return error;
 }

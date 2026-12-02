@@ -1,6 +1,6 @@
 #ifndef RECOMP_GLES2_RICE_H
 #define RECOMP_GLES2_RICE_H
-#include "tile.h"
+#include "rdp_tile.h"
 #include <stdbool.h>
 #include <stddef.h>
 

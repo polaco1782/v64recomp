@@ -18,7 +18,7 @@ from common import RecompError, load_metadata, load_profile, validate_recomp_pre
 from analysis.export_analysis_rom import load_analysis_rom
 from generate_game import GAMES, PROJECT
 from sdk_signatures import matching_sdk_bodies, signature_index
-from symbol_database import DATABASE, load_database
+from symbol_database import DATABASE, load_database, matches_rom_location
 
 def hardware_accesses(raw: bytes, address: int) -> list[dict]:
     """Bounded evidence from adjacent LUI[/ORI or ADDIU]/memory instructions.
@@ -107,6 +107,7 @@ def inspect(rom: bytes, metadata: dict, database: dict, profile: dict | None, de
     if section is not None and len(sections) != 1:
         raise RecompError('unknown or ambiguous section selector')
     prefixes, natives = signature_index(database, selected)
+    cartridge_sha1 = metadata.get('cartridge_sha1', metadata['rom_sha1'])
     functions = {(f['section'], f['vram']): f for f in metadata['functions']}
     owners = {(f['section'], pc) for f in metadata['functions'] for pc in f['instruction_addresses']}
     records = {}
@@ -146,7 +147,9 @@ def inspect(rom: bytes, metadata: dict, database: dict, profile: dict | None, de
                 if (offset - start) % 4 == 0 and (scope == 'sections' or (region['id'], address) in functions):
                     for symbol, signature in variants:
                         size = signature['body_size']
-                        if offset + size <= end and hashlib.sha256(rom[offset:offset + size]).hexdigest() == signature['sha256']:
+                        if (offset + size <= end
+                                and matches_rom_location(signature, cartridge_sha1, region['name'], address)
+                                and hashlib.sha256(rom[offset:offset + size]).hexdigest() == signature['sha256']):
                             record(region, address, offset, symbol, size)['native_matches'].append(signature)
                 offset = rom.find(prefix, offset + 4, end)
 

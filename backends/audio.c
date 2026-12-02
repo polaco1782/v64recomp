@@ -341,7 +341,7 @@ static void execute_compiled(RecompAudio *a, const RecompTask *task) {
     const uint32_t *words = task->physical_words;
     recomp_physical_address(a->rt, words[12], bytes);
     uint64_t start = audio_timer_ns();
-    if (!recomp_rsp_start_with_status(a->rsp, words, recomp_task_rsp_status(a->rt, task->token)))
+    if (!recomp_rsp_run_task(a->rt, a->rsp, task))
         recomp_fail(a->rsp->error, a->rsp->error_address);
     if (!(a->rsp->cp0[4] & RECOMP_RSP_STATUS_TASKDONE) || a->rsp->rdp_count)
         recomp_fail("invalid compiled audio task completion", task->guest_address);

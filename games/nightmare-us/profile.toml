@@ -11,16 +11,9 @@ hooks = [
   {symbol = "osStartThread", vram = 0x80081e70, kind = "replace_function", handler = "recomp_nightmare_start_thread", expected_words = [0x27bdffe0, 0xafb00010, 0x808021, 0xafbf001c, 0xafb20018, 0xc020458, 0xafb10014, 0x96030010]},
 ]
 boundaries = [
-  {symbol = "func_800903b8", vram = 0x800903b8, kind = "unsupported_function", reason = "Unused internal RSP hardware restart helper", expected_words = [0x3c04a404, 0x34840010]},
   {symbol = "func_80080d7c", vram = 0x80080d7c, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x3e09021, 0x3c0a8013]},
   {symbol = "func_80080e6c", vram = 0x80080e6c, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x3c05800a, 0x8ca536b0]},
   {symbol = "func_80080fcc", vram = 0x80080fcc, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x3c04800a, 0xc0203ef]},
-  {symbol = "func_800816e0", vram = 0x800816e0, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x40026000, 0x3e00008]},
-  {symbol = "func_80081780", vram = 0x80081780, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x40846000, 0x0]},
-  {symbol = "func_80081790", vram = 0x80081790, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x40085000, 0x2409001f]},
-  {symbol = "func_80081ab0", vram = 0x80081ab0, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x40026800, 0x3e00008]},
-  {symbol = "func_80082430", vram = 0x80082430, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x40845800, 0x3e00008]},
-  {symbol = "func_800824a0", vram = 0x800824a0, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x40085000, 0x310900ff]},
 ]
 
 # Exact US revision. Plain SDK services use the shared native catalog.

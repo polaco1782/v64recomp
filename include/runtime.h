@@ -18,8 +18,11 @@ enum {
     RECOMP_OS_RUNNABLE = 2,
     RECOMP_OS_RUNNING = 4,
     RECOMP_OS_WAITING = 8,
-    RECOMP_OS_EVENTS = 15
+    RECOMP_OS_EVENTS = 15,
+    RECOMP_OS_RDB_EVENTS = 23
 };
+
+enum { RECOMP_CAUSE_SW1 = 0x100, RECOMP_CAUSE_SW2 = 0x200, RECOMP_CAUSE_COUNTER = 0x8000 };
 
 typedef enum RecompThreadState {
     RECOMP_STOPPED,
@@ -70,6 +73,7 @@ typedef struct RecompSchedulerConfig {
     uint32_t idle_thread;     /* Optional priority-zero idle thread: return to the host instead of spinning. */
     const RecompThreadName *thread_names; /* Optional game-owned table; must outlive the scheduler. */
     size_t thread_name_count;
+    unsigned event_count; /* Zero selects the standard 15; development SDKs can expose more. */
 } RecompSchedulerConfig;
 
 /* Guest fibers and host callbacks execute serially on the owner's OS thread. Guest code must
@@ -85,6 +89,8 @@ RecompRunResult recomp_scheduler_run(Runtime *, size_t max_resumes);
  * host deadline is reached. now() and deadline use the same time base. A guest
  * still has to reach its next normal yield; this is not asynchronous preemption. */
 RecompRunResult recomp_scheduler_run_until(Runtime *, size_t max_resumes, uint64_t deadline, uint64_t (*now)(void));
+/* Use the running or next runnable guest's mask when polling an interrupt source. */
+bool recomp_scheduler_interrupt_enabled(Runtime *, uint32_t mask);
 void recomp_thread_create(Runtime *, uint32_t object, int32_t id, uint32_t entry, uint32_t argument, uint32_t stack,
                           int32_t priority);
 void recomp_thread_start(Runtime *, uint32_t object);
@@ -120,6 +126,9 @@ typedef struct RecompClockConfig {
 bool recomp_clock_init(Runtime *, const RecompClockConfig *);
 void recomp_clock_destroy(Runtime *);
 uint64_t recomp_count64(Runtime *);
+/* Read CPU Count at a tick sampled from recomp_count64. */
+uint32_t recomp_cpu_count_at(Runtime *, uint64_t ticks);
+bool recomp_cpu_compare_pending(Runtime *);
 uint64_t recomp_get_time(Runtime *);
 void recomp_set_time(Runtime *, uint64_t);
 void recomp_timer_set(Runtime *, uint32_t timer, uint64_t countdown, uint64_t interval, uint32_t queue,
@@ -165,6 +174,9 @@ typedef struct RecompViState {
 bool recomp_platform_init(Runtime *, const RecompPlatformConfig *);
 void recomp_platform_destroy(Runtime *);
 RecompViState recomp_vi_state(Runtime *);
+bool recomp_flash_open(Runtime *, const char *path);
+bool recomp_flash_valid_range(uint32_t page, uint32_t pages);
+bool recomp_flash_program_sector(Runtime *, uint32_t page, uint32_t address, uint32_t pages);
 
 typedef struct RecompViRegisters {
     uint32_t status, origin, width, intr, current_line, burst, v_sync, h_sync, leap, h_start, v_start, v_burst, x_scale,
@@ -208,6 +220,12 @@ typedef struct RecompPad {
     int8_t stick_x, stick_y;
 } RecompPad;
 
+typedef struct RecompRumbleOutput {
+    void *userdata;
+    uint32_t device; /* Nonzero identity for the current gamepad attachment. */
+    bool (*set)(void *, uint32_t device, bool enabled);
+} RecompRumbleOutput;
+
 typedef struct RecompIOConfig {
     uint8_t connected_mask;
     uint32_t eeprom_size;    /* 0, 512 or 2048 bytes. */
@@ -236,6 +254,8 @@ bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size);
 bool recomp_io_init(Runtime *, const RecompIOConfig *);
 void recomp_io_destroy(Runtime *);
 bool recomp_input_set(Runtime *, unsigned, const RecompPad *);
+/* The renderer owns the backend and detaches it before releasing userdata. */
+void recomp_input_set_rumble(Runtime *, unsigned, const RecompRumbleOutput *);
 RecompIOStats recomp_io_stats(Runtime *);
 
 typedef enum RecompTaskCompletion { RECOMP_SP_DONE, RECOMP_SP_YIELDED, RECOMP_DP_DONE } RecompTaskCompletion;
@@ -254,6 +274,13 @@ typedef struct RecompTask {
     bool resumed;
 } RecompTask;
 
+struct RecompRspState;
+
+/* Native CPU-initiated SP DMA supplied by the compiled RSP backend. */
+void recomp_rsp_raw_dma(struct RecompRspState *, uint32_t sp, uint32_t physical, uint32_t encoded_length, bool write);
+
+void recomp_rsp_raw_write(struct RecompRspState *, uint32_t address, uint32_t value);
+
 typedef struct RecompTaskBackend {
     void *userdata;
     bool (*submit)(Runtime *, void *, const RecompTask *);
@@ -263,6 +290,9 @@ typedef struct RecompTaskBackend {
      * Must authenticate its program and validate the complete input/output plan.
      * False retains the ordinary mandatory command-list validation. */
     bool (*validate_custom_data)(Runtime *, void *, const RecompTask *);
+    bool clear_task_done_on_interrupt; /* SDK interrupt handler acknowledges SP with 0x8008. */
+    void (*raw_sp_write)(struct RecompRspState *, uint32_t address, uint32_t value);
+    void (*raw_sp_dma)(struct RecompRspState *, uint32_t sp, uint32_t physical, uint32_t encoded_length, bool write);
 } RecompTaskBackend;
 
 typedef struct RecompTaskStats {
@@ -276,6 +306,7 @@ void recomp_task_halt_sp(Runtime *);
 /* The synchronous RSP backend carries these bits across task programs. Only
  * the active task's owner may borrow the word during its submit callback. */
 uint32_t *recomp_task_rsp_status(Runtime *, uint64_t token);
+void recomp_task_capture_rsp(Runtime *, uint64_t token, const struct RecompRspState *);
 void recomp_tasks_destroy(Runtime *);
 /* Optional owner services finish deferred backend work before events are emitted.
  * wait=true drains it during shutdown/load/yield. Compiled RSP execution is synchronous. */

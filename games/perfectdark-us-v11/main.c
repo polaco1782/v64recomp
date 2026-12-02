@@ -129,7 +129,7 @@ static void initialize_services(Runtime *rt) {
                         "Perfect Dark services init failed", 0);
     RecompIOConfig io = {
         .connected_mask = 1, .eeprom_size = 2048, .eeprom_path = game->options.save, .si_transfer_ticks = 1000};
-    RecompTaskBackend backend = {.userdata = game, .submit = submit};
+    RecompTaskBackend backend = {.userdata = game, .submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(rt, &io) && recomp_tasks_init(rt, &backend), "Perfect Dark IO/task init failed",
                         0);
     RecompAudioConfig ac = {.output_enabled = true,

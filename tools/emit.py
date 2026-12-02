@@ -555,7 +555,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                   direct_targets: dict[int, DirectCallTarget] | None = None,
                   resume_entry: bool = False,
                   word_results: dict[int, str] | None = None,
-                  word_loads: dict[int, str | tuple[int, int]] | None = None) -> str:
+                  word_loads: dict[int, str | tuple[int, int | None]] | None = None) -> str:
     log_emission('Emit %s s%s 0x%08x -> %s (%d instructions)',
                  function['name'], function['section'], function['vram'], cname(function), len(instructions),
                  verbose=True)
@@ -637,10 +637,10 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                 address, value = handler
                 effective = f'(uint32_t)({memory_address(instruction)})'
                 check = f'{effective} != UINT32_C(0x{address:08x})'
-                if instruction.opcode == 'sw':
+                if instruction.opcode == 'sw' and value is not None:
                     check += f' || (uint32_t){reg(instruction.rt)} != UINT32_C(0x{value:08x})'
                 statement = f'if ({check}) recomp_fail("unexpected checked word access", {effective});'
-                if instruction.opcode == 'lw':
+                if instruction.opcode == 'lw' and instruction.rt:
                     statement += f'\n{indent}{reg(instruction.rt)} = mips_s32(UINT32_C(0x{value:08x}));'
             elif instruction.opcode == 'sw':
                 statement = f'{handler}(runtime, {memory_address(instruction)}, (uint32_t){reg(instruction.rt)});'

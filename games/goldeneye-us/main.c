@@ -79,12 +79,6 @@ void recomp_ge_vi_repeat_line(Runtime *rt, MipsContext *ctx) {
     recomp_game_require((uint8_t)mips_reg_a0(ctx) == 0, "GoldenEye repeated VI line requires native support", ctx->pc);
 }
 
-void recomp_ge_set_compare(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    (void)ctx;
-    /* Native osSetTimer owns deadlines; CPU Compare is never scheduled. */
-}
-
 /* __scMain waits on OSSched.interruptQ. Its retrace handler normally drains
  * cmdQ before it schedules the RSP. Wake the same thread when a new graphics
  * task arrives, so an idle RSP can start it between retraces. */
@@ -190,7 +184,7 @@ static void initialize_services(Runtime *rt) {
                             .task_profile = &goldeneye_audio_task_profile};
     audio = recomp_game_audio_create(rt, &ac);
     recomp_game_require(audio != NULL, "GoldenEye audio init failed", 0);
-    RecompTaskBackend backend = {.submit = submit};
+    RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_tasks_init(rt, &backend), "GoldenEye task init failed", 0);
 }
 

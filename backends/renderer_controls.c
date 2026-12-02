@@ -141,6 +141,11 @@ bool recomp_rdp_gles2_input(RecompRDPGles2 *s, RecompPad *pad) {
     return true;
 }
 
+RecompRumbleOutput recomp_rdp_gles2_rumble_output(RecompRDPGles2 *s) {
+    recomp_gles2_require_owner(s);
+    return recomp_sdl_input_rumble_output(s->input);
+}
+
 void recomp_rdp_gles2_set_input_config(RecompRDPGles2 *s, const RecompGles2InputConfig *config) {
     recomp_gles2_require_owner(s);
     recomp_sdl_input_configure(s->input, config);

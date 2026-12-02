@@ -26,6 +26,9 @@ struct RecompPlatform {
     uint64_t next_vi, retrace_phase;
     uint32_t *code_received;
     uint8_t *sram;
+    uint8_t *flash;
+    const char *flash_path;
+    uint32_t flash_handle, flash_version;
 };
 
 static inline RecompPlatform *platform(Runtime *rt) {
@@ -38,6 +41,17 @@ static inline uint32_t recomp_vi_clock_for_tv(uint32_t tv) {
     return tv == 0 ? UINT32_C(49656530) : tv == 2 ? UINT32_C(48628316) : UINT32_C(48681812);
 }
 
+/* The caller holds the interrupt mask while changing the handle list. */
+static inline void link_pi_handle(Runtime *rt, uint32_t handle, uint32_t table_head) {
+    recomp_store32(rt, handle, recomp_load32(rt, table_head));
+    recomp_store32(rt, table_head, handle);
+}
+
+static inline bool recomp_flash_matches_handle(const RecompPlatform *p, uint32_t handle, uint32_t base) {
+    return p->flash && handle && handle == p->flash_handle && base == UINT32_C(0xa8000000);
+}
+
+void recomp_flash_dma_read(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size);
 void recomp_ai_poll(Runtime *rt);
 void recomp_pi_service(Runtime *rt);
 bool recomp_pi_rom_range(Runtime *rt, uint32_t *offset, uint32_t bytes);

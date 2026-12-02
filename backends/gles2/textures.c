@@ -131,7 +131,8 @@ static void decode_tile(RecompRDPGles2 *s, const Tile *t, unsigned width, unsign
             if (t->siz == 0) {
                 unsigned i = nibble * 17, a = i;
                 if (t->fmt == 3) {
-                    i = ((nibble >> 1) * 255) / 7;
+                    unsigned intensity = nibble >> 1;
+                    i = (intensity << 5) | (intensity << 2) | (intensity >> 1);
                     a = (nibble & 1) ? 255 : 0;
                 }
                 p[0] = p[1] = p[2] = (uint8_t)i;
@@ -156,7 +157,8 @@ static void decode_tile(RecompRDPGles2 *s, const Tile *t, unsigned width, unsign
 }
 
 #ifndef __EMSCRIPTEN__
-static GLuint replacement_texture(RecompRDPGles2 *s, Gles2PackTile key, size_t source, bool known, uint8_t **original) {
+static GLuint replacement_texture(RecompRDPGles2 *s, Gles2PackTile key, size_t source, bool known, bool intensity,
+                                  uint8_t **original) {
     Texture *entry = texture_slot(&s->replacements, GLES2_REPLACEMENT_WAYS, source, 0);
     bool resident = entry->id && entry->hash == source;
     if (resident) {
@@ -186,26 +188,27 @@ static GLuint replacement_texture(RecompRDPGles2 *s, Gles2PackTile key, size_t s
     if (!known)
         gles2_texture_pack_remember(s->texture_pack, key.hash, source);
     if (entry->preview && (!known || !resident || !gles2_editor_touch(s->editor, key.hash, true)))
-        *original = gles2_editor_observe_replacement(s->editor, key.hash, key.width, key.height, entry->preview);
+        *original =
+            gles2_editor_observe_replacement(s->editor, key.hash, key.width, key.height, intensity, entry->preview);
     entry->used = ++s->texture_clock;
     return entry->id;
 }
 
-static GLuint find_replacement(RecompRDPGles2 *s, Gles2PackTile key, const Tile *tile, unsigned tlut, bool *incomplete,
-                               uint8_t **original) {
+static GLuint find_replacement(RecompRDPGles2 *s, Gles2PackTile key, const Tile *tile, unsigned tlut, bool intensity,
+                               bool *incomplete, uint8_t **original) {
     size_t source, known = SIZE_MAX;
     if (gles2_texture_pack_known(s->texture_pack, key.hash, &known)) {
-        GLuint texture = replacement_texture(s, key, known, true, original);
+        GLuint texture = replacement_texture(s, key, known, true, intensity, original);
         if (texture)
             return texture;
     }
     if (gles2_texture_pack_ai(s->texture_pack, key.hash, &source) && source != known) {
-        GLuint ai = replacement_texture(s, key, source, false, original);
+        GLuint ai = replacement_texture(s, key, source, false, intensity, original);
         if (ai)
             return ai;
     }
     if (gles2_texture_pack_local(s->texture_pack, key.hash, &source) && source != known) {
-        GLuint local = replacement_texture(s, key, source, false, original);
+        GLuint local = replacement_texture(s, key, source, false, intensity, original);
         if (local)
             return local;
     }
@@ -217,7 +220,7 @@ static GLuint find_replacement(RecompRDPGles2 *s, Gles2PackTile key, const Tile 
         return 0;
     }
     return gles2_texture_pack_rice(s->texture_pack, keys, &source) && source != known
-               ? replacement_texture(s, key, source, false, original)
+               ? replacement_texture(s, key, source, false, intensity, original)
                : 0;
 }
 #endif
@@ -297,6 +300,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
         hash = raw_tile_hash(s, t, *width, *height, false, split_banks, mask, sample_size);
     hash = finish_tile_hash(hash, *width, *height, t, indexed ? 0 : t->palette, tlut);
 #ifndef __EMSCRIPTEN__
+    bool intensity = !indexed && t->fmt == 4 && t->siz <= 1;
     s->active_tile_key[unit] = hash;
     bool replace = !s->original_textures && gles2_texture_pack_enabled(s->texture_pack);
     size_t unidentified = replace ? gles2_texture_pack_unidentified(s->texture_pack) : 0;
@@ -333,7 +337,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     if (replace && (!cached || retry)) {
         Gles2PackTile key = {hash, *width, *height};
         uint8_t *original = NULL;
-        GLuint texture = find_replacement(s, key, t, tlut, &incomplete, &original);
+        GLuint texture = find_replacement(s, key, t, tlut, intensity, &incomplete, &original);
         if (texture) {
             if (original)
                 decode_tile(s, t, *width, *height, indexed, mask, sample_size, tlut, original);
@@ -371,7 +375,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     decode_tile(s, t, *width, *height, indexed, mask, sample_size, tlut, pixels);
 #ifndef __EMSCRIPTEN__
     if (s->editor)
-        gles2_editor_observe(s->editor, hash, *width, *height, pixels);
+        gles2_editor_observe(s->editor, hash, *width, *height, intensity, pixels);
     if (cached) {
         free(pixels);
         return entry->id;
@@ -384,7 +388,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
     if (enhance) {
         uint32_t *scaled = malloc(size * 4);
         if (scaled) {
-            gles2_hq2x(pixels, *width, *height, wrap_x, wrap_y, scaled);
+            recomp_hq2x(pixels, *width, *height, wrap_x, wrap_y, scaled);
             free(pixels);
             pixels = (uint8_t *)scaled;
             scale = 2;
@@ -442,23 +446,10 @@ static void tmem_store(RecompRDPGles2 *s, unsigned offset, bool valid, unsigned 
 
 TextureTransfer recomp_gles2_texture_transfer(unsigned image_width, unsigned image_siz, unsigned tile_siz, uint32_t w0,
                                               uint32_t w1) {
-    unsigned sl = (w0 >> 12) & 4095, tl = w0 & 4095, sh = (w1 >> 12) & 4095, th = w1 & 4095;
-    unsigned bits = 4u << image_siz;
-    unsigned op = (w0 >> 24) | 0xc0;
-    if (sh < sl || (op != 0xf3 && th < tl))
+    TextureTransfer dma = rdp_texture_transfer(image_width, image_siz, tile_siz, w0, w1);
+    if (!dma.rows)
         recomp_fail("GLES2 malformed texture DMA", w0);
-    if (op == 0xf3) {
-        unsigned words = ((sh - sl) >> (4 - tile_siz)) + 1;
-        return (TextureTransfer){((uint64_t)tl * image_width + sl) * bits, 0, words * 64, 1, 0};
-    }
-    unsigned width = (sh - sl) / 4 + 1, height = (th - tl) / 4 + 1;
-    if (op == 0xf0) {
-        width = (sh >> 2) - (sl >> 2) + 1;
-        height = (th >> 2) - (tl >> 2) + 1;
-        bits = 16;
-    }
-    return (TextureTransfer){((uint64_t)(tl >> 2) * image_width + (sl >> 2)) * bits, image_width * bits, width * bits,
-                             height, width};
+    return dma;
 }
 
 void recomp_gles2_load_tile(RecompRDPGles2 *s, Tile *t, uint32_t w0, uint32_t w1, bool block, bool palette) {
