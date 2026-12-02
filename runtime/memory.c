@@ -345,13 +345,22 @@ bool recomp_runtime_init(Runtime *rt, size_t ram_size, const RecompFunctionEntry
     if (!ram_size || ram_size % 4 || ram_size > UINT32_C(0x20000000) || !sections || (count && !functions) ||
         count > SIZE_MAX / sizeof(*rt->function_index))
         return false;
+    rt->ram_pages = calloc(UINT32_C(1) << (32 - RECOMP_RAM_PAGE_SHIFT), sizeof(*rt->ram_pages));
     rt->rdram = calloc(1, ram_size);
     rt->section_loaded = calloc(sections, sizeof(bool));
-    if (!rt->rdram || !rt->section_loaded) {
+    if (!rt->ram_pages || !rt->rdram || !rt->section_loaded) {
         recomp_runtime_destroy(rt);
         return false;
     }
     rt->rdram_size = ram_size;
+    for (uint32_t p = 0; p + RECOMP_RAM_PAGE_SIZE <= ram_size; p += RECOMP_RAM_PAGE_SIZE) {
+        rt->ram_pages[p >> RECOMP_RAM_PAGE_SHIFT] = rt->rdram + p;
+        /* Beyond the ordinary N64 RAM window, direct reads can select the cartridge. */
+        if (p < 0x800000) {
+            rt->ram_pages[(0x80000000u + p) >> RECOMP_RAM_PAGE_SHIFT] = rt->rdram + p;
+            rt->ram_pages[(0xa0000000u + p) >> RECOMP_RAM_PAGE_SHIFT] = rt->rdram + p;
+        }
+    }
     rt->functions = functions;
     rt->function_count = count;
     rt->section_count = sections;
@@ -387,6 +396,7 @@ void recomp_runtime_destroy(Runtime *rt) {
     recomp_debug_close_edges(rt);
     free(rt->stats.report);
 #endif
+    free(rt->ram_pages);
     free(rt->rdram);
     free(rt->section_loaded);
     free(rt->function_index);
@@ -478,41 +488,54 @@ bool recomp_has_function(Runtime *rt, uint32_t address) {
     return loaded_function(rt, address, first_function(rt, address)) != NULL;
 }
 
-static uint32_t ram_address(Runtime *rt, uint32_t address, size_t bytes, bool write) {
-    uint32_t result = address;
-    if (recomp_direct_address(address))
-        result &= UINT32_C(0x1fffffff);
-    else if (rt->resolve_address && rt->resolve_address(rt, address, bytes, write, &result)) {
-        /* The native loader supplies the backing page; range validation below
-         * still applies. It must not alter the semantics of unrelated aliases. */
-    } else {
+/* Return the contiguous part of a CPU range, allowing an owning pager to
+ * resolve the complete request at once. Static mappings can change every 4 KiB. */
+static uint32_t ram_chunk(Runtime *rt, uint32_t address, size_t *bytes, bool write) {
+    uint32_t physical = address;
+    if (recomp_direct_address(address)) {
+        physical &= UINT32_C(0x1fffffff);
+    } else if (!(rt->resolve_address && rt->resolve_address(rt, address, *bytes, write, &physical))) {
+        uint32_t available = RECOMP_RAM_PAGE_SIZE - (address & (RECOMP_RAM_PAGE_SIZE - 1));
+        if (*bytes > available)
+            *bytes = available;
+        const uint8_t *page = recomp_ram_page(rt, address);
+        if (page)
+            return (uint32_t)(page - rt->rdram) + (address & (RECOMP_RAM_PAGE_SIZE - 1));
+
+        physical = address;
         bool found = false;
         for (unsigned i = 0; i < 32; i++) {
             const RecompPageMapping *m = &rt->page_mappings[i];
-            if (!m->installed || address < m->virtual_base ||
-                (uint64_t)address >= (uint64_t)m->virtual_base + 2 * m->page_size)
+            uint32_t offset = address - m->virtual_base;
+            if (!m->installed || offset >= 2 * m->page_size)
                 continue;
-            if (found) {
+            if (found)
                 recomp_fail("overlapping native page mappings", address);
-            }
-            found = true;
-            unsigned page = (address - m->virtual_base) / m->page_size;
-            uint32_t offset = (address - m->virtual_base) % m->page_size;
-            if (m->physical[page] == UINT32_MAX) {
+            uint32_t half = m->physical[offset >= m->page_size];
+            if (half == UINT32_MAX)
                 recomp_fail("invalid native page", address);
-            }
-            result = m->physical[page] + offset;
-            size_t span = m->page_size - offset;
-            if (bytes > span && ((uint64_t)address + span > UINT32_MAX ||
-                                 ram_address(rt, address + (uint32_t)span, bytes - span, write) != result + span)) {
-                recomp_fail("noncontiguous native page span", address);
-            }
+            physical = half + (offset & (m->page_size - 1));
+            found = true;
         }
     }
-    if (result >= rt->rdram_size || bytes > rt->rdram_size - result) {
-        fail_ram("RAM address out of range", address, bytes);
+    if (physical >= rt->rdram_size || *bytes > rt->rdram_size - physical)
+        fail_ram("RAM address out of range", address, *bytes);
+    return physical;
+}
+
+static uint32_t ram_address(Runtime *rt, uint32_t address, size_t bytes, bool write) {
+    size_t covered = bytes;
+    uint32_t physical = ram_chunk(rt, address, &covered, write);
+    while (covered < bytes) {
+        if (covered > UINT32_MAX - address)
+            recomp_fail("noncontiguous native page span", address);
+        size_t chunk = bytes - covered;
+        uint32_t next = ram_chunk(rt, address + (uint32_t)covered, &chunk, write);
+        if (next != (uint64_t)physical + covered)
+            recomp_fail("noncontiguous native page span", address);
+        covered += chunk;
     }
-    return result;
+    return physical;
 }
 
 uint32_t recomp_ram_address(Runtime *rt, uint32_t address, size_t bytes) {
@@ -527,6 +550,51 @@ uint32_t recomp_physical_address(Runtime *rt, uint32_t address, size_t bytes) {
     if (address >= rt->rdram_size || bytes > rt->rdram_size - address)
         fail_ram("physical RAM address out of range", address, bytes);
     return address;
+}
+
+/* Rebuild only pages covered by a changed mapping. Invalid halves, overlaps
+ * and partial backing pages stay on the checked translation path. */
+static void refresh_ram_pages(Runtime *rt, uint32_t base, uint32_t bytes) {
+    if (!rt->ram_pages)
+        return;
+    uint32_t count = bytes >> RECOMP_RAM_PAGE_SHIFT;
+    uint8_t **pages = rt->ram_pages + (base >> RECOMP_RAM_PAGE_SHIFT);
+    if (rt->resolve_address) {
+        memset(pages, 0, count * sizeof(*pages));
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t address = base + (i << RECOMP_RAM_PAGE_SHIFT);
+        uint32_t physical = address;
+        bool found = false;
+        for (unsigned slot = 0; slot < 32; slot++) {
+            const RecompPageMapping *m = &rt->page_mappings[slot];
+            uint32_t offset = address - m->virtual_base;
+            if (!m->installed || offset >= 2 * m->page_size)
+                continue;
+            uint32_t half = m->physical[offset >= m->page_size];
+            if (found || half == UINT32_MAX) {
+                physical = UINT32_MAX;
+                break;
+            }
+            physical = half + (offset & (m->page_size - 1));
+            found = true;
+        }
+        pages[i] = (uint64_t)physical + RECOMP_RAM_PAGE_SIZE <= rt->rdram_size ? rt->rdram + physical : NULL;
+    }
+}
+
+void recomp_set_address_resolver(Runtime *rt, RecompAddressResolver resolver) {
+    bool had_resolver = rt->resolve_address != NULL;
+    rt->resolve_address = resolver;
+    if (had_resolver == (resolver != NULL))
+        return;
+    refresh_ram_pages(rt, 0, (uint32_t)rt->rdram_size);
+    for (unsigned i = 0; i < 32; i++) {
+        const RecompPageMapping *m = &rt->page_mappings[i];
+        if (m->installed)
+            refresh_ram_pages(rt, m->virtual_base, 2 * m->page_size);
+    }
 }
 
 void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd) {
@@ -544,11 +612,27 @@ void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t addre
     if ((even != UINT32_MAX && (even % size || even >= rt->rdram_size)) ||
         (odd != UINT32_MAX && (odd % size || odd >= rt->rdram_size)))
         recomp_fail("invalid native physical page", address);
+    RecompPageMapping old = rt->page_mappings[index];
     rt->page_mappings[index] = (RecompPageMapping){base, size, {even, odd}, true};
+    if (!rt->resolve_address) {
+        if (old.installed && (old.virtual_base != base || old.page_size != size))
+            refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
+        refresh_ram_pages(rt, base, 2 * size);
+    }
+}
+
+void recomp_unmap_page(Runtime *rt, unsigned index) {
+    if (index >= 32)
+        recomp_fail("invalid native TLB index", index);
+    RecompPageMapping old = rt->page_mappings[index];
+    rt->page_mappings[index] = (RecompPageMapping){0};
+    if (old.installed && !rt->resolve_address)
+        refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
 }
 
 void recomp_unmap_pages(Runtime *rt) {
-    memset(rt->page_mappings, 0, sizeof(rt->page_mappings));
+    for (unsigned i = 0; i < 32; i++)
+        recomp_unmap_page(rt, i);
 }
 
 static bool cartridge_read(const Runtime *rt, uint32_t address) {
@@ -556,7 +640,30 @@ static bool cartridge_read(const Runtime *rt, uint32_t address) {
     return rt->rom && recomp_direct_address(address) && bus >= UINT32_C(0x10000000) && bus < UINT32_C(0x1fc00000);
 }
 
-uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
+/* Keep the cartridge read independent of the registers needed for RAM translation. */
+#if defined(_MSC_VER)
+__declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static uint64_t load_ram_slow(Runtime *rt, uint32_t address, unsigned bytes) {
+    uint32_t p = ram_address(rt, address, bytes, false);
+    if (bytes == 1)
+        return recomp_ram_load8(rt->rdram, p);
+    if (bytes == 4 && !(p & 3))
+        return recomp_ram_load32(rt->rdram, p);
+    if (bytes == 8 && !(p & 3))
+        return recomp_ram_load64(rt->rdram, p);
+    if (bytes == 2 && !(p & 1))
+        return recomp_ram_load16(rt->rdram, p);
+    uint64_t value = 0;
+    /* Guest big-endian bytes reside in word-swapped storage. */
+    for (unsigned i = 0; i < bytes; i++)
+        value = (value << 8) | rt->rdram[(p + i) ^ 3];
+    return value;
+}
+
+uint64_t recomp_load_slow(Runtime *rt, uint32_t address, unsigned bytes) {
 #ifdef RECOMP_DEBUG
     if (!(bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8))
         recomp_fail("invalid load width", address);
@@ -569,117 +676,63 @@ uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
         size_t offset = (address & UINT32_C(0x1fffffff)) - UINT32_C(0x10000000);
         if (offset > rt->rom_size || bytes > rt->rom_size - offset)
             recomp_fail("cartridge read outside attached ROM", address);
+        const uint8_t *rom = rt->rom + offset;
+        if (bytes == 4)
+            return (uint32_t)rom[0] << 24 | (uint32_t)rom[1] << 16 | (uint32_t)rom[2] << 8 | rom[3];
         uint64_t value = 0;
         for (unsigned i = 0; i < bytes; i++)
-            value = (value << 8) | rt->rom[offset + i];
+            value = (value << 8) | rom[i];
         return value;
     }
-    uint32_t p = recomp_ram_address(rt, address, bytes);
-#if RECOMP_LITTLE_ENDIAN_HOST
-    /* RDRAM is word-swapped: aligned guest words already have native byte
-     * order on little-endian hosts. memcpy avoids aliasing/alignment UB. */
-    if (bytes == 4 && !(p & 3)) {
-        uint32_t word;
-        memcpy(&word, rt->rdram + p, 4);
-        return word;
-    }
-    if (bytes == 8 && !(p & 3)) {
-        uint32_t high, low;
-        memcpy(&high, rt->rdram + p, 4);
-        memcpy(&low, rt->rdram + p + 4, 4);
-        return ((uint64_t)high << 32) | low;
-    }
-    if (bytes == 2 && !(p & 1)) {
-        uint16_t half;
-        memcpy(&half, rt->rdram + (p ^ 2), 2);
-        return half;
-    }
-    if (bytes == 1)
-        return rt->rdram[p ^ 3];
-#endif
-    uint64_t value = 0;
-    /* Guest big-endian bytes reside in word-swapped storage. */
-    for (unsigned i = 0; i < bytes; i++)
-        value = (value << 8) | rt->rdram[(p + i) ^ 3];
-    return value;
+    return load_ram_slow(rt, address, bytes);
 }
 
-uint8_t recomp_load8_shared(Runtime *rt, uint32_t address) {
-#ifndef RECOMP_DEBUG
-    if (recomp_direct_ram_read(address))
-        return rt->rdram[(address & UINT32_C(0x1fffffff)) ^ 3];
-#endif
-    return (uint8_t)recomp_load(rt, address, 1);
-}
-
-uint16_t recomp_load16_shared(Runtime *rt, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address)) {
-        uint16_t value;
-        memcpy(&value, rt->rdram + ((address & UINT32_C(0x1fffffff)) ^ 2), 2);
-        return value;
-    }
-#endif
-    return (uint16_t)recomp_load(rt, address, 2);
-}
-
-uint32_t recomp_load32_shared(Runtime *rt, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address)) {
-        uint32_t value;
-        memcpy(&value, rt->rdram + (address & UINT32_C(0x1fffffff)), 4);
-        return value;
-    }
-#endif
-    return (uint32_t)recomp_load(rt, address, 4);
-}
-
-uint64_t recomp_load64_shared(Runtime *rt, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address)) {
-        uint64_t value;
-        memcpy(&value, rt->rdram + (address & UINT32_C(0x1fffffff)), 8);
-        return (value << 32) | (value >> 32);
-    }
-#endif
-    return recomp_load(rt, address, 8);
-}
-
-void recomp_store(Runtime *rt, uint32_t address, uint64_t value, unsigned bytes) {
+void recomp_store_slow(Runtime *rt, uint32_t address, uint64_t value, unsigned bytes) {
 #ifdef RECOMP_DEBUG
     if (!(bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8))
         recomp_fail("invalid store width", address);
     if (address % bytes)
         fail_ram("unaligned store", address, bytes);
 #endif
-    uint32_t p = recomp_ram_address_write_slow(rt, address, bytes);
-#if RECOMP_LITTLE_ENDIAN_HOST
-    /* A resolver may return backing with a different alignment from the guest
-     * address. Keep that bytewise fallback here, once for the whole program. */
+    uint32_t p = ram_address(rt, address, bytes, true);
+    if (bytes == 1) {
+        recomp_ram_store8(rt->rdram, p, (uint8_t)value);
+        return;
+    }
     if (bytes == 4 && !(p & 3)) {
-        uint32_t word = (uint32_t)value;
-        memcpy(rt->rdram + p, &word, 4);
+        recomp_ram_store32(rt->rdram, p, (uint32_t)value);
         return;
     }
     if (bytes == 8 && !(p & 3)) {
-        uint64_t swapped = (value << 32) | (value >> 32);
-        memcpy(rt->rdram + p, &swapped, 8);
+        recomp_ram_store64(rt->rdram, p, value);
         return;
     }
     if (bytes == 2 && !(p & 1)) {
-        uint16_t half = (uint16_t)value;
-        memcpy(rt->rdram + (p ^ 2), &half, 2);
+        recomp_ram_store16(rt->rdram, p, (uint16_t)value);
         return;
     }
-#endif
     for (unsigned i = 0; i < bytes; i++)
         rt->rdram[(p + i) ^ 3] = (uint8_t)(value >> (8 * (bytes - i - 1)));
 }
 
-void recomp_copy_to_ram(Runtime *rt, uint32_t address, const uint8_t *source, size_t bytes) {
-    uint32_t p = ram_address(rt, address, bytes, true);
+static void copy_guest_bytes(uint8_t *ram, uint32_t physical, const uint8_t *source, size_t bytes) {
     for (size_t i = 0; i < bytes; i++)
-        rt->rdram[(p + i) ^ 3] = source[i];
+        recomp_ram_store8(ram, physical + (uint32_t)i, source[i]);
+}
+
+void recomp_copy_to_ram(Runtime *rt, uint32_t address, const uint8_t *source, size_t bytes) {
+    uint32_t physical = ram_address(rt, address, bytes, true);
+    copy_guest_bytes(rt->rdram, physical, source, bytes);
+}
+
+void recomp_copy_to_physical(Runtime *rt, uint32_t physical, const uint8_t *source, size_t bytes) {
+    copy_guest_bytes(rt->rdram, recomp_physical_address(rt, physical, bytes), source, bytes);
+}
+
+void recomp_copy_from_physical(Runtime *rt, uint8_t *dest, uint32_t physical, size_t bytes) {
+    recomp_physical_address(rt, physical, bytes);
+    for (size_t i = 0; i < bytes; i++)
+        dest[i] = recomp_ram_load8(rt->rdram, physical + (uint32_t)i);
 }
 
 /* A custom pager can yield or evict a previously resolved source when resolving
@@ -785,26 +838,43 @@ uint64_t recomp_load_merge(Runtime *rt, uint32_t address, uint64_t old, unsigned
     if (width != 4 && width != 8)
         recomp_fail("invalid merge load width", address);
     unsigned offset = address & (width - 1), count = left ? width - offset : offset + 1;
-    uint32_t start = left ? address : address - offset;
-    uint64_t value = width == 4 ? (uint32_t)old : old;
-    for (unsigned i = 0; i < count; i++) {
-        unsigned byte = left ? i : width - count + i, shift = (width - 1 - byte) * 8;
-        uint64_t mask = UINT64_C(0xff) << shift;
-        value = (value & ~mask) | (recomp_load(rt, start + i, 1) << shift);
+    uint32_t base = address - offset;
+    uint64_t full = width == 4 ? UINT32_MAX : UINT64_MAX;
+    unsigned shift = (width - count) * 8;
+    uint64_t mask = full >> shift, value = 0;
+    uint8_t *page = recomp_ram_page(rt, base);
+    if (page) {
+        uint32_t p = base & (RECOMP_RAM_PAGE_SIZE - 1);
+        uint64_t word = width == 4 ? recomp_ram_load32(page, p) : recomp_ram_load64(page, p);
+        value = left ? word & mask : word >> shift;
+    } else {
+        /* Cartridge bounds and custom pagers observe the individual byte reads. */
+        uint32_t start = left ? address : base;
+        for (unsigned i = 0; i < count; i++)
+            value = (value << 8) | recomp_load(rt, start + i, 1);
     }
-    return value;
+    if (left) {
+        value <<= shift;
+        mask <<= shift;
+    }
+    return (old & (full ^ mask)) | value;
 }
 
 void recomp_store_merge(Runtime *rt, uint32_t address, uint64_t value, unsigned width, bool left) {
-#ifdef RECOMP_DEBUG
     if (width != 4 && width != 8)
         recomp_fail("invalid merge store width", address);
-#endif
     unsigned offset = address & (width - 1), count = left ? width - offset : offset + 1;
     uint32_t start = left ? address : address - offset;
-    uint32_t p = recomp_ram_address_write(rt, start, count);
+    uint32_t p = start & (RECOMP_RAM_PAGE_SIZE - 1);
+    uint8_t *ram = recomp_ram_page(rt, start);
+    if (!ram) {
+        p = ram_address(rt, start, count, true);
+        ram = rt->rdram;
+    }
+    /* Put the first selected byte at the top, then write only the selected lanes. */
+    value <<= (8 - (left ? width : count)) * 8;
     for (unsigned i = 0; i < count; i++) {
-        unsigned byte = left ? i : width - count + i;
-        rt->rdram[(p + i) ^ 3] = (uint8_t)(value >> ((width - 1 - byte) * 8));
+        recomp_ram_store8(ram, p + i, (uint8_t)(value >> 56));
+        value <<= 8;
     }
 }

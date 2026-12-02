@@ -23,9 +23,7 @@
     X(bool, recomp_save_image, (const char *p, const uint8_t *b, size_t n), (p, b, n))                                 \
     X(bool, recomp_vi_registers, (Runtime * rt, RecompViRegisters * v), (rt, v))                                       \
     X(RecompViState, recomp_vi_state, (Runtime * rt), (rt))                                                            \
-    X(uint16_t, recomp_load16_shared, (Runtime * rt, uint32_t a), (rt, a))                                             \
-    X(uint32_t, recomp_ram_address, (Runtime * rt, uint32_t a, size_t n), (rt, a, n))                                  \
-    X(uint32_t, recomp_ram_address_write_slow, (Runtime * rt, uint32_t a, size_t n), (rt, a, n))                       \
+    X(uint32_t, recomp_physical_address, (Runtime * rt, uint32_t a, size_t n), (rt, a, n))                             \
     X(uint64_t, recomp_monotonic_ns, (void), ())                                                                       \
     X(uint64_t, recomp_timing_clock, (void), ())                                                                       \
     X(uint64_t, recomp_timing_thread_clock, (void), ())                                                                \

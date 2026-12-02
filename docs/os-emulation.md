@@ -38,6 +38,14 @@ memory path checks the entire read against the image size. These reads need
 no PI register state. With an external ROM, the backing bytes come from the
 verified file. Embedded builds use the packaged image, which can omit CPU code.
 
+The native PI, SI and AI calls translate the initial CPU buffer address once.
+The transfer then advances through physical RDRAM, even if the next CPU
+virtual page has different backing. AI retains that physical address while a
+buffer waits in its FIFO. The SP task loader likewise retains both the guest
+descriptor for game-specific recognition and a descriptor with physical
+pointers for the compiled RSP program. A later TLB change cannot redirect
+these transfers.
+
 Ordinary game logic, including movement, physics, AI and command-list
 construction, remains compiled from the ROM. GLES runs the recompiled graphics microcode.
 Audio tasks run the recompiled synthesis microcode. AI forwards the resulting PCM to SDL. Game-specific adapters handle custom startup, paging,
@@ -102,6 +110,14 @@ found in the task and fault routines. `osSpTaskYielded` reads the yielded
 signal and updates the guest task flags only when the yield-request signal is
 set. Ocarina of Time and Majora’s Mask read status directly in their fault
 displays through checked game-profile hooks.
+
+Two Nightmare Creatures debugger paths still contain direct SP access.
+`__rmonRunRCP` at `0x800903cc` resumes the SP from debugger state. The
+1080° Snowboarding ROM contains the same routine at `0x800084ac`. Nightmare's
+`__osSpRawReadIo` at `0x8008f680` accepts a debugger-selected SP address,
+including DMEM and IMEM. A replacement needs the halted program's state and
+the requested address. The normal `osSpTaskLoad` path already submits
+recognized tasks through the native service.
 
 SDL playback runs asynchronously.
 AI buffer timing and completion are modeled by the runtime. SDL sound-device

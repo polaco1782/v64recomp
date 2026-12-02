@@ -10,11 +10,10 @@ bool recomp_pi_rom_range(Runtime *rt, uint32_t *offset, uint32_t bytes) {
     return rt->rom && *offset <= rt->rom_size && bytes <= rt->rom_size - *offset;
 }
 
-static void code_loaded(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size) {
+static void code_loaded(Runtime *rt, uint32_t physical, uint32_t offset, uint32_t size) {
     if (!rt->platform)
         return;
     RecompPlatform *p = platform(rt);
-    uint32_t physical = recomp_ram_address(rt, address, size);
     for (size_t i = 0; i < p->config.code_load_count; i++) {
         const RecompBootLoad *s = &p->config.code_loads[i];
         uint32_t base = recomp_ram_address(rt, s->vram, s->size);
@@ -52,17 +51,16 @@ static void persist_sram(RecompPlatform *p, uint32_t offset) {
     RECOMP_LOG("save", "SRAM persist path=%s bytes=%" PRIu32 " result=ok", p->config.sram_path, p->config.sram_size);
 }
 
-static void transfer_sram(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size, bool write) {
+static void transfer_sram(Runtime *rt, uint32_t physical, uint32_t offset, uint32_t size, bool write) {
     RecompPlatform *p = platform(rt);
     if (!size || offset > p->config.sram_size || size > p->config.sram_size - offset)
         recomp_fail("SRAM DMA outside cartridge save", offset);
     RECOMP_LOG("save", "SRAM %s offset=0x%08" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32 " path=%s",
-               write ? "write" : "read", offset, address, size, p->config.sram_path ? p->config.sram_path : "memory");
+               write ? "write" : "read", offset, physical, size, p->config.sram_path ? p->config.sram_path : "memory");
     if (!write)
-        recomp_copy_to_ram(rt, address, p->sram + offset, size);
+        recomp_copy_to_physical(rt, physical, p->sram + offset, size);
     else {
-        for (uint32_t b = 0; b < size; b++)
-            p->sram[offset + b] = (uint8_t)recomp_load(rt, address + b, 1);
+        recomp_copy_from_physical(rt, p->sram + offset, physical, size);
         persist_sram(p, offset);
     }
     RECOMP_LOG("save", "SRAM transfer complete");
@@ -91,13 +89,14 @@ void recomp_pi_service(Runtime *rt) {
                 offset = ((base | offset) & UINT32_C(0x1fffffff)) - UINT32_C(0x08000000);
                 if (type != 15 && type != 16)
                     recomp_fail("unsupported SRAM DMA direction", mb);
-                transfer_sram(rt, address, offset, size, type == 16);
+                transfer_sram(rt, recomp_dma_address(rt, address, size, type == 15), offset, size, type == 16);
             } else {
                 if ((type != 11 && type != 15) || base != UINT32_C(0xb0000000) || !size ||
                     !recomp_pi_rom_range(rt, &offset, size))
                     recomp_fail("unsupported/corrupt queued PI transfer", mb);
-                recomp_copy_to_ram(rt, address, rt->rom + offset, size);
-                code_loaded(rt, address, offset, size);
+                uint32_t physical = recomp_dma_address(rt, address, size, true);
+                recomp_copy_to_physical(rt, physical, rt->rom + offset, size);
+                code_loaded(rt, physical, offset, size);
                 RECOMP_LOG_SAMPLED("dma",
                                    "ROM read offset=0x%08" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32
                                    " completion_queue=0x%08" PRIx32,
@@ -297,7 +296,6 @@ void recomp_os_pi_start_dma(Runtime *rt, MipsContext *ctx) {
         return;
     }
     recomp_ram_address(rt, mb, 20);
-    recomp_ram_address(rt, address, size);
     recomp_store(rt, mb, 11, 2);
     recomp_store(rt, mb + 2, (uint8_t)mips_reg_a1(ctx), 1);
     recomp_store(rt, mb + 4, queue, 4);
@@ -337,14 +335,12 @@ static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t
             return -1;
     }
     /* The SDK translates the first DRAM address. PI then advances physically. */
-    uint32_t physical = recomp_ram_address(rt, address, 1);
-    recomp_physical_address(rt, physical, size);
-    uint32_t ram = UINT32_C(0x80000000) | physical;
+    uint32_t physical = recomp_dma_address(rt, address, size, direction == 0);
     if (sram)
-        transfer_sram(rt, ram, offset, size, direction == 1);
+        transfer_sram(rt, physical, offset, size, direction == 1);
     else {
-        recomp_copy_to_ram(rt, ram, rt->rom + offset, size);
-        code_loaded(rt, ram, offset, size);
+        recomp_copy_to_physical(rt, physical, rt->rom + offset, size);
+        code_loaded(rt, physical, offset, size);
     }
     RECOMP_STAT_ADD(rt, pi_transfers, 1);
     RECOMP_STAT_ADD(rt, pi_bytes, size);

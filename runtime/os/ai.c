@@ -119,8 +119,10 @@ void recomp_os_ai_set_next_buffer(Runtime *rt, MipsContext *ctx) {
     }
     if (address % 8 || bytes % 8 || bytes > UINT32_C(0x3fff8))
         recomp_fail("unsupported or unaligned AI buffer", ctx->pc);
-    recomp_ram_address(rt, address, bytes);
-    AiBuffer buffer = {.address = address, .length = bytes, .dac_rate = p->ai.dac_rate};
+    uint32_t physical = recomp_dma_address(rt, address, bytes, false);
+    if (physical % 8)
+        recomp_fail("unaligned physical AI buffer", physical);
+    AiBuffer buffer = {.address = physical, .length = bytes, .dac_rate = p->ai.dac_rate};
     if (!p->ai.queued)
         start_ai(rt, &buffer, recomp_count64(rt), 0);
     p->ai_buffers[p->ai.queued++] = buffer;

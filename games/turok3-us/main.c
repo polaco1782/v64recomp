@@ -34,7 +34,7 @@ static void prepare_call(Runtime *rt, uint32_t address) {
 void recomp_turok3_unmap_page(Runtime *rt, MipsContext *ctx) {
     uint32_t index = (uint32_t)mips_reg_a0(ctx);
     recomp_game_require(index < 32, "Turok 3 invalid page index", index);
-    rt->page_mappings[index] = (RecompPageMapping){0};
+    recomp_unmap_page(rt, index);
     if (index == 0)
         rt->section_loaded[BOOT_VIRTUAL_SECTION] = false;
 }
@@ -117,7 +117,7 @@ int main(int argc, char **argv) {
                         "runtime init failed", 0);
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     rt.prepare_call = prepare_call;
-    rt.resolve_address = acclaim_resolve_address;
+    recomp_set_address_resolver(&rt, acclaim_resolve_address);
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);

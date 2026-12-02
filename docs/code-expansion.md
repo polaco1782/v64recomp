@@ -169,12 +169,12 @@ the host compiler fold constants, eliminate redundant expressions and keep
 intermediate values in host registers where aliasing and calls permit it. The
 SM64 example shows constant propagation across two original instructions.
 
-Release fixed-width loads inline the small direct-RAM path for both constant
-and variable guest addresses. Mapped addresses and cartridge ROM retain shared
-readers; Debug retains the checked path. This avoids calls for common RAM reads
-at the cost of repeating the address test/load sequence in generated functions.
-The [profiling measurements](profiling.md#inline-variable-address-ram-loads-2026-10-18)
-record both helper timing and the resulting generated-code growth.
+Fixed-width loads and stores inline a page lookup for ordinary RDRAM and
+fixed TLB mappings. Release can share that lookup across consecutive accesses
+with the same base register. Cartridge reads and custom pager accesses use
+shared helpers. Debug also checks alignment and records each instruction.
+See [CPU memory access](recompilation.md#3-translate-mips-semantics-into-c)
+for the page and grouping rules.
 
 Wrapping arithmetic uses explicit unsigned operations and width/sign-extension
 rules. Trapping signed arithmetic can use compiler overflow builtins. This

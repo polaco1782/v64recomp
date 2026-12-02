@@ -114,7 +114,6 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
  * actually written, including intermediate images sampled later in the list. */
 static void publish_color(Runtime *rt, const uint8_t *src, ColorWrite w) {
     uint32_t a = w.address, end = a + (uint32_t)w.bytes;
-#if RECOMP_LITTLE_ENDIAN_HOST
     while (a < end && (a & 3)) {
         rt->rdram[a ^ 3] = src[a ^ 3];
         a++;
@@ -123,7 +122,6 @@ static void publish_color(Runtime *rt, const uint8_t *src, ColorWrite w) {
         end--;
         rt->rdram[end ^ 3] = src[end ^ 3];
     }
-#endif
     memcpy(rt->rdram + a, src + a, end - a);
 }
 

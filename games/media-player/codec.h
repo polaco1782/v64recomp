@@ -5,6 +5,7 @@
 
 typedef struct MediaCodec {
     Runtime rt;
+    uint8_t *rom;
     FILE *file;
     uint8_t input[65536];
     size_t available;

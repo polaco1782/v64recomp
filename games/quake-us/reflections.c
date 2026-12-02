@@ -95,7 +95,7 @@ static void axes(unsigned axis, unsigned *x, unsigned *y) {
 
 static int16_t coord(Runtime *rt, uint32_t point, unsigned axis) {
     // read_face checked the entire packed winding when the level was loaded.
-    return (int16_t)recomp_ram_load16(rt, (point & 0x1fffffff) + axis * 2);
+    return (int16_t)recomp_ram_load16(rt->rdram, (point & 0x1fffffff) + axis * 2);
 }
 
 static bool read_face(Runtime *rt, uint32_t p, Face *f) {

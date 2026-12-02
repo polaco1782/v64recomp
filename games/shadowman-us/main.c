@@ -31,7 +31,7 @@ void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_game_require(index < 32 && recomp_load(rt, sp + 20, 4) == 7, "Shadow Man TLB requires a global SDK mapping",
                         ctx->pc);
     if (even == UINT32_MAX && odd == UINT32_MAX)
-        rt->page_mappings[index] = (RecompPageMapping){0};
+        recomp_unmap_page(rt, index);
     else
         recomp_map_pages(rt, index, (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx), even, odd);
 }
@@ -97,7 +97,7 @@ int main(int argc, char **argv) {
                         "runtime init failed", 0);
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     rt.prepare_call = shadowman_prepare_call;
-    rt.resolve_address = shadowman_resolve_address;
+    recomp_set_address_resolver(&rt, shadowman_resolve_address);
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);

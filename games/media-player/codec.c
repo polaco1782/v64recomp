@@ -76,9 +76,8 @@ void media_codec_init(MediaCodec *c, const RecompGameOptions *options) {
     recomp_game_require(recomp_runtime_init(&c->rt, BOOT_RAM_SIZE, recomp_functions, recomp_function_count,
                                             recomp_boot_sections, recomp_section_count),
                         "MP3 runtime allocation failed", 0);
-    uint8_t *rom = recomp_game_rom(&c->rt, options, BOOT_ROM_SIZE, boot_sha1);
-    unpack(&c->rt, rom + BOOT_COMPRESSED_OFFSET, BOOT_COMPRESSED_SIZE);
-    free(rom);
+    c->rom = recomp_game_rom(&c->rt, options, BOOT_ROM_SIZE, boot_sha1);
+    unpack(&c->rt, c->rom + BOOT_COMPRESSED_OFFSET, BOOT_COMPRESSED_SIZE);
     reset(c);
 }
 
@@ -157,4 +156,5 @@ void media_codec_close(MediaCodec *c) {
     if (c->file)
         fclose(c->file);
     recomp_runtime_destroy(&c->rt);
+    free(c->rom);
 }

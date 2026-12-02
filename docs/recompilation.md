@@ -235,19 +235,26 @@ See [MIPS code expansion and native efficiency](code-expansion.md) for measured
 source/native size ratios, a real MIPS → C → x86-64 example and the optimizations
 available to the host compiler.
 
-Guest addresses remain N64 addresses. The runtime maps them into its RDRAM
-buffer, handles supported address aliases and game-specific mappings, and checks
-memory access ranges. Floating-point helpers preserve the required guest
-rounding and register behavior. See [floating point](fpu.md) for details.
+Guest addresses remain N64 addresses. For an aligned CPU load or store,
+`ram_pages[address >> 12]` gives the backing pointer and `address & 0xfff`
+gives the offset in its 4 KiB page. One table covers the 32-bit guest address
+space for reads and writes, using 8 MiB of address space on a 64-bit host.
+Both KSEG aliases point to the same word-swapped RDRAM as the physical
+address. Installing or removing a native TLB mapping updates the affected
+entries. Cartridge reads, partial RAM pages and addresses owned by a custom
+pager use the checked fallback. Installing a custom pager leaves direct KSEG
+RAM available through the table.
 
-On little-endian Release builds, the emitter shares direct-RAM checks across
-consecutive loads/stores with stable base registers. It checks the complete
-access span for each base before using physical RDRAM offsets, retaining the
-original access order, word-swapped layout and overlapping-buffer behavior.
-If any span leaves the first 8 MiB of KSEG0/KSEG1, the whole group uses its
-original helpers, including mapped-address and device callbacks. This retains
-the existing Release assumption of aligned, valid guest RAM accesses; Debug
-keeps the checked helpers and instruction tracking for every access.
+Floating-point helpers preserve guest rounding and register behavior.
+See [floating point](fpu.md) for details.
+
+On little-endian Release builds, consecutive loads and stores with stable
+base registers can share page lookups. For each base, the emitter looks up
+the backing pointer and checks that every access is naturally aligned and fits
+in the same 4 KiB page. It then uses offsets within that page in guest
+instruction order, including when buffers overlap. A missing page or a span
+that crosses a page boundary sends the group through the normal per-access
+helpers. Debug checks and traces each access.
 
 Groups contain 4–16 consecutive memory instructions, with at least two accesses
 per base on average and a maximum 256-byte span per base. Calls, arithmetic,

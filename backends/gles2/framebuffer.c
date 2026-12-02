@@ -326,7 +326,7 @@ void recomp_gles2_readback_color(RecompRDPGles2 *s) {
     if (!pixels)
         recomp_fail("GLES2 color readback allocation failed", s->color_address);
     unsigned bpp = 1u << (s->color_siz - 1);
-    uint32_t target = recomp_ram_address_write_slow(s->rt, 0x80000000u | s->color_address, pixels_count * bpp);
+    uint32_t target = recomp_physical_address(s->rt, s->color_address, pixels_count * bpp);
     if (target & (bpp - 1))
         recomp_fail("unaligned GLES2 color image", s->color_address);
     if (s->render_scale > 1) {
@@ -348,20 +348,13 @@ void recomp_gles2_readback_color(RecompRDPGles2 *s) {
              * green at odd addresses. Preserve the guest byte lanes when packing
              * the image, including partial words. */
             if (bpp == 1) {
-                uint8_t value = p[offset & 1];
-#if RECOMP_LITTLE_ENDIAN_HOST
-                offset ^= 3;
-#endif
-                s->draw_ram[offset] = value;
+                recomp_ram_store8(s->draw_ram, offset, p[offset & 1]);
             } else if (bpp == 2) {
                 uint16_t value = (uint16_t)((p[0] >> 3) << 11 | (p[1] >> 3) << 6 | (p[2] >> 3) << 1 | (p[3] >= 128));
-#if RECOMP_LITTLE_ENDIAN_HOST
-                offset ^= 2;
-#endif
-                memcpy(s->draw_ram + offset, &value, sizeof(value));
+                recomp_ram_store16(s->draw_ram, offset, value);
             } else {
                 uint32_t value = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-                memcpy(s->draw_ram + offset, &value, sizeof(value));
+                recomp_ram_store32(s->draw_ram, offset, value);
             }
         }
     recomp_gles2_record_color(s, target, pixels_count * bpp);
@@ -440,7 +433,7 @@ static Surface *display_image(RecompRDPGles2 *s) {
     }
     unsigned bpp = (vi.status & 3) == 3 ? 4 : 2;
     size_t count = (size_t)width * height;
-    uint32_t address = recomp_ram_address(s->rt, 0x80000000u | s->present_address, count * bpp);
+    uint32_t address = recomp_physical_address(s->rt, s->present_address, count * bpp);
     uint8_t *pixels = malloc(count * 4);
     if (!pixels)
         recomp_fail("GLES2 CPU framebuffer allocation failed", address);

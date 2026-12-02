@@ -130,18 +130,12 @@ void recomp_renderer_set_torch_source(RecompRenderer *s, RecompTorchSource sourc
         s->rdp->set_torch_source(s->gpu, source);
 }
 
-static bool authenticate(Runtime *rt, uint32_t address, uint32_t bytes, const char *expected) {
-    if (!bytes || bytes > 8192 || strlen(expected) != 64)
+static bool authenticate(Runtime *rt, uint32_t physical, uint32_t bytes, const char *expected) {
+    if (!bytes || bytes > 8192 || strlen(expected) != 64 || physical >= rt->rdram_size ||
+        bytes > rt->rdram_size - physical)
         return false;
-    uint32_t physical = address;
-    if ((address & 0xe0000000u) == 0x80000000u || (address & 0xe0000000u) == 0xa0000000u)
-        physical &= 0x1fffffffu;
-    if (physical >= rt->rdram_size || bytes > rt->rdram_size - physical)
-        return false;
-    address = 0x80000000u | physical;
     uint8_t data[8192], digest[32];
-    for (uint32_t i = 0; i < bytes; i++)
-        data[i] = (uint8_t)recomp_load(rt, address + i, 1);
+    recomp_copy_from_physical(rt, data, physical, bytes);
     if (!recomp_sha256(data, bytes, digest))
         return false;
     char hex[65];
@@ -263,7 +257,8 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     /* Some SDK task builders leave ucode_size zero; the boot loader still
      * transfers the standard 4 KiB IMEM span. Authenticate that entire span. */
     uint32_t code_size = task->words[5] ? task->words[5] : 0x1000;
-    const RecompGraphicsMicrocode *microcode = identify(s, task->words[4], task->words[6], code_size, task->words[7]);
+    const uint32_t *words = task->physical_words;
+    const RecompGraphicsMicrocode *microcode = identify(s, words[4], words[6], code_size, words[7]);
     wait_draw(s);
     if (!s->registered) {
         if (!recomp_task_service_add(s->rt, render_service, s))
@@ -273,10 +268,6 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     }
     s->rsp.program = microcode->rsp;
     s->raw_vi = false;
-    /* The OS loads the task bootstrap by DMA from its physical address. */
-    uint32_t words[16];
-    memcpy(words, task->words, sizeof(words));
-    words[2] = recomp_ram_address(s->rt, words[2], words[3]);
     s->graphics_tasks++;
     if (!recomp_rsp_start_with_status(&s->rsp, words, recomp_task_rsp_status(s->rt, task->token))) {
         fprintf(stderr, "RSP pc=%03x instruction=%08x after %llu instructions\n", s->rsp.instruction_pc,
@@ -367,12 +358,21 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *s, const RecompFrameb
 static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes) {
     RecompRenderer *s = opaque;
     wait_draw(s);
+    if ((physical | bytes) & 7)
+        recomp_fail("unaligned RDP command buffer", physical);
     size_t count = bytes / 4;
     uint32_t *words = count ? malloc(count * sizeof(*words)) : NULL;
     if (count && !words)
         recomp_fail("raw RDP command allocation failed", physical);
-    for (size_t i = 0; i < count; i++)
-        words[i] = recomp_load32(s->rt, 0x80000000u | (physical + (uint32_t)i * 4));
+    if (count) {
+        recomp_physical_address(s->rt, physical, bytes);
+#if RECOMP_LITTLE_ENDIAN_HOST
+        memcpy(words, s->rt->rdram + physical, bytes);
+#else
+        for (size_t i = 0; i < count; i++)
+            words[i] = recomp_ram_load32(s->rt->rdram, physical + (uint32_t)i * 4);
+#endif
+    }
     RECOMP_STAT_ADD(s->rt, raw_dp_buffers, 1);
     RECOMP_STAT_ADD(s->rt, rdp_words, count);
     s->rdp->submit(s->gpu, words, count, true);

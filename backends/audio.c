@@ -177,7 +177,7 @@ static bool queue_playback(RecompAudio *a, const int16_t *pcm, unsigned frames) 
     return okay;
 }
 
-static bool ai_start(Runtime *rt, void *opaque, uint32_t guest, unsigned bytes, unsigned clock, unsigned divisor) {
+static bool ai_start(Runtime *rt, void *opaque, uint32_t physical, unsigned bytes, unsigned clock, unsigned divisor) {
     RecompAudio *a = opaque;
     owner(a);
     if (!a->enabled)
@@ -194,7 +194,7 @@ static bool ai_start(Runtime *rt, void *opaque, uint32_t guest, unsigned bytes, 
         return false;
     }
     for (unsigned i = 0; i < bytes / 2; i++)
-        pcm[i] = (int16_t)recomp_load(a->rt, guest + i * 2, 2);
+        pcm[i] = (int16_t)recomp_ram_load16(rt->rdram, physical + i * 2);
     if (a->mix)
         a->mix(rt, a->mix_opaque, pcm, bytes / 4, rate);
     for (unsigned i = 0; i < bytes / 2; i++) {
@@ -338,15 +338,8 @@ static void execute_compiled(RecompAudio *a, const RecompTask *task) {
     } else if (!size || size % 8 || size > 131072)
         recomp_fail("invalid audio command-list size", list);
     uint32_t bytes = subframes ? size * 0xa10 : size;
-    uint32_t physical = recomp_ram_address(a->rt, list, bytes);
-    /* The SDK task loader translates guest pointers before copying OSTask to DMEM.
-     * Some games submit TLB-mapped aliases for the microcode. */
-    uint32_t words[16];
-    memcpy(words, task->words, sizeof(words));
-    words[2] = recomp_ram_address(a->rt, words[2], words[3]);
-    words[4] = recomp_ram_address(a->rt, words[4], 1);
-    words[6] = recomp_ram_address(a->rt, words[6], words[7]);
-    words[12] = physical;
+    const uint32_t *words = task->physical_words;
+    recomp_physical_address(a->rt, words[12], bytes);
     uint64_t start = audio_timer_ns();
     if (!recomp_rsp_start_with_status(a->rsp, words, recomp_task_rsp_status(a->rt, task->token)))
         recomp_fail(a->rsp->error, a->rsp->error_address);
@@ -360,12 +353,11 @@ static void execute_compiled(RecompAudio *a, const RecompTask *task) {
     a->stats.commands += subframes ? size : bytes / 8;
 }
 
-static bool microcode_matches(RecompAudio *a, uint32_t address, unsigned bytes, const char *hex) {
+static bool microcode_matches(RecompAudio *a, uint32_t physical, unsigned bytes, const char *hex) {
     uint8_t *data = malloc(bytes);
     if (!data)
         return false;
-    for (unsigned i = 0; i < bytes; i++)
-        data[i] = (uint8_t)recomp_load(a->rt, address + i, 1);
+    recomp_copy_from_physical(a->rt, data, physical, bytes);
     uint8_t digest[32];
     bool okay = recomp_sha256(data, bytes, digest);
     free(data);
@@ -389,7 +381,8 @@ bool recomp_audio_submit(RecompAudio *a, const RecompTask *task) {
             return false;
     if (!a->microcode_checked) {
         for (unsigned i = 0; i < 3; i++)
-            if (!microcode_matches(a, task->words[2 + i * 2], profile->fingerprint_bytes[i], profile->sha256[i]))
+            if (!microcode_matches(a, task->physical_words[2 + i * 2], profile->fingerprint_bytes[i],
+                                   profile->sha256[i]))
                 return false;
         a->microcode_checked = true;
     }

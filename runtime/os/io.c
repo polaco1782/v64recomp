@@ -302,13 +302,11 @@ void recomp_os_si_raw_start_dma(Runtime *rt, MipsContext *ctx) {
         mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
-    uint32_t addr = mips_reg_a1(ctx) & ~7u;
-    uint32_t physical = direction ? recomp_ram_address(rt, addr, JOYBUS_PACKET_SIZE)
-                                  : recomp_ram_address_write_slow(rt, addr, JOYBUS_PACKET_SIZE);
-    s->raw_si_address = physical | UINT32_C(0x80000000);
+    uint32_t addr = mips_reg_a1(ctx);
+    uint32_t physical = recomp_dma_address(rt, addr, 1, direction == 0) & ~7u;
+    s->raw_si_address = recomp_physical_address(rt, physical, JOYBUS_PACKET_SIZE);
     if (direction)
-        for (unsigned n = 0; n < JOYBUS_PACKET_SIZE; n++)
-            s->raw_packet[n] = (uint8_t)recomp_load8(rt, s->raw_si_address + n);
+        recomp_copy_from_physical(rt, s->raw_packet, s->raw_si_address, JOYBUS_PACKET_SIZE);
     start_si(rt, s, addr);
     s->raw_si = direction ? SI_WRITE_PACKET : SI_READ_PACKET;
     mips_reg_v0(ctx) = 0;
@@ -366,7 +364,7 @@ static void poll_io(Runtime *rt) {
         } else if (s->raw_si == SI_READ_PACKET) {
             if (s->joybus_configured)
                 joybus_run(rt, s);
-            recomp_copy_to_ram(rt, s->raw_si_address, s->joybus_packet, sizeof(s->joybus_packet));
+            recomp_copy_to_physical(rt, s->raw_si_address, s->joybus_packet, sizeof(s->joybus_packet));
         } else
             memcpy(s->stats.query_pending ? s->query_result : s->result, s->pending, sizeof(s->result));
         s->published = true;
@@ -531,7 +529,7 @@ void recomp_os_pfs_init_pak(Runtime *rt, MipsContext *ctx) {
         return;
     }
     recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
-    recomp_ram_address(rt, pfs, 0x68);
+    recomp_ram_address_write_slow(rt, pfs, 0x68);
     recomp_store(rt, pfs, 0, 4);
     recomp_store(rt, pfs + 4, mips_reg_a0(ctx), 4);
     recomp_store(rt, pfs + 8, port, 4);
@@ -652,20 +650,19 @@ void recomp_os_pfs_select_bank(Runtime *rt, MipsContext *ctx) {
     mips_reg_v0(ctx) = mips_s32(status);
 }
 
-static int32_t pak_block_status(Runtime *rt, uint32_t queue, unsigned port, unsigned block, uint32_t address) {
+static int32_t pak_block_status(Runtime *rt, uint32_t queue, unsigned port, unsigned block) {
     int32_t status = pak_transfer_status(rt, queue, port);
     if (status)
         return status;
     if (block > PAK_SIZE / PAK_BLOCK_SIZE)
         return PFS_ERR_INVALID;
-    recomp_ram_address(rt, address, PAK_BLOCK_SIZE);
     if (block < PAK_SIZE / PAK_BLOCK_SIZE && io(rt)->paks[port]->bank)
         return PFS_ERR_DEVICE;
     return 0;
 }
 
 static int32_t read_pak_block(Runtime *rt, uint32_t queue, unsigned port, unsigned block, uint32_t address) {
-    int32_t status = pak_block_status(rt, queue, port, block, address);
+    int32_t status = pak_block_status(rt, queue, port, block);
     if (status)
         return status;
     RecompIO *s = io(rt);
@@ -692,7 +689,7 @@ void recomp_os_cont_ram_write(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     unsigned port = mips_reg_a1(ctx), block = (uint16_t)mips_reg_a2(ctx);
     uint32_t address = mips_reg_a3(ctx);
-    int32_t status = pak_block_status(rt, mips_reg_a0(ctx), port, block, address);
+    int32_t status = pak_block_status(rt, mips_reg_a0(ctx), port, block);
     if (status) {
         mips_reg_v0(ctx) = mips_s32(status);
         return;
@@ -763,7 +760,7 @@ void recomp_os_motor_init(Runtime *rt, MipsContext *ctx) {
         mips_reg_v0(ctx) = 5;
         return;
     } /* PFS_ERR_INVALID */
-    recomp_ram_address(rt, pfs, 0x68);
+    recomp_ram_address_write_slow(rt, pfs, 0x68);
     recomp_store(rt, pfs, 0, 4);
     recomp_store(rt, pfs + 4, mips_reg_a0(ctx), 4);
     recomp_store(rt, pfs + 8, channel, 4);
@@ -796,8 +793,8 @@ void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     uint32_t pattern = mips_reg_a1(ctx), status = mips_reg_a2(ctx);
     uint8_t mask = 0;
     recomp_ram_address(rt, mips_reg_a0(ctx), RECOMP_QUEUE_BYTES);
-    recomp_ram_address(rt, pattern, 1);
-    recomp_ram_address(rt, status, 16);
+    recomp_ram_address_write_slow(rt, pattern, 1);
+    recomp_ram_address_write_slow(rt, status, 16);
     for (unsigned n = 0; n < 4; n++) {
         bool connected = s->live[n].connected;
         if (connected)
@@ -827,7 +824,7 @@ void recomp_os_cont_reset(Runtime *rt, MipsContext *ctx) {
     while (si_busy(s))
         recomp_thread_yield(rt);
     if (s->max_channels)
-        recomp_ram_address(rt, status, s->max_channels * 4);
+        recomp_ram_address_write_slow(rt, status, s->max_channels * 4);
     for (unsigned n = 0; n < s->max_channels; n++) {
         bool connected = s->live[n].connected;
         recomp_store(rt, status + n * 4 + 3, connected ? 0 : 8, 1);
@@ -865,7 +862,7 @@ void recomp_os_cont_get_read(Runtime *rt, MipsContext *ctx) {
         recomp_fail("controller result before osContInit", ctx->pc);
     uint32_t pads = mips_reg_a0(ctx);
     if (s->max_channels)
-        recomp_ram_address(rt, pads, s->max_channels * 6);
+        recomp_ram_address_write_slow(rt, pads, s->max_channels * 6);
     for (unsigned n = 0; n < s->max_channels; n++) {
         const RecompPad *pad = &s->result[n];
         recomp_store(rt, pads + n * 6 + 4, pad->connected ? 0 : 8, 1);
@@ -902,7 +899,7 @@ void recomp_os_cont_get_query(Runtime *rt, MipsContext *ctx) {
         recomp_fail("controller status before osContInit", ctx->pc);
     uint32_t status = mips_reg_a0(ctx);
     if (s->max_channels)
-        recomp_ram_address(rt, status, s->max_channels * 4);
+        recomp_ram_address_write_slow(rt, status, s->max_channels * 4);
     const RecompPad *pads = s->stats.queries_completed ? s->query_result : s->live;
     for (unsigned n = 0; n < s->max_channels; n++) {
         recomp_store(rt, status + n * 4, pads[n].connected ? 5 : 0, 2);
@@ -1020,7 +1017,6 @@ static void transfer_eeprom(Runtime *rt, MipsContext *ctx, bool write_data, uint
         mips_reg_v0(ctx) = 0;
         return;
     }
-    recomp_ram_address(rt, address, count);
     if (write_data) {
         uint8_t data[sizeof(s->eeprom)];
         for (uint32_t n = 0; n < count; n++)

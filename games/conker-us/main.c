@@ -89,7 +89,8 @@ static uint32_t page(Runtime *rt, unsigned index) {
             }
             recomp_store(rt, p + 4, age + 1, 4);
         }
-        recomp_game_require(victim && physical >= base && physical < base + slots * PAGE_BYTES,
+        recomp_game_require(victim && physical >= base && physical < base + slots * PAGE_BYTES &&
+                                !(physical % PAGE_BYTES),
                             "Conker no valid page eviction candidate", entry);
         recomp_store(rt, victim, 0, 4);
     }
@@ -111,7 +112,7 @@ static uint32_t page(Runtime *rt, unsigned index) {
     bool valid = result == Z_STREAM_END && stream.total_out == bytes;
     inflateEnd(&stream);
     recomp_game_require(valid, "Conker code page decompression failed", begin);
-    recomp_copy_to_ram(rt, physical, decoded, bytes);
+    recomp_copy_to_physical(rt, physical, decoded, bytes);
     recomp_store(rt, entry, physical, 4);
     recomp_store(rt, entry + 4, 0, 4);
     return physical;
@@ -167,7 +168,7 @@ void recomp_conker_unmap_range(Runtime *rt, MipsContext *ctx) {
     unsigned first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
     recomp_game_require(first <= last && last < 32, "Conker invalid unmap range", first);
     for (unsigned i = first; i <= last; i++)
-        rt->page_mappings[i] = (RecompPageMapping){0};
+        recomp_unmap_page(rt, i);
 }
 
 void recomp_conker_get_status(Runtime *rt, MipsContext *ctx) {
@@ -297,7 +298,7 @@ static void game_init(Game *game, const RecompGameOptions *options) {
     recomp_game_require(recomp_runtime_init(rt, BOOT_RAM_SIZE, recomp_functions, recomp_function_count,
                                             recomp_boot_sections, recomp_section_count),
                         "Conker runtime initialization failed", 0);
-    rt->resolve_address = resolve;
+    recomp_set_address_resolver(rt, resolve);
     rt->prepare_call = prepare_call;
     game->rom = recomp_game_rom(rt, options, BOOT_ROM_SIZE, boot_sha1);
     recomp_copy_to_ram(rt, 0x80000000, game->rom, 0x1000);

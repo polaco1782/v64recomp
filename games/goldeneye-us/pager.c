@@ -21,7 +21,7 @@ void goldeneye_pager_install(Runtime *rt, GoldenEyePager *pager, const GoldenEye
     recomp_ram_address(rt, c->current_slot, 4);
     *pager = (GoldenEyePager){.config = *c};
     rt->address_userdata = pager;
-    rt->resolve_address = goldeneye_pager_resolve;
+    recomp_set_address_resolver(rt, goldeneye_pager_resolve);
     rt->prepare_call = goldeneye_pager_prepare_call;
 }
 
@@ -38,7 +38,7 @@ static unsigned next_slot(Runtime *rt, const GoldenEyePagerConfig *c) {
 static void forget_tlb(Runtime *rt, uint32_t virtual_address) {
     for (unsigned i = 2; i < 32; i++)
         if (rt->page_mappings[i].installed && rt->page_mappings[i].virtual_base == virtual_address)
-            rt->page_mappings[i] = (RecompPageMapping){0};
+            recomp_unmap_page(rt, i);
 }
 
 static uint32_t page(Runtime *rt, GoldenEyePager *pager, unsigned index) {

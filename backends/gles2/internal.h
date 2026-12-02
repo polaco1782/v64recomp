@@ -333,24 +333,18 @@ void recomp_gles2_record_color(RecompRDPGles2 *, uint32_t address, size_t bytes)
 void recomp_gles2_queue_destroy(RecompRDPGles2 *);
 
 static inline uint32_t span(RecompRDPGles2 *s, uint32_t a, size_t n) {
-    return recomp_ram_address(s->rt, 0x80000000u | (a & 0x03ffffff), n);
+    return recomp_physical_address(s->rt, a & 0x03ffffff, n);
 }
 
 static inline uint32_t load(RecompRDPGles2 *s, uint32_t a, unsigned n) {
     /* Callers have already resolved and checked the complete physical span.
      * Graphics RAM is not a CPU/device access; avoid the generic bus decoder
      * for every texture byte and vertex component. */
-#if RECOMP_LITTLE_ENDIAN_HOST
     if (n == 1)
-        return s->draw_ram[a ^ 3];
+        return recomp_ram_load8(s->draw_ram, a);
     if (a & 1)
         recomp_fail("unaligned RDP halfword", a);
-    uint16_t value;
-    memcpy(&value, s->draw_ram + (a ^ 2), sizeof(value));
-    return value;
-#else
-    return n == 1 ? s->draw_ram[a] : (uint32_t)s->draw_ram[a] << 8 | s->draw_ram[a + 1];
-#endif
+    return recomp_ram_load16(s->draw_ram, a);
 }
 
 static inline void pixel16(unsigned bits, uint8_t *p, bool ia) {

@@ -87,7 +87,6 @@ static uint64_t guest_time(void *opaque) {
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
-    (void)rt;
     Game *g = opaque;
     recomp_game_require(task->words[0] == 1 || task->words[0] == 2, "Hexen unsupported RSP task type",
                         task->guest_address);
@@ -96,6 +95,8 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
         recomp_game_require(task->words[13] <= UINT32_MAX / sizeof(uint64_t),
                             "Hexen display-list command count overflow", task->guest_address);
         normalized.words[13] *= sizeof(uint64_t);
+        normalized.physical_words[13] = normalized.words[13];
+        recomp_physical_address(rt, normalized.physical_words[12], normalized.physical_words[13]);
     }
     bool ok =
         task->words[0] == 2 ? recomp_audio_submit(g->audio, task) : recomp_renderer_submit(g->renderer, &normalized);

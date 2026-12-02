@@ -26,9 +26,13 @@ static bool reject(char *reason, size_t size, const char *message, uint32_t addr
     return false;
 }
 
+static bool in_ram(const Runtime *rt, uint32_t physical, unsigned bytes) {
+    return physical <= 0xffffff && !(physical % bytes) && (uint64_t)physical + bytes <= rt->rdram_size;
+}
+
 static bool valid_address(const Runtime *rt, uint32_t address, unsigned bytes, bool write, char *reason, size_t size) {
     uint32_t physical = address & 0xffffff;
-    if (physical % bytes || physical >= rt->rdram_size || bytes > rt->rdram_size - physical)
+    if (!in_ram(rt, physical, bytes))
         return reject(reason, size, "Address is outside RDRAM or misaligned", address);
     if (!write)
         return true;
@@ -89,13 +93,6 @@ bool recomp_cheats_validate(const Runtime *rt, const RecompCheatCode *codes, siz
     return true;
 }
 
-static unsigned read_ram(const Runtime *rt, uint32_t p, unsigned bytes) {
-    unsigned value = rt->rdram[p ^ 3];
-    if (bytes == 2)
-        value = (value << 8) | rt->rdram[(p + 1) ^ 3];
-    return value;
-}
-
 void recomp_cheats_apply(Runtime *rt, const RecompCheatCode *codes, size_t count, bool gs_button) {
     bool passed = true;
     for (size_t i = 0; i < count; i++) {
@@ -103,10 +100,11 @@ void recomp_cheats_apply(Runtime *rt, const RecompCheatCode *codes, size_t count
         unsigned type = code.address >> 24, bytes = width(type);
         uint32_t p = code.address & 0xffffff;
         if (condition(type)) {
-            if (p >= rt->rdram_size || bytes > rt->rdram_size - p)
+            if (!in_ram(rt, p, bytes))
                 return;
             unsigned expected = bytes == 1 ? code.value & 0xff : code.value;
-            bool equal = read_ram(rt, p, bytes) == expected;
+            unsigned actual = bytes == 1 ? recomp_ram_load8(rt->rdram, p) : recomp_ram_load16(rt->rdram, p);
+            bool equal = actual == expected;
             bool negate = type == 0xd2 || type == 0xd3 || type == 0xda || type == 0xdb;
             passed = passed && (equal != negate) && (!button_code(type) || gs_button);
             continue;
@@ -128,12 +126,13 @@ void recomp_cheats_apply(Runtime *rt, const RecompCheatCode *codes, size_t count
         if (passed && (!button_code(type) || gs_button)) {
             for (unsigned n = 0; n < repeat; n++) {
                 uint32_t target = p + n * stride;
-                if (target >= rt->rdram_size || bytes > rt->rdram_size - target)
+                if (!in_ram(rt, target, bytes))
                     return;
                 unsigned value = (code.value + n * increment) & 0xffff;
-                rt->rdram[target ^ 3] = (uint8_t)(bytes == 2 ? value >> 8 : value);
-                if (bytes == 2)
-                    rt->rdram[(target + 1) ^ 3] = (uint8_t)value;
+                if (bytes == 1)
+                    recomp_ram_store8(rt->rdram, target, (uint8_t)value);
+                else
+                    recomp_ram_store16(rt->rdram, target, (uint16_t)value);
             }
         }
         passed = true;

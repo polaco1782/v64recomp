@@ -10,24 +10,20 @@ bool recomp_jpeg_submit(Runtime *rt, const RecompTask *task) {
     if (rt->rdram_size > 0x1000000 || task->words[0] != 4 || task->words[1] || task->resumed || task->words[12] % 8 ||
         task->words[13] != 0x20 || memcmp(task->words + 2, profile->descriptor, sizeof(profile->descriptor)))
         return false;
-    uint32_t words[16];
-    memcpy(words, task->words, sizeof(words));
-    for (unsigned i = 2; i <= 6; i += 2)
-        words[i] = recomp_ram_address(rt, words[i], words[i + 1]);
+    const uint32_t *words = task->physical_words;
+    if (!physical_range(rt, words[6], profile->data_size) || !physical_range(rt, words[12], words[13]))
+        return false;
     for (size_t i = 0; i < profile->data_size; i++)
-        if (rt->rdram[(words[6] + i) ^ 3] != profile->data[i])
+        if (recomp_ram_load8(rt->rdram, words[6] + (uint32_t)i) != profile->data[i])
             return false;
-    uint32_t header = task->words[12];
-    words[12] = recomp_ram_address(rt, header, words[13]);
-    if (words[15])
-        words[14] = recomp_ram_address(rt, words[14], words[15]);
-    uint32_t buffer = recomp_load32(rt, header);
-    uint32_t count = recomp_load32(rt, header + 4);
-    uint32_t mode = recomp_load32(rt, header + 8);
+    uint32_t header = words[12];
+    uint32_t buffer = recomp_ram_load32(rt->rdram, header);
+    uint32_t count = recomp_ram_load32(rt->rdram, header + 4);
+    uint32_t mode = recomp_ram_load32(rt->rdram, header + 8);
     if ((mode != 0 && mode != 2) || !count || !physical_range(rt, buffer, (uint64_t)count * (mode + 4) * 128))
         return false;
     for (unsigned i = 0; i < 3; i++)
-        if (!physical_range(rt, recomp_load32(rt, header + 12 + i * 4), 128))
+        if (!physical_range(rt, recomp_ram_load32(rt->rdram, header + 12 + i * 4), 128))
             return false;
 
     RecompRspState rsp;

@@ -57,7 +57,7 @@ void recomp_pd_unmap_range(Runtime *rt, MipsContext *ctx) {
     unsigned first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
     recomp_game_require(first <= last && last < 32, "Perfect Dark invalid TLB range", first);
     for (unsigned i = first; i <= last; i++)
-        rt->page_mappings[i] = (RecompPageMapping){0};
+        recomp_unmap_page(rt, i);
 }
 
 void recomp_pd_boot_rom_read(Runtime *rt, MipsContext *ctx) {

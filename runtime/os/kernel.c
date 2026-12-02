@@ -51,7 +51,12 @@ void recomp_os_start_thread(Runtime *rt, MipsContext *ctx) {
 // Suspend a guest thread until it is started again.
 void recomp_os_stop_thread(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    recomp_thread_stop(rt, mips_reg_a0(ctx));
+    uint32_t object = mips_reg_a0(ctx);
+    uint16_t state = object ? recomp_load16(rt, object + 0x10) : RECOMP_OS_RUNNING;
+    if (state == RECOMP_OS_RUNNING)
+        recomp_thread_stop(rt, 0);
+    else if (state == RECOMP_OS_RUNNABLE || state == RECOMP_OS_WAITING)
+        recomp_thread_stop(rt, object);
 }
 
 // Retire a guest thread so the scheduler cannot resume it.

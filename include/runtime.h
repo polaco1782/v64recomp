@@ -191,7 +191,7 @@ uint64_t recomp_platform_next_deadline(Runtime *);
 typedef struct RecompAiOutput {
     /* Owner thread, once when each accepted DMA becomes the FIFO head.
      * Copy PCM before returning; this callback must not yield guest threads. */
-    bool (*start)(Runtime *, void *, uint32_t address, uint32_t bytes, uint32_t clock, uint32_t divisor);
+    bool (*start)(Runtime *, void *, uint32_t physical, uint32_t bytes, uint32_t clock, uint32_t divisor);
     void *opaque;
     void (*pause)(void *, bool paused);
 } RecompAiOutput;
@@ -199,6 +199,8 @@ typedef struct RecompAiOutput {
 bool recomp_ai_set_output(Runtime *, const RecompAiOutput *);
 void recomp_ai_pause_output(Runtime *, bool paused);
 uint32_t recomp_virtual_to_physical(Runtime *, uint32_t address);
+/* Resolve the first guest byte, then check the physical span advanced by DMA. */
+uint32_t recomp_dma_address(Runtime *, uint32_t address, size_t bytes, bool write);
 
 typedef struct RecompPad {
     bool connected;
@@ -248,6 +250,7 @@ enum {
 typedef struct RecompTask {
     uint64_t token;
     uint32_t guest_address, words[16]; /* OSTask snapshot, guest pointers retained. */
+    uint32_t physical_words[16];       /* RSP descriptor with DMA addresses latched by osSpTaskLoad. */
     bool resumed;
 } RecompTask;
 
@@ -293,7 +296,10 @@ bool recomp_task_snapshot(Runtime *, RecompTask *);
 
 /* Global libultra page pairs. ASID mappings and privileged instructions are unsupported. */
 void recomp_map_pages(Runtime *, unsigned, uint32_t, uint32_t, uint32_t, uint32_t);
+void recomp_unmap_page(Runtime *, unsigned);
 void recomp_unmap_pages(Runtime *);
+/* Custom pagers take priority over identity and installed virtual mappings. */
+void recomp_set_address_resolver(Runtime *, RecompAddressResolver);
 
 #ifdef __cplusplus
 }

@@ -120,6 +120,8 @@ struct Runtime {
     /* Keep frequently accessed fields first for compact native member offsets. */
     uint8_t *rdram;
     size_t rdram_size;
+    /* Word-swapped backing at the start of each full guest page, NULL for slow accesses. */
+    uint8_t **ram_pages;
     const RecompFunctionEntry *functions;
     size_t function_count;
     bool *section_loaded;
@@ -345,176 +347,166 @@ void mips_fp_convert(MipsContext *, unsigned, unsigned, enum MipsFpFormat, enum 
 void mips_fp_compare(MipsContext *, unsigned, unsigned, enum MipsFpFormat, unsigned);
 void mips_fp_set_control(MipsContext *, uint32_t);
 
-/* Shared reader for ROM, pagers, and Debug diagnostics. Fixed-width
- * generated loads use the helpers below. */
-uint64_t recomp_load(Runtime *, uint32_t, unsigned);
-/* Shared writer for mapped addresses, unusual backing alignment, and Debug
- * diagnostics. Existing callers with a runtime-selected width also use it. */
-void recomp_store(Runtime *, uint32_t, uint64_t, unsigned);
+/* Shared fallback for cartridge, dynamic mappings and precise access diagnostics. */
+uint64_t recomp_load_slow(Runtime *, uint32_t, unsigned);
+void recomp_store_slow(Runtime *, uint32_t, uint64_t, unsigned);
 uint32_t recomp_ram_address_write_slow(Runtime *, uint32_t, size_t);
 
 static inline bool recomp_direct_address(uint32_t address) {
     return (address & UINT32_C(0xc0000000)) == UINT32_C(0x80000000);
 }
 
-/* Only the first 8 MiB of KSEG0/KSEG1 is ordinary N64 RAM. Other direct
- * segment addresses still need ROM or mapped-memory handling. As with stores, Release
- * assumes aligned, in-range guest accesses on this RAM path. */
-static inline bool recomp_direct_ram_read(uint32_t address) {
-    return (address & UINT32_C(0xdf800000)) == UINT32_C(0x80000000);
+enum { RECOMP_RAM_PAGE_SHIFT = 12, RECOMP_RAM_PAGE_SIZE = 1u << RECOMP_RAM_PAGE_SHIFT };
+
+static inline uint8_t *recomp_ram_page(const Runtime *rt, uint32_t address) {
+    return rt->ram_pages ? rt->ram_pages[address >> RECOMP_RAM_PAGE_SHIFT] : NULL;
 }
 
-/* A group may bypass per-access dispatch only when its complete span stays in
- * one direct RAM alias. Subtraction keeps the test safe at segment/wrap edges.
- * Like the individual Release fast paths, this assumes valid guest RAM access. */
-static inline bool recomp_direct_ram_span(uint32_t address, uint32_t bytes) {
-    uint32_t start = (address & UINT32_C(0xdfffffff)) - UINT32_C(0x80000000);
-    return bytes <= UINT32_C(0x800000) && start <= UINT32_C(0x800000) - bytes;
+/* The offset and base refer to the same word-swapped backing. */
+static inline uint8_t recomp_ram_load8(const uint8_t *ram, uint32_t p) {
+    return ram[p ^ 3];
 }
 
-/* Physical RDRAM offsets, already checked by a direct-RAM guard. Keep the
- * word-swapped layout and memcpy aliasing rules shared with individual accesses. */
-static inline uint8_t recomp_ram_load8(Runtime *rt, uint32_t p) {
-    return rt->rdram[p ^ 3];
+static inline void recomp_ram_store8(uint8_t *ram, uint32_t p, uint8_t value) {
+    ram[p ^ 3] = value;
 }
 
-static inline void recomp_ram_store8(Runtime *rt, uint32_t p, uint8_t value) {
-    rt->rdram[p ^ 3] = value;
-}
+static inline uint16_t recomp_ram_load16(const uint8_t *ram, uint32_t p) {
 #if RECOMP_LITTLE_ENDIAN_HOST
-static inline uint16_t recomp_ram_load16(Runtime *rt, uint32_t p) {
     uint16_t value;
-    memcpy(&value, rt->rdram + (p ^ 2), 2);
+    memcpy(&value, ram + (p ^ 2), 2);
     return value;
+#else
+    return ((uint16_t)recomp_ram_load8(ram, p) << 8) | recomp_ram_load8(ram, p + 1);
+#endif
 }
 
-static inline uint32_t recomp_ram_load32(Runtime *rt, uint32_t p) {
+static inline uint32_t recomp_ram_load32(const uint8_t *ram, uint32_t p) {
+#if RECOMP_LITTLE_ENDIAN_HOST
     uint32_t value;
-    memcpy(&value, rt->rdram + p, 4);
+    memcpy(&value, ram + p, 4);
     return value;
+#else
+    return ((uint32_t)recomp_ram_load16(ram, p) << 16) | recomp_ram_load16(ram, p + 2);
+#endif
 }
 
-static inline uint64_t recomp_ram_load64(Runtime *rt, uint32_t p) {
+static inline uint64_t recomp_ram_load64(const uint8_t *ram, uint32_t p) {
+#if RECOMP_LITTLE_ENDIAN_HOST
     uint64_t value;
-    memcpy(&value, rt->rdram + p, 8);
+    memcpy(&value, ram + p, 8);
     return (value << 32) | (value >> 32);
+#else
+    return ((uint64_t)recomp_ram_load32(ram, p) << 32) | recomp_ram_load32(ram, p + 4);
+#endif
 }
 
-static inline void recomp_ram_store16(Runtime *rt, uint32_t p, uint16_t value) {
-    memcpy(rt->rdram + (p ^ 2), &value, 2);
+static inline void recomp_ram_store16(uint8_t *ram, uint32_t p, uint16_t value) {
+#if RECOMP_LITTLE_ENDIAN_HOST
+    memcpy(ram + (p ^ 2), &value, 2);
+#else
+    recomp_ram_store8(ram, p, (uint8_t)(value >> 8));
+    recomp_ram_store8(ram, p + 1, (uint8_t)value);
+#endif
 }
 
-static inline void recomp_ram_store32(Runtime *rt, uint32_t p, uint32_t value) {
-    memcpy(rt->rdram + p, &value, 4);
+static inline void recomp_ram_store32(uint8_t *ram, uint32_t p, uint32_t value) {
+#if RECOMP_LITTLE_ENDIAN_HOST
+    memcpy(ram + p, &value, 4);
+#else
+    recomp_ram_store16(ram, p, (uint16_t)(value >> 16));
+    recomp_ram_store16(ram, p + 2, (uint16_t)value);
+#endif
 }
 
-static inline void recomp_ram_store64(Runtime *rt, uint32_t p, uint64_t value) {
+static inline void recomp_ram_store64(uint8_t *ram, uint32_t p, uint64_t value) {
+#if RECOMP_LITTLE_ENDIAN_HOST
     uint64_t swapped = (value << 32) | (value >> 32);
-    memcpy(rt->rdram + p, &swapped, 8);
+    memcpy(ram + p, &swapped, 8);
+#else
+    recomp_ram_store32(ram, p, (uint32_t)(value >> 32));
+    recomp_ram_store32(ram, p + 4, (uint32_t)value);
+#endif
 }
-#endif
 
-uint8_t recomp_load8_shared(Runtime *, uint32_t);
-uint16_t recomp_load16_shared(Runtime *, uint32_t);
-uint32_t recomp_load32_shared(Runtime *, uint32_t);
-uint64_t recomp_load64_shared(Runtime *, uint32_t);
+/* Aligned scalars fit in one page. Constant widths fold to one host access. */
+static inline uint64_t recomp_load(Runtime *rt, uint32_t address, unsigned bytes) {
+    const uint8_t *page = recomp_ram_page(rt, address);
+    if (page && !(address & (bytes - 1))) {
+        uint32_t p = address & (RECOMP_RAM_PAGE_SIZE - 1);
+        switch (bytes) {
+            case 1:
+                return recomp_ram_load8(page, p);
+            case 2:
+                return recomp_ram_load16(page, p);
+            case 4:
+                return recomp_ram_load32(page, p);
+            case 8:
+                return recomp_ram_load64(page, p);
+        }
+    }
+    return recomp_load_slow(rt, address, bytes);
+}
 
-/* Keep ordinary RAM loads inline even when their address is computed at runtime.
- * ROM and mapped addresses retain the shared fallback. Debug always uses
- * the checked reader, including for constant addresses. */
+static inline void recomp_store(Runtime *rt, uint32_t address, uint64_t value, unsigned bytes) {
+    uint8_t *page = recomp_ram_page(rt, address);
+    if (page && !(address & (bytes - 1))) {
+        uint32_t p = address & (RECOMP_RAM_PAGE_SIZE - 1);
+        switch (bytes) {
+            case 1:
+                recomp_ram_store8(page, p, (uint8_t)value);
+                return;
+            case 2:
+                recomp_ram_store16(page, p, (uint16_t)value);
+                return;
+            case 4:
+                recomp_ram_store32(page, p, (uint32_t)value);
+                return;
+            case 8:
+                recomp_ram_store64(page, p, value);
+                return;
+        }
+    }
+    recomp_store_slow(rt, address, value, bytes);
+}
+
 static inline uint8_t recomp_load8(Runtime *rt, uint32_t address) {
-#ifndef RECOMP_DEBUG
-    if (recomp_direct_ram_read(address))
-        return recomp_ram_load8(rt, address & UINT32_C(0x1fffffff));
-#endif
-    return recomp_load8_shared(rt, address);
+    return (uint8_t)recomp_load(rt, address, 1);
 }
 
 static inline uint16_t recomp_load16(Runtime *rt, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address))
-        return recomp_ram_load16(rt, address & UINT32_C(0x1fffffff));
-#endif
-    return recomp_load16_shared(rt, address);
+    return (uint16_t)recomp_load(rt, address, 2);
 }
 
 static inline uint32_t recomp_load32(Runtime *rt, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address))
-        return recomp_ram_load32(rt, address & UINT32_C(0x1fffffff));
-#endif
-    return recomp_load32_shared(rt, address);
+    return (uint32_t)recomp_load(rt, address, 4);
 }
 
 static inline uint64_t recomp_load64(Runtime *rt, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address))
-        return recomp_ram_load64(rt, address & UINT32_C(0x1fffffff));
-#endif
-    return recomp_load64_shared(rt, address);
+    return recomp_load(rt, address, 8);
 }
 
-static inline uint32_t recomp_ram_address_write(Runtime *rt, uint32_t address, size_t bytes) {
-#ifdef RECOMP_DEBUG
-    return recomp_ram_address_write_slow(rt, address, bytes);
-#else
-    if (recomp_direct_address(address))
-        return address & UINT32_C(0x1fffffff);
-    return recomp_ram_address_write_slow(rt, address, bytes);
-#endif
-}
-
-/* Keep only direct RAM stores inline. Duplicating the mapped-address and
- * bytewise fallback paths at every guest store increases generated .text.
- * Release assumes aligned, in-range guest accesses on this direct path.
- * Debug uses the shared writer so alignment/range failures retain their span. */
 static inline void recomp_store8(Runtime *rt, uint32_t address, uint8_t value) {
-#ifndef RECOMP_DEBUG
-    if (recomp_direct_ram_read(address)) {
-        uint32_t p = recomp_ram_address_write(rt, address, 1);
-        recomp_ram_store8(rt, p, value);
-        return;
-    }
-#endif
     recomp_store(rt, address, value, 1);
 }
 
 static inline void recomp_store16(Runtime *rt, uint32_t address, uint16_t value) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address)) {
-        uint32_t p = recomp_ram_address_write(rt, address, 2);
-        recomp_ram_store16(rt, p, value);
-        return;
-    }
-#endif
     recomp_store(rt, address, value, 2);
 }
 
 static inline void recomp_store32(Runtime *rt, uint32_t address, uint32_t value) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address)) {
-        uint32_t p = recomp_ram_address_write(rt, address, 4);
-        recomp_ram_store32(rt, p, value);
-        return;
-    }
-#endif
     recomp_store(rt, address, value, 4);
 }
 
 static inline void recomp_store64(Runtime *rt, uint32_t address, uint64_t value) {
-#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
-    if (recomp_direct_ram_read(address)) {
-        uint32_t p = recomp_ram_address_write(rt, address, 8);
-        recomp_ram_store64(rt, p, value);
-        return;
-    }
-#endif
     recomp_store(rt, address, value, 8);
 }
 
 void recomp_copy_ram(Runtime *, uint32_t dest, uint32_t src, uint32_t bytes, bool backward);
 void recomp_fill_ram(Runtime *, uint32_t dest, uint8_t value, uint32_t bytes);
 void recomp_copy_to_ram(Runtime *, uint32_t, const uint8_t *, size_t);
+void recomp_copy_to_physical(Runtime *, uint32_t physical, const uint8_t *source, size_t bytes);
+void recomp_copy_from_physical(Runtime *, uint8_t *dest, uint32_t physical, size_t bytes);
 uint32_t recomp_ram_address(Runtime *, uint32_t, size_t);
 /* Hardware/RSP bus addresses bypass CPU virtual page aliases. */
 uint32_t recomp_physical_address(Runtime *, uint32_t, size_t);

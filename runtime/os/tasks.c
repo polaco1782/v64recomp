@@ -2,6 +2,7 @@
 #include "runtime_debug.h"
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct TaskRecord {
     struct TaskRecord *next;
@@ -264,11 +265,10 @@ bool recomp_task_snapshot(Runtime *rt, RecompTask *out) {
     return true;
 }
 
-static void buffer(Runtime *rt, uint32_t address, uint32_t bytes, bool required, uint32_t object) {
+static uint32_t task_buffer(Runtime *rt, uint32_t address, uint32_t bytes, bool required, bool write, uint32_t object) {
     if ((!address && bytes) || (required && (!address || !bytes)))
         recomp_fail("invalid task buffer", object);
-    if (address)
-        recomp_ram_address(rt, address, bytes ? bytes : 1);
+    return address ? recomp_dma_address(rt, address, bytes ? bytes : 1, write) : 0;
 }
 
 static void poll_sp_on_host(Runtime *rt, void *unused) {
@@ -393,9 +393,10 @@ void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
     recomp_ram_address(rt, object, 64);
     RecompTask task = {.guest_address = object};
     for (unsigned i = 0; i < 16; i++)
-        task.words[i] = (uint32_t)recomp_load(rt, object + i * 4, 4);
+        task.words[i] = recomp_load32(rt, object + i * 4);
     t->observed = task;
     t->has_observed = true;
+    memcpy(task.physical_words, task.words, sizeof(task.words));
     if (task.words[0] != 1 && task.words[0] != 2 &&
         (task.words[0] >= 32 || !(t->backend.additional_task_types & (UINT32_C(1) << task.words[0]))))
         recomp_fail("unsupported SP task type", object);
@@ -404,25 +405,25 @@ void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
         flags |= RECOMP_TASK_LOADABLE;
     if (task.words[1] & ~flags)
         recomp_fail("unsupported SP task flags", object);
-    buffer(rt, task.words[2], task.words[3], true, object);
+    task.physical_words[2] = task_buffer(rt, task.words[2], task.words[3], true, false, object);
     /* Older SDKs leave ucode_size zero. The RSP bootstrap loads its fixed
      * IMEM program; the native backend recognizes and bounds that program. */
     if (!task.words[4])
         recomp_fail("invalid task microcode pointer", object);
-    buffer(rt, task.words[4], task.words[5], false, object);
-    buffer(rt, task.words[6], task.words[7], false, object);
-    buffer(rt, task.words[8], task.words[9], false, object);
+    task.physical_words[4] = task_buffer(rt, task.words[4], task.words[5], false, false, object);
+    task.physical_words[6] = task_buffer(rt, task.words[6], task.words[7], false, false, object);
+    task.physical_words[8] = task_buffer(rt, task.words[8], task.words[9], false, true, object);
     /* F3DEX/S2DEX follow command terminators; data_size is not their DL
      * length (and is zero in RE2). Still require a complete first command. */
     bool custom_data =
         t->backend.validate_custom_data && t->backend.validate_custom_data(rt, t->backend.userdata, &task);
-    buffer(rt, task.words[12], task.words[13] ? task.words[13] : (task.words[0] == 1 && !custom_data ? 8 : 0),
-           !custom_data, object);
+    uint32_t data_bytes = task.words[13] ? task.words[13] : (task.words[0] == 1 && !custom_data ? 8 : 0);
+    task.physical_words[12] = task_buffer(rt, task.words[12], data_bytes, !custom_data, false, object);
     /* Audio microcode never yields. Some SDK task builders leave the standard
      * yield size set while providing no buffer. A supplied pointer must still
      * describe valid RAM, and graphics always requires a consistent span. */
     if (task.words[0] != 2 || task.words[14])
-        buffer(rt, task.words[14], task.words[15], false, object);
+        task.physical_words[14] = task_buffer(rt, task.words[14], task.words[15], false, true, object);
     /* Graphics ucode_size describes the linked source image, including code
      * overlays loaded by the bootstrap. It can exceed the 4 KiB IMEM bank. */
     uint32_t code_limit = task.words[0] == 1 ? 8192 : 4096;
@@ -433,9 +434,16 @@ void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
      * heap poison value; they are not audio DMA addresses. */
     if (task.words[0] != 2) {
         if (task.words[10])
-            recomp_ram_address(rt, task.words[10], 1);
-        if (task.words[11])
-            recomp_ram_address(rt, task.words[11], 8);
+            task.physical_words[10] = recomp_dma_address(rt, task.words[10], 1, true);
+        if (task.words[11]) {
+            /* FIFO microcode uses a one-past-end pointer. DRAM microcode
+             * writes a length here and the RSP checks that DMA at execution. */
+            uint32_t end = task.words[11];
+            if (recomp_direct_address(end) && (end & UINT32_C(0x1fffffff)) == rt->rdram_size)
+                task.physical_words[11] = (uint32_t)rt->rdram_size;
+            else
+                task.physical_words[11] = recomp_dma_address(rt, end, 1, false);
+        }
     }
     task.resumed = (task.words[1] & 1) != 0;
     if (task.resumed) {
@@ -443,9 +451,10 @@ void recomp_os_sp_task_load(Runtime *rt, MipsContext *ctx) {
         if (task.words[0] != 1 || !t->has_yielded_task || t->yielded_key != key || !task.words[14] || !task.words[15])
             recomp_fail("invalid SP task resume", object);
         recomp_store(rt, object + 4, task.words[1] & ~1u, 4);
-        task.words[6] = task.words[14];
-        task.words[7] = task.words[15];
+        task.physical_words[6] = task.physical_words[14];
+        task.physical_words[7] = task.physical_words[15];
     }
+    t->observed = task;
     t->loaded = task;
     t->has_loaded = true;
     prepare_sp_status(t);

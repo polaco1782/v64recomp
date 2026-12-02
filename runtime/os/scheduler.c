@@ -298,10 +298,7 @@ static void save_context(Runtime *rt, NativeThread *t) {
     if (recomp_direct_address(t->object) && physical < rt->rdram_size && bytes <= rt->rdram_size - physical) {
         if (!t->context_cached || t->running)
             cache_context(t);
-        /* Validate the complete direct-RAM span in Debug and Release. Mapped
-         * objects keep per-field resolution and the original write ordering. */
-        physical = recomp_ram_address_write_slow(rt, t->object + 0x20, bytes - 0x20);
-        uint8_t *ram = rt->rdram + physical;
+        uint8_t *ram = rt->rdram + physical + 0x20;
         const uint8_t *saved = (const uint8_t *)t->saved_context;
         sync_context_range(ram, saved, 0x118 - 0x20);
         sync_context_range(ram + 0x11c - 0x20, saved + 0x11c - 0x20, 4);
@@ -988,7 +985,7 @@ int32_t recomp_queue_recv(Runtime *rt, uint32_t object, uint32_t destination, in
     if (destination) {
         if (destination % 4)
             recomp_fail("unaligned message destination", destination);
-        recomp_ram_address(rt, destination, 4);
+        recomp_ram_address_write_slow(rt, destination, 4);
     }
     QueueFields f = fields(rt, q);
     while (!f.valid) {

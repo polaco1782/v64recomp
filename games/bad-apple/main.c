@@ -82,9 +82,10 @@ void bad_apple_submit_pcm(Runtime *rt, MipsContext *ctx) {
     uint32_t offset = PCM_START + (uint32_t)(movie.frames % MOVIE_FRAMES) * PCM_STRIDE;
     recomp_game_require(offset <= rt->rom_size && PCM_STRIDE <= rt->rom_size - offset, "Bad Apple audio outside ROM",
                         offset);
-    recomp_copy_to_ram(rt, PCM_START, rt->rom + offset, PCM_STRIDE);
+    recomp_copy_to_physical(rt, PCM_START, rt->rom + offset, PCM_STRIDE);
     MipsContext call = {0};
-    call.gpr[4] = PCM_START;
+    /* The SDK entry takes a CPU pointer. The demo programs a fixed AI bus address. */
+    call.gpr[4] = mips_s32(UINT32_C(0xa0000000) | PCM_START);
     call.gpr[5] = PCM_BYTES;
     recomp_os_ai_set_next_buffer(rt, &call);
     recomp_game_require(call.gpr[2] == 0, "Bad Apple audio submission failed", offset);

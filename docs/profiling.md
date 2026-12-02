@@ -491,6 +491,31 @@ All runs used disposable saves, and GoldenEye save copies matched the original
 after the comparison. Temporary test programs, baseline binary, traces and
 captures were removed after recording the results.
 
+### Page-indexed CPU memory access, 2026-12-01
+
+The table compares the previous direct-segment helpers with the 4 KiB page
+map. Times are median nanoseconds across ten interleaved Release runs pinned
+to one Ryzen 7 5700X core, using Clang 22.1.8 and warm memory. Each scalar
+pair performs one 32-bit load and one store. All result checksums matched.
+
+| Operation | Previous (ns) | Page map (ns) |
+| --- | ---: | ---: |
+| Typed pair, KSEG0 | 0.925 | 1.151 |
+| Typed pair, low physical alias | 24.954 | 1.109 |
+| Typed pair, fixed TLB mapping | 26.851 | 1.103 |
+| Typed pair, custom pager | 9.050 | 10.671 |
+| Generic helper pair with constant width 4, KSEG RAM | 7.099 | 1.050 |
+| Two merge loads and two merge stores | 31.541 | 14.747 |
+| Single cartridge word read | 1.788 | 1.772 |
+| GoldenEye four-word copy at `0x7f0b5d58`, KSEG RAM | 3.758 | 3.978 |
+| Same generated copy, fixed TLB mapping | 114.715 | 3.984 |
+
+The page map removes the per-access search through TLB entries. A KSEG access
+now pays for a page pointer lookup, and custom pagers still run their callback.
+In a separate 346-presentation Bad Apple replay, the two captured frames and
+all 253,964 stereo PCM frames matched the previous build byte for byte.
+Whole-game frame rate was outside the scope of these timings.
+
 References: [perf record](https://man7.org/linux/man-pages/man1/perf-record.1.html),
 [perf report](https://man7.org/linux/man-pages/man1/perf-report.1.html),
 [Linux thread CPU counters](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html).

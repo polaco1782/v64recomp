@@ -21,7 +21,7 @@ bool recomp_rom_attach(Runtime *rt, const uint8_t *rom, size_t size, const uint8
 }
 
 static bool ram_range(Runtime *rt, uint32_t address, size_t size, uint32_t *physical) {
-    if (address >= UINT32_C(0x80000000) && address < UINT32_C(0xc0000000))
+    if (recomp_direct_address(address))
         address &= UINT32_C(0x1fffffff);
     *physical = address;
     return address < rt->rdram_size && size <= rt->rdram_size - address;
@@ -46,7 +46,7 @@ bool recomp_boot_load(Runtime *rt, const RecompBootLoad *loads, size_t count) {
     }
     memset(rt->section_loaded, 0, rt->section_count * sizeof(bool));
     for (size_t i = 0; i < count; i++) {
-        recomp_copy_to_ram(rt, loads[i].vram, rt->rom + loads[i].rom_offset, loads[i].size);
+        recomp_copy_to_physical(rt, loads[i].vram & UINT32_C(0x1fffffff), rt->rom + loads[i].rom_offset, loads[i].size);
         rt->section_loaded[loads[i].section] = true;
         RECOMP_LOG("game", "boot section=%" PRIu32 " rom=0x%08" PRIx32 " ram=0x%08" PRIx32 " bytes=%" PRIu32,
                    loads[i].section, loads[i].rom_offset, loads[i].vram, loads[i].size);

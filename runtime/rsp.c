@@ -22,26 +22,12 @@ static bool ram_span(RecompRspState *s, uint32_t address, size_t bytes) {
     return true;
 }
 
-static uint8_t ram_byte(const RecompRspState *s, uint32_t address) {
-#if RECOMP_LITTLE_ENDIAN_HOST
-    return s->ram[address ^ 3];
-#else
-    return s->ram[address];
-#endif
-}
-
-static void ram_store(RecompRspState *s, uint32_t address, uint8_t value) {
-#if RECOMP_LITTLE_ENDIAN_HOST
-    s->ram[address ^ 3] = value;
-#else
-    s->ram[address] = value;
-#endif
-}
-
 static uint32_t ram_word(const RecompRspState *s, uint32_t address) {
+    if (!(address & 3))
+        return recomp_ram_load32(s->ram, address);
     uint32_t value = 0;
     for (unsigned i = 0; i < 4; i++)
-        value = (value << 8) | ram_byte(s, address + i);
+        value = (value << 8) | recomp_ram_load8(s->ram, address + i);
     return value;
 }
 
@@ -83,7 +69,7 @@ static bool bind_imem(RecompRspState *s, uint32_t dram, uint32_t target, unsigne
         unsigned words = bytes / 4;
         if (code->dma_size == bytes && bytes > code->count * 4)
             words = (unsigned)code->count;
-        if (words > code->count)
+        if (!words || words > code->count)
             continue;
         for (size_t offset = 0; offset <= code->count - words; offset++) {
             if (ram_word(s, dram) != code->words[offset])
@@ -98,7 +84,7 @@ static bool bind_imem(RecompRspState *s, uint32_t dram, uint32_t target, unsigne
             for (i = words; i < bytes / 4; i++)
                 s->native[((target + i * 4) & 4095) / 4] = UINT16_MAX;
             for (i = 0; i < bytes; i++)
-                s->imem[(target + i) & 4095] = ram_byte(s, dram + i);
+                s->imem[(target + i) & 4095] = recomp_ram_load8(s->ram, dram + i);
             return true;
         }
     }
@@ -128,7 +114,7 @@ static bool dma_read_row(RecompRspState *s, uint32_t dram, uint32_t mem, unsigne
                 s->imem[(mem + i) & 4095] = 0;
         } else {
             for (unsigned i = 0; i < count; i++)
-                s->dmem[(mem + i) & 4095] = populated ? ram_byte(s, dram + i) : 0;
+                s->dmem[(mem + i) & 4095] = populated ? recomp_ram_load8(s->ram, dram + i) : 0;
         }
         bytes -= count;
         mem += count;
@@ -173,7 +159,7 @@ static void dma(RecompRspState *s, uint32_t value, bool write) {
                 return;
             const uint8_t *source = imem ? s->imem : s->dmem;
             for (unsigned i = 0; i < bytes; i++)
-                ram_store(s, dram + i, source[(mem + i) & 4095]);
+                recomp_ram_store8(s->ram, dram + i, source[(mem + i) & 4095]);
         } else if (!dma_read_row(s, dram, mem, bytes))
             return;
         mem = (mem & 4096) | ((mem + bytes) & 4095);
@@ -234,7 +220,8 @@ uint32_t recomp_rsp_cp0_read(RecompRspState *s, unsigned reg) {
 }
 
 void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
-    switch (reg & 15) {
+    reg &= 15;
+    switch (reg) {
         case 0:
             s->cp0[0] = value & 8191;
             break;
@@ -287,6 +274,8 @@ void recomp_rsp_cp0_write(RecompRspState *s, unsigned reg, uint32_t value) {
 }
 
 void recomp_rsp_init(RecompRspState *s, uint8_t *ram, size_t ram_size, const RecompRspProgram *program) {
+    if (!ram || (ram_size & 3))
+        recomp_fail("invalid word-swapped RSP RAM backing", (uint32_t)ram_size);
     *s = (RecompRspState){
         .ram = ram, .ram_size = ram_size, .program = program, .instruction_limit = UINT64_C(100000000)};
     recomp_rsp_vector_tables_init();

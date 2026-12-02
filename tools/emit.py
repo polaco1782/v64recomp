@@ -354,8 +354,10 @@ def memory_address(i: Instruction, immediate: str | None = None) -> str:
 def body(i: Instruction, relocated_immediate: str | None = None,
          ram_offset: str | None = None) -> str:
     op, a, b = i.opcode, reg(i.rs), reg(i.rt)
-    loads = RAM_LOAD_HELPERS if ram_offset is not None else LOAD_HELPERS
-    stores = RAM_STORE_HELPERS if ram_offset is not None else STORE_HELPERS
+    if ram_offset is None:
+        memory, loads, stores = 'runtime', LOAD_HELPERS, STORE_HELPERS
+    else:
+        memory, loads, stores = f'page_{i.rs}', RAM_LOAD_HELPERS, RAM_STORE_HELPERS
     imm = relocated_immediate or f"{i.immediate:#x}"
     logical_imm = f'((uint16_t)({imm}))' if relocated_immediate else f"UINT64_C(0x{i.word & 0xffff:04x})"
     destination = i.rt
@@ -391,10 +393,10 @@ def body(i: Instruction, relocated_immediate: str | None = None,
             return f'mips_fp_convert(ctx, {i.shift}, {i.rd}, {fmt}, MIPS_FP_{parts[1].upper()}, {mode});'
     if op in ('lwc1', 'swc1', 'ldc1', 'sdc1'):
         address = ram_offset if ram_offset is not None else memory_address(i, relocated_immediate)
-        if op == 'lwc1': return f'ctx->fpr[{i.rt}] = {loads[4]}(runtime, {address});'
-        if op == 'swc1': return f'{stores[4]}(runtime, {address}, ctx->fpr[{i.rt}]);'
-        if op == 'ldc1': return f'mips_set_fpr_pair(ctx, {i.rt}, {loads[8]}(runtime, {address}));'
-        return f'{stores[8]}(runtime, {address}, mips_fpr_pair(ctx, {i.rt}));'
+        if op == 'lwc1': return f'ctx->fpr[{i.rt}] = {loads[4]}({memory}, {address});'
+        if op == 'swc1': return f'{stores[4]}({memory}, {address}, ctx->fpr[{i.rt}]);'
+        if op == 'ldc1': return f'mips_set_fpr_pair(ctx, {i.rt}, {loads[8]}({memory}, {address}));'
+        return f'{stores[8]}({memory}, {address}, mips_fpr_pair(ctx, {i.rt}));'
     if op in ('lwl', 'lwr', 'ldl', 'ldr', 'swl', 'swr', 'sdl', 'sdr'):
         address = memory_address(i, relocated_immediate)
         width = 4 if op[1] == 'w' else 8
@@ -453,8 +455,8 @@ def body(i: Instruction, relocated_immediate: str | None = None,
     elif op in ('lb', 'lbu', 'lh', 'lhu', 'lw', 'lwu', 'ld', 'sb', 'sh', 'sw', 'sd'):
         width = {'b': 1, 'h': 2, 'w': 4, 'd': 8}[op[1]]
         address = ram_offset if ram_offset is not None else memory_address(i, relocated_immediate)
-        if op.startswith('s'): return f"{stores[width]}(runtime, {address}, {b});"
-        expression = f"{loads[width]}(runtime, {address})"
+        if op.startswith('s'): return f"{stores[width]}({memory}, {address}, {b});"
+        expression = f"{loads[width]}({memory}, {address})"
         if op in ('lb', 'lh', 'lw'): expression = f"mips_s{width * 8}({expression})"
     if expression is None:
         raise RecompError(f"no straight-line emitter for {op}")
@@ -927,20 +929,30 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
     block_by_pc = dict(blocks)
 
     def emit_ram_group(group: list[Instruction]) -> list[str]:
-        spans = {}
+        accesses = {}
         for i in group:
-            low, high = spans.get(i.rs, (i.immediate, i.immediate + MEMORY_WIDTHS[i.opcode]))
-            spans[i.rs] = min(low, i.immediate), max(high, i.immediate + MEMORY_WIDTHS[i.opcode])
+            accesses.setdefault(i.rs, []).append((i.immediate, MEMORY_WIDTHS[i.opcode]))
+        starts = {}
+        guards = []
         code = [block_by_pc[group[0].pc][0], '    {',
                 '        #if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)']
-        for r, (low, _) in spans.items():
-            code.append(f'        uint32_t ram_{r} = (uint32_t)({add_immediate(reg(r), low)});')
-        guards = [f'recomp_direct_ram_span(ram_{r}, {high - low})' for r, (low, high) in spans.items()]
+        for r, operands in accesses.items():
+            # An aligned widest operand also aligns every narrower operand
+            # whose displacement differs by a multiple of its width.
+            anchor, alignment = max(operands, key=lambda operand: operand[1])
+            if any((offset - anchor) % width for offset, width in operands):
+                return [line for i in group for line in block_by_pc[i.pc]]
+            low = starts[r] = min(offset for offset, _ in operands)
+            high = max(offset + width for offset, width in operands)
+            code.append(f'        uint32_t address_{r} = (uint32_t)({add_immediate(reg(r), low)});')
+            code.append(f'        uint8_t *page_{r} = recomp_ram_page(runtime, address_{r});')
+            code.append(f'        uint32_t ram_{r} = address_{r} & (RECOMP_RAM_PAGE_SIZE - 1);')
+            guards.append(f'page_{r} && ram_{r} <= RECOMP_RAM_PAGE_SIZE - {high - low}')
+            if alignment > 1:
+                guards.append(f'(ram_{r} & {alignment - 1}) == {(low - anchor) % alignment}')
         code.append('        if (' + ' && '.join(guards) + ') {')
-        for r in spans:
-            code.append(f'            ram_{r} &= UINT32_C(0x1fffffff);')
         for i in group:
-            offset = add_immediate(f'ram_{i.rs}', i.immediate - spans[i.rs][0])
+            offset = add_immediate(f'ram_{i.rs}', i.immediate - starts[i.rs])
             code.extend(emit_body(i, '            ', offset))
         code.extend(['        } else', '        #endif', '        {'])
         for i in group:

@@ -7,7 +7,7 @@ uint32_t recomp_virtual_to_physical(Runtime *rt, uint32_t address) {
     }
     uint32_t physical;
     if (rt->resolve_address && rt->resolve_address(rt, address, 1, false, &physical)) {
-        return recomp_ram_address(rt, physical, 1);
+        return recomp_physical_address(rt, physical, 1);
     }
     bool found = false;
     uint32_t translated = UINT32_MAX;
@@ -30,6 +30,12 @@ uint32_t recomp_virtual_to_physical(Runtime *rt, uint32_t address) {
     return translated;
 }
 
+/* DMA translates the initial CPU address. The device advances on the physical bus. */
+uint32_t recomp_dma_address(Runtime *rt, uint32_t address, size_t bytes, bool write) {
+    uint32_t physical = write ? recomp_ram_address_write_slow(rt, address, 1) : recomp_ram_address(rt, address, 1);
+    return recomp_physical_address(rt, physical, bytes);
+}
+
 // Return the physical address for a guest virtual address, or 0xffffffff for a translation miss.
 void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
@@ -50,9 +56,7 @@ void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
 void recomp_os_unmap_tlb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t index = (uint32_t)mips_reg_a0(ctx);
-    if (index >= 32)
-        recomp_fail("invalid native TLB index", index);
-    rt->page_mappings[index] = (RecompPageMapping){0};
+    recomp_unmap_page(rt, index);
 }
 
 // Clear all guest TLB mappings.
