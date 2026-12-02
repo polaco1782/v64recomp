@@ -20,7 +20,7 @@ typedef enum RecompInputEvent {
 
 typedef RecompInputEvent (*RecompInputEventHook)(void *, const SDL_Event *);
 
-RecompSdlInput *recomp_sdl_input_create(SDL_Window *);
+RecompSdlInput *recomp_sdl_input_create(SDL_Window *, const RecompRdpCreateInfo *);
 void recomp_sdl_input_destroy(RecompSdlInput *);
 bool recomp_sdl_input_events(RecompSdlInput *, RecompInputEventHook, void *);
 void recomp_sdl_input_read(RecompSdlInput *, bool ui_active, RecompPad *);

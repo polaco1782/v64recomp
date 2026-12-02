@@ -15,7 +15,6 @@ static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
 static bool boot_retired, program_verified;
-static const uint8_t *cartridge;
 static bool running = true;
 
 static void poll_command_input(Runtime *rt, void *opaque) {
@@ -63,19 +62,6 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     }
 }
 
-/* Original 0x80000450 waits for PI, then copies size/4 cartridge words. */
-void recomp_turok_rom_read(Runtime *rt, MipsContext *ctx) {
-    uint32_t offset = (uint32_t)mips_reg_a0(ctx), destination = (uint32_t)mips_reg_a1(ctx);
-    uint32_t size = (uint32_t)mips_reg_a2(ctx) & ~3u;
-    recomp_game_require(offset <= BOOT_ROM_SIZE && size <= BOOT_ROM_SIZE - offset,
-                        "Turok boot cartridge read outside ROM", offset);
-    if (size)
-        recomp_copy_to_ram(rt, destination, cartridge + offset, size);
-    mips_reg_v0(ctx) = mips_s32((0xb0000000u | offset) + size);
-    mips_reg_v1(ctx) = mips_s32(destination + size);
-    mips_reg_a2(ctx) = UINT64_MAX;
-}
-
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -103,7 +89,6 @@ int main(int argc, char **argv) {
                         "runtime init failed", 0);
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     rt.prepare_call = prepare_call;
-    cartridge = rom;
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);

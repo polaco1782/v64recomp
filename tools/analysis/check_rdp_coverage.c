@@ -56,7 +56,8 @@ static void draw(RecompRDPGles2 *s, Runtime *rt, bool occluder) {
 int main(void) {
     Runtime rt = {.rdram_size = 8u << 20};
     rt.rdram = calloc(1, rt.rdram_size);
-    RecompRDPGles2 *s = rt.rdram ? recomp_rdp_gles2_create(&rt, "RDP edge coverage") : NULL;
+    RecompRdpCreateInfo info = {.size = sizeof(info), .runtime = &rt, .title = "RDP edge coverage"};
+    RecompRDPGles2 *s = rt.rdram ? recomp_rdp_gles2_create(&info) : NULL;
     if (!s) {
         free(rt.rdram);
         return 1;

@@ -71,13 +71,14 @@ static RecompInputEvent gles2_input_event(void *opaque, const SDL_Event *event) 
 #endif
         return RECOMP_INPUT_CONSUMED;
     }
-    if (key == SDL_SCANCODE_F1 && s->torch_mode && s->torch_source) {
-        s->show_torch_shadows = !s->show_torch_shadows;
-        fprintf(stderr, "GLES torch shadows: %s\n", s->show_torch_shadows ? "on" : "off");
-    }
     if (key == SDL_SCANCODE_F2 && s->torch_mode && s->torch_source) {
-        s->show_torches = !s->show_torches;
-        fprintf(stderr, "GLES torch lighting: %s\n", s->show_torches ? "on" : "off");
+        if (event->key.keysym.mod & KMOD_SHIFT) {
+            s->show_torch_shadows = !s->show_torch_shadows;
+            fprintf(stderr, "GLES torch shadows: %s\n", s->show_torch_shadows ? "on" : "off");
+        } else {
+            s->show_torches = !s->show_torches;
+            fprintf(stderr, "GLES torch lighting: %s\n", s->show_torches ? "on" : "off");
+        }
     }
     if (key == SDL_SCANCODE_F3 && s->screen_effects) {
         s->show_occlusion = !s->show_occlusion;

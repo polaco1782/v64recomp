@@ -97,9 +97,8 @@ checked 140° projection and bounded pitch. [Retail recompilation reference](htt
   with TLB entry 31. Its indirect call enters the engine at `0x0020aa50`.
 - The original guest loop beginning at `0x0020aafc` copies another 512 KiB
   from cartridge address `0xb0101000` to `0x80100400`, polling PI status
-  once per word. A ROM-verified hook copies that block directly, preserves
-  the two live scheduler globals in its destination, and resumes the
-  original guest code at `0x0020ab50`. The guest still clears BSS from
+  once per word. The translated loop reads through the shared PI status
+  and cartridge memory paths, then continues at `0x0020ab50` to clear BSS from
   `0x80114b60` to `0x80190000` and initializes the OS. The runtime
   retires the synthetic boot thread when the original main thread first calls
   the formatter at `0x00285f60`.

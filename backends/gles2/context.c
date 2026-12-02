@@ -27,7 +27,9 @@ static bool quality_option(const char *name, bool fallback) {
     return value[0] == '1';
 }
 
-RecompRDPGles2 *recomp_rdp_gles2_create(Runtime *rt, const char *title) {
+RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *info) {
+    Runtime *rt = info->runtime;
+    const char *title = info->title;
     SDL_SetMainReady();
     if (!rt || !rt->rdram || SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS))
         return NULL;
@@ -238,7 +240,7 @@ RecompRDPGles2 *recomp_rdp_gles2_create(Runtime *rt, const char *title) {
     fprintf(stderr, "%s: scale=%u, FXAA=%s, mipmaps=%s, HQ2x=%s\n", s->gl.GetString(GL_VERSION), s->render_scale,
             s->antialias ? "on" : "off", s->mipmaps ? "on" : "off", s->hq2x ? "on" : "off");
 #endif
-    s->input = recomp_sdl_input_create(s->window);
+    s->input = recomp_sdl_input_create(s->window, info);
     if (!s->input)
         recomp_fail("GLES2 controller initialization failed", 0);
 #ifndef __EMSCRIPTEN__

@@ -107,8 +107,6 @@ static void destroy(void *opaque) {
     free(s->write_mask);
     SDL_FreeSurface(s->filter_target);
     recomp_sdl_input_destroy(s->controls);
-    for (unsigned i = 0; i < SOFTWARE_TEXTURE_SLOTS; i++)
-        free(s->rdp.textures[i].pixels);
     free(s->rdp.owners);
     free(s->native_rgba);
     SDL_FreeSurface(s->filtered);
@@ -123,8 +121,6 @@ static void *create(const RecompRdpCreateInfo *info) {
     SoftwareBackend *s = calloc(1, sizeof(*s));
     if (!s)
         return NULL;
-    const char *texture_hq2x = getenv("RECOMP_SOFTWARE_TEXTURE_HQ2X");
-    s->rdp.texture_hq2x = !texture_hq2x || strcmp(texture_hq2x, "0") != 0;
     s->guest_ram = info->rdram;
     s->rdp.ram = info->rdram;
     s->rdp.ram_size = info->rdram_size;
@@ -150,7 +146,7 @@ static void *create(const RecompRdpCreateInfo *info) {
         destroy(s);
         return NULL;
     }
-    s->controls = recomp_sdl_input_create(s->window);
+    s->controls = recomp_sdl_input_create(s->window, info);
     if (!s->controls) {
         fprintf(stderr, "Software RDP: input initialization failed: %s\n", SDL_GetError());
         destroy(s);

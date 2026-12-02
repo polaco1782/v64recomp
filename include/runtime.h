@@ -18,8 +18,7 @@ enum {
     RECOMP_OS_RUNNABLE = 2,
     RECOMP_OS_RUNNING = 4,
     RECOMP_OS_WAITING = 8,
-    RECOMP_OS_EVENTS = 15,
-    RECOMP_OS_RDB_EVENTS = 23
+    RECOMP_OS_EVENTS = 15
 };
 
 enum { RECOMP_CAUSE_SW1 = 0x100, RECOMP_CAUSE_SW2 = 0x200, RECOMP_CAUSE_COUNTER = 0x8000 };
@@ -73,7 +72,6 @@ typedef struct RecompSchedulerConfig {
     uint32_t idle_thread;     /* Optional priority-zero idle thread: return to the host instead of spinning. */
     const RecompThreadName *thread_names; /* Optional game-owned table; must outlive the scheduler. */
     size_t thread_name_count;
-    unsigned event_count; /* Zero selects the standard 15; development SDKs can expose more. */
 } RecompSchedulerConfig;
 
 /* Guest fibers and host callbacks execute serially on the owner's OS thread. Guest code must
@@ -175,8 +173,6 @@ bool recomp_platform_init(Runtime *, const RecompPlatformConfig *);
 void recomp_platform_destroy(Runtime *);
 RecompViState recomp_vi_state(Runtime *);
 bool recomp_flash_open(Runtime *, const char *path);
-bool recomp_flash_valid_range(uint32_t page, uint32_t pages);
-bool recomp_flash_program_sector(Runtime *, uint32_t page, uint32_t address, uint32_t pages);
 
 typedef struct RecompViRegisters {
     uint32_t status, origin, width, intr, current_line, burst, v_sync, h_sync, leap, h_start, v_start, v_burst, x_scale,
@@ -256,6 +252,7 @@ void recomp_io_destroy(Runtime *);
 bool recomp_input_set(Runtime *, unsigned, const RecompPad *);
 /* The renderer owns the backend and detaches it before releasing userdata. */
 void recomp_input_set_rumble(Runtime *, unsigned, const RecompRumbleOutput *);
+void recomp_input_toggle_rumble(Runtime *, unsigned, const RecompRumbleOutput *);
 RecompIOStats recomp_io_stats(Runtime *);
 
 typedef enum RecompTaskCompletion { RECOMP_SP_DONE, RECOMP_SP_YIELDED, RECOMP_DP_DONE } RecompTaskCompletion;
@@ -302,7 +299,7 @@ typedef struct RecompTaskStats {
 
 bool recomp_tasks_init(Runtime *, const RecompTaskBackend *);
 uint32_t recomp_task_sp_status(Runtime *);
-void recomp_task_halt_sp(Runtime *);
+void recomp_task_set_sp_status(Runtime *, uint32_t command);
 /* The synchronous RSP backend carries these bits across task programs. Only
  * the active task's owner may borrow the word during its submit callback. */
 uint32_t *recomp_task_rsp_status(Runtime *, uint64_t token);
@@ -325,7 +322,14 @@ bool recomp_task_finish_without_dp(Runtime *, uint64_t);
 RecompTaskStats recomp_task_stats(Runtime *);
 bool recomp_task_snapshot(Runtime *, RecompTask *);
 
-/* Global libultra page pairs. ASID mappings and privileged instructions are unsupported. */
+/* SDK mapping arguments use either an ASID or the low EntryLo G/V/D bits. */
+enum { RECOMP_TLB_GLOBAL = 1, RECOMP_TLB_VALID = 2, RECOMP_TLB_DIRTY = 4 };
+
+uint32_t recomp_probe_tlb(const Runtime *, uint32_t address);
+/* Install a global page pair on a native pager miss and return the replacement slot. */
+unsigned recomp_tlb_refill(Runtime *, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd);
+void recomp_map_tlb_pages(Runtime *, unsigned index, uint32_t mask, uint32_t entry_hi, uint32_t even, uint32_t odd,
+                          unsigned flags);
 void recomp_map_pages(Runtime *, unsigned, uint32_t, uint32_t, uint32_t, uint32_t);
 void recomp_unmap_page(Runtime *, unsigned);
 void recomp_unmap_pages(Runtime *);

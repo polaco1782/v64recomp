@@ -73,8 +73,10 @@ available. Layout references come from the matching `ntsc-final` version of
 
 Common SDK calls are recognized by complete function-body hashes in the shared
 `tools/symbols.json` catalog. `profile.toml` contains Perfect Dark's
-boot mapping, inflater handoff, obfuscated cartridge read and idle checkpoint,
-alongside checked original switch and AI handler tables. The model
+boot mapping, inflater handoff and idle checkpoint, alongside checked original
+switch and AI handler tables. The original cartridge-read routine takes the
+SDK's PI access token, computes its ROM address and returns the token after
+reading the word. The model
 assembly's shared epilogue and nonlocal helper returns have explicit, checked
 translation metadata. The audio backend runs the verified NAudio/MP3 RSP program and its overlays.
 

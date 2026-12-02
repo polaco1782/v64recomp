@@ -97,10 +97,11 @@ typedef struct RecompFunctionEntry {
     const char *name;
 } RecompFunctionEntry;
 
-/* Native global page aliases installed through libultra, not CPU TLB opcodes. */
+/* Page pairs installed through libultra. An invalid half has physical address UINT32_MAX. */
 typedef struct RecompPageMapping {
     uint32_t virtual_base, page_size, physical[2];
-    bool installed;
+    uint8_t asid;
+    bool installed, global, writable;
 } RecompPageMapping;
 
 typedef struct RecompCodeRegion {
@@ -169,10 +170,13 @@ struct Runtime {
     /* Optional game loader: map relocated entries to their compiled addresses. */
     uint32_t (*canonical_function_address)(Runtime *, uint32_t);
     uint32_t (*relocated_address)(Runtime *, uint32_t section, uint32_t address);
-    bool interrupts_disabled;     /* Native OS critical section; serialized guest scheduling. */
-    uint32_t interrupt_mask;      /* Logical SDK CPU/RCP interrupt mask. */
-    uint32_t software_interrupts; /* Pending CPU software interrupts in Cause bit positions. */
+    bool interrupts_disabled;           /* Native OS critical section; serialized guest scheduling. */
+    uint32_t interrupt_mask;            /* Logical SDK CPU/RCP interrupt mask. */
+    uint32_t software_interrupts;       /* Pending CPU software interrupts in Cause bit positions. */
+    uint32_t tlb_entry_hi, tlb_context; /* Word view of the active 32-bit guest address space. */
+    uint8_t tlb_wired, tlb_next_refill;
     RecompPageMapping page_mappings[32];
+    void (*page_mapping_changed)(Runtime *, unsigned index);
 #ifdef RECOMP_DEBUG
     /* Shared crash history; guest execution is serialized by the scheduler. */
     uint32_t recent_calls[128];
@@ -192,6 +196,9 @@ struct Runtime {
 #define RECOMP_INSTRUCTION(rt, ctx, addr) ((void)0)
 #endif
 
+void recomp_set_tlb_hi(Runtime *, uint32_t entry_hi);
+void recomp_set_tlb_context(Runtime *, uint32_t context);
+void recomp_set_tlb_wired(Runtime *, uint32_t wired);
 bool recomp_runtime_init(Runtime *, size_t, const RecompFunctionEntry *, size_t, const bool *, size_t);
 void recomp_runtime_destroy(Runtime *);
 #ifdef RECOMP_DEBUG

@@ -13,7 +13,8 @@ typedef struct ControllerPak ControllerPak;
 typedef struct RumblePak {
     RecompRumbleOutput output;
     uint8_t detect_bank;
-    bool initialized, enabled;
+    bool initialized, enabled, attached, manual;
+    uint64_t started_ns;
 } RumblePak;
 
 struct RecompIO {
@@ -43,11 +44,11 @@ static inline RecompIO *io(Runtime *rt) {
 }
 
 static inline bool rumble_present(const RecompIO *s, unsigned port) {
-    return port < 4 && s->live[port].connected && s->rumble[port].output.device != 0;
+    return port < 4 && s->live[port].connected && s->rumble[port].attached;
 }
 
 static inline bool accessory_present(const RecompIO *s, unsigned port) {
-    return s->paks[port] || s->rumble[port].output.device;
+    return s->paks[port] || s->rumble[port].attached;
 }
 
 static inline bool si_busy(const RecompIO *s) {

@@ -71,12 +71,18 @@ void recomp_pi_service(Runtime *rt) {
     if (p->pi_created) {
         /* The native PI service replaces the privileged manager thread. */
         for (unsigned i = 0; i < 256; i++) {
-            /* Peek before dequeue: the message is a guest OSIoMesg pointer. */
-            uint32_t mb;
-            if (recomp_queue_peek(rt, p->pi_queue, &mb))
+            /* The manager receives a command before waiting for the bus token.
+             * A later high-priority jam cannot overtake that pending request. */
+            if (!p->pi_request_pending) {
+                if (recomp_queue_peek(rt, p->pi_queue, &p->pi_request))
+                    break;
+                recomp_queue_recv(rt, p->pi_queue, 0, RECOMP_MESG_NOBLOCK);
+                p->pi_request_pending = true;
+            }
+            if (recomp_queue_recv(rt, p->pi_access_queue, 0, RECOMP_MESG_NOBLOCK))
                 break;
-            if (recomp_queue_recv(rt, p->pi_queue, 0, RECOMP_MESG_NOBLOCK))
-                break;
+            uint32_t mb = p->pi_request;
+            p->pi_request_pending = false;
             recomp_ram_address(rt, mb, 20);
             uint32_t address = (uint32_t)recomp_load(rt, mb + 8, 4);
             uint32_t offset = (uint32_t)recomp_load(rt, mb + 12, 4);
@@ -85,8 +91,8 @@ void recomp_pi_service(Runtime *rt) {
             uint32_t type = (uint32_t)recomp_load(rt, mb, 2);
             uint32_t handle = type == 15 || type == 16 ? (uint32_t)recomp_load(rt, mb + 20, 4) : 0;
             uint32_t base = handle ? (uint32_t)recomp_load(rt, handle + 12, 4) : UINT32_C(0xb0000000);
-            if (type == 15 && recomp_flash_matches_handle(p, handle, base)) {
-                recomp_flash_dma_read(rt, address, offset, size);
+            if (recomp_flash_matches_handle(p, handle, base)) {
+                recomp_flash_dma(rt, address, offset, size, type == 16);
             } else if ((base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram) {
                 offset = ((base | offset) & UINT32_C(0x1fffffff)) - UINT32_C(0x08000000);
                 if (type != 15 && type != 16)
@@ -108,6 +114,7 @@ void recomp_pi_service(Runtime *rt) {
             RECOMP_STAT_ADD(rt, pi_bytes, size);
             if (queue)
                 (void)recomp_queue_send(rt, queue, mb, RECOMP_MESG_NOBLOCK, false);
+            (void)recomp_queue_send(rt, p->pi_access_queue, 0, RECOMP_MESG_NOBLOCK, false);
         }
     }
 }
@@ -263,13 +270,17 @@ void recomp_os_pi_programmed_io(Runtime *rt, MipsContext *ctx, RecompFunction ac
 void recomp_os_epi_read_io(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t handle = mips_reg_a0(ctx), offset = mips_reg_a1(ctx);
-    if (recomp_load(rt, handle + 12, 4) != UINT32_C(0xb0000000) || offset % 4 || !recomp_pi_rom_range(rt, &offset, 4)) {
+    uint32_t base = recomp_load32(rt, handle + 12);
+    uint32_t value = 0;
+    if (!(offset & 3) && rt->platform && recomp_flash_matches_handle(platform(rt), handle, base)) {
+        value = recomp_flash_read_word(rt, (offset | base) - base);
+    } else if (base == UINT32_C(0xb0000000) && !(offset & 3) && recomp_pi_rom_range(rt, &offset, 4)) {
+        for (unsigned i = 0; i < 4; i++)
+            value = (value << 8) | rt->rom[offset + i];
+    } else {
         mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
-    uint32_t value = 0;
-    for (unsigned i = 0; i < 4; i++)
-        value = (value << 8) | rt->rom[offset + i];
     recomp_store(rt, mips_reg_a2(ctx), value, 4);
     mips_reg_v0(ctx) = 0;
 }
@@ -281,9 +292,8 @@ void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     uint32_t handle = mips_reg_a0(ctx), mb = mips_reg_a1(ctx);
     uint32_t base = (uint32_t)recomp_load(rt, handle + 12, 4), direction = mips_reg_a2(ctx);
     bool sram = (base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram;
-    bool flash_read = direction == 0 && recomp_flash_matches_handle(p, handle, base);
-    if (!p->pi_created || direction > 1 || (direction && !sram) ||
-        (!sram && !flash_read && base != UINT32_C(0xb0000000))) {
+    bool flash = recomp_flash_matches_handle(p, handle, base);
+    if (!p->pi_created || direction > 1 || (!sram && !flash && (direction || base != UINT32_C(0xb0000000)))) {
         mips_reg_v0(ctx) = mips_s32(-1);
         return;
     }
@@ -293,14 +303,19 @@ void recomp_os_epi_start_dma(Runtime *rt, MipsContext *ctx) {
     mips_reg_v0(ctx) = mips_s32(submit_pi(rt, mb));
 }
 
-// Initialize the PI manager and its guest command queue on first use.
-void recomp_os_create_pi_manager(Runtime *rt, MipsContext *ctx) {
+// Set up the command queue and seed the SDK token used by programmed I/O.
+void recomp_os_create_pi_manager(Runtime *rt, MipsContext *ctx, uint32_t access_initialized, uint32_t access_queue,
+                                 RecompFunction create_access) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
     if (p->pi_created)
         return;
-    recomp_queue_create(rt, mips_reg_a1(ctx), mips_reg_a2(ctx), (int32_t)mips_i32(mips_reg_a3(ctx)));
-    p->pi_queue = mips_reg_a1(ctx);
+    uint32_t command_queue = (uint32_t)mips_reg_a1(ctx);
+    recomp_queue_create(rt, command_queue, mips_reg_a2(ctx), (int32_t)mips_i32(mips_reg_a3(ctx)));
+    if (!recomp_load32(rt, access_initialized))
+        create_access(rt, ctx);
+    p->pi_queue = command_queue;
+    p->pi_access_queue = access_queue;
     p->pi_created = true;
 }
 
@@ -357,7 +372,9 @@ static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t
     cart &= UINT32_C(0x1fffffff);
     bool sram = (cart & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && rt->platform && platform(rt)->sram;
     uint32_t offset = cart - (sram ? UINT32_C(0x08000000) : UINT32_C(0x10000000));
-    if (!sram) {
+    bool flash =
+        rt->platform && platform(rt)->flash && cart >= FLASH_CART_BASE && cart < FLASH_CART_BASE + FLASH_COMMAND_OFFSET;
+    if (!sram && !flash) {
         if (cart < UINT32_C(0x10000000) || cart >= UINT32_C(0x1fc00000))
             return -1;
         if (direction == 1)
@@ -366,12 +383,16 @@ static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t
             return -1;
     }
     /* The SDK translates the first DRAM address. PI then advances physically. */
-    uint32_t physical = recomp_dma_address(rt, address, size, direction == 0);
-    if (sram)
-        transfer_sram(rt, physical, offset, size, direction == 1);
-    else {
-        recomp_copy_to_physical(rt, physical, rt->rom + offset, size);
-        code_loaded(rt, physical, offset, size);
+    if (flash) {
+        recomp_flash_dma(rt, address, cart - FLASH_CART_BASE, size, direction == 1);
+    } else {
+        uint32_t physical = recomp_dma_address(rt, address, size, direction == 0);
+        if (sram)
+            transfer_sram(rt, physical, offset, size, direction == 1);
+        else {
+            recomp_copy_to_physical(rt, physical, rt->rom + offset, size);
+            code_loaded(rt, physical, offset, size);
+        }
     }
     RECOMP_STAT_ADD(rt, pi_transfers, 1);
     RECOMP_STAT_ADD(rt, pi_bytes, size);
@@ -440,6 +461,13 @@ static void pi_raw_word(Runtime *rt, MipsContext *ctx, uint32_t device, uint32_t
         /* Unpopulated 64DD register and IPL windows. A completed read
          * samples the undriven low address lines on both halfword beats. */
         word = (cart & 0xffff) * UINT32_C(0x10001);
+    } else if (cart >= FLASH_CART_BASE && cart <= FLASH_CART_BASE + FLASH_COMMAND_OFFSET && rt->platform &&
+               platform(rt)->flash) {
+        uint32_t offset = cart - FLASH_CART_BASE;
+        if (write)
+            recomp_flash_write_word(rt, offset, word);
+        else
+            word = recomp_flash_read_word(rt, offset);
     } else if (cart >= 0x08000000 && cart < 0x08008000 && platform(rt)->sram) {
         RecompPlatform *p = platform(rt);
         uint32_t offset = cart - 0x08000000;
@@ -519,6 +547,5 @@ void recomp_os_epi_raw_write_io_timing(Runtime *rt, MipsContext *ctx, uint32_t t
 // Return an idle PI status after synchronous cartridge transfers.
 void recomp_os_pi_get_status(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    (void)rt;
-    mips_reg_v0(ctx) = 0;
+    mips_reg_v0(ctx) = recomp_load32(rt, UINT32_C(0xa4600010));
 }

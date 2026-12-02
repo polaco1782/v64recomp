@@ -278,7 +278,11 @@ void recomp_os_recv_mesg(Runtime *rt, MipsContext *ctx) {
 // Register the queue and message to use when the specified OS event occurs.
 void recomp_os_set_event_mesg(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    recomp_event_bind(rt, mips_reg_a0(ctx), mips_reg_a1(ctx), mips_reg_a2(ctx));
+    uint32_t event = (uint32_t)mips_reg_a0(ctx);
+    /* Development SDKs register RDB events 15 through 22 during startup. */
+    if (event >= RECOMP_OS_EVENTS && event <= 22)
+        return;
+    recomp_event_bind(rt, event, mips_reg_a1(ctx), mips_reg_a2(ctx));
 }
 
 enum {
@@ -289,7 +293,7 @@ enum {
 };
 
 static void create_scheduler(Runtime *rt, MipsContext *ctx, uint32_t modes, uint32_t worker, uint32_t start_return,
-                             RecompFunction start_thread, uint32_t frame_size) {
+                             RecompFunction vi_manager, RecompFunction start_thread, uint32_t frame_size) {
     uint32_t object = mips_reg_a0(ctx), thread_stack = mips_reg_a1(ctx);
     int32_t priority = mips_i32(mips_reg_a2(ctx));
     uint8_t mode = mips_reg_a3(ctx);
@@ -305,7 +309,7 @@ static void create_scheduler(Runtime *rt, MipsContext *ctx, uint32_t modes, uint
     recomp_queue_create(rt, object + SCHED_COMMAND_QUEUE, object + 0x90, 8);
 
     mips_reg_a0(ctx) = 254;
-    recomp_os_create_vi_manager(rt, ctx);
+    vi_manager(rt, ctx);
     mips_reg_a0(ctx) = mips_s32(modes + 80 * mode);
     recomp_os_vi_set_mode(rt, ctx);
     mips_reg_a0(ctx) = 1;
@@ -331,16 +335,17 @@ static void create_scheduler(Runtime *rt, MipsContext *ctx, uint32_t modes, uint
 
 // Initialize the SDK scheduler and start its worker using native queues and events.
 void recomp_os_create_scheduler(Runtime *rt, MipsContext *ctx, uint32_t modes, uint32_t worker, uint32_t start_return,
-                                RecompFunction start_thread) {
+                                RecompFunction vi_manager, RecompFunction start_thread) {
     RECOMP_TRACE_OS(rt, ctx);
-    create_scheduler(rt, ctx, modes, worker, start_return, start_thread, 0x38);
+    create_scheduler(rt, ctx, modes, worker, start_return, vi_manager, start_thread, 0x38);
 }
 
 // Initialize the SDK scheduler with the smaller guest frame used by this variant.
 void recomp_os_create_scheduler_small_frame(Runtime *rt, MipsContext *ctx, uint32_t modes, uint32_t worker,
-                                            uint32_t start_return, RecompFunction start_thread) {
+                                            uint32_t start_return, RecompFunction vi_manager,
+                                            RecompFunction start_thread) {
     RECOMP_TRACE_OS(rt, ctx);
-    create_scheduler(rt, ctx, modes, worker, start_return, start_thread, 0x28);
+    create_scheduler(rt, ctx, modes, worker, start_return, vi_manager, start_thread, 0x28);
 }
 
 // Register a scheduler client while its event interrupts are masked.

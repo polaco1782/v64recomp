@@ -2,7 +2,7 @@
 from collections import defaultdict
 import zlib
 
-from emit import SUPPORTED, decode, target
+from emit import decode, target
 
 MASKS = {'hi16': 0xffff0000, 'lo16': 0xffff0000, 'targ26': 0xfc000000}
 
@@ -106,7 +106,7 @@ def sdk_address_references(rom, function, prefixes):
     delay_slot = False
     for i in instructions:
         skip_slot, delay_slot = delay_slot, i.delay
-        if (skip_slot or i.delay or i.opcode not in SUPPORTED or i.opcode in ('break', 'syscall')
+        if (skip_slot or i.delay or not i.supported or i.opcode in ('break', 'syscall')
                 or reached is not None and i.pc not in reached):
             high.clear()
             continue

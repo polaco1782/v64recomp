@@ -4,6 +4,8 @@
 struct RecompSdlInput {
     SDL_Window *window;
     RecompInput *input;
+    Runtime *runtime;
+    void (*toggle_rumble)(Runtime *, unsigned, const RecompRumbleOutput *);
     RecompRdpInputConfig input_config;
     RecompMouseFrame mouse_frame;
     RecompCameraStick camera_stick;
@@ -11,13 +13,17 @@ struct RecompSdlInput {
     bool menu_confirm_down, menu_confirm_blocked;
 };
 
-RecompSdlInput *recomp_sdl_input_create(SDL_Window *window) {
+RecompSdlInput *recomp_sdl_input_create(SDL_Window *window, const RecompRdpCreateInfo *info) {
     if (!window)
         return NULL;
     RecompSdlInput *s = calloc(1, sizeof(*s));
     if (!s)
         return NULL;
     s->window = window;
+    if (info->size >= offsetof(RecompRdpCreateInfo, toggle_rumble) + sizeof(info->toggle_rumble)) {
+        s->runtime = info->runtime;
+        s->toggle_rumble = info->toggle_rumble;
+    }
     s->input = recomp_input_create();
     if (!s->input) {
         free(s);
@@ -80,6 +86,10 @@ bool recomp_sdl_input_events(RecompSdlInput *s, RecompInputEventHook hook, void 
         if (key == SDL_SCANCODE_F10)
             return false;
         if (!event.key.repeat) {
+            if (key == SDL_SCANCODE_F1 && event.key.windowID == SDL_GetWindowID(s->window) && s->toggle_rumble) {
+                RecompRumbleOutput output = recomp_input_rumble_output(s->input);
+                s->toggle_rumble(s->runtime, 0, &output);
+            }
             if (key == SDL_SCANCODE_ESCAPE) {
                 if (!s->input_config.mouse_enabled)
                     return false;

@@ -76,7 +76,7 @@ void *create(const RecompRdpCreateInfo *info) {
         s->rdram = info->rdram;
         s->size = info->rdram_size;
         s->fail = info->fail;
-        if (info->size >= sizeof(RecompRdpCreateInfo) && info->rom_header) {
+        if (info->size >= offsetof(RecompRdpCreateInfo, toggle_rumble) && info->rom_header) {
             for (size_t i = 0; i < info->rom_header_size && i < s->header.size(); ++i)
                 s->header[i ^ 3] = info->rom_header[i];
         }
@@ -178,7 +178,7 @@ void *create(const RecompRdpCreateInfo *info) {
         s->app->swapChain->setVsyncEnabled(false);
         s->app->presentQueue->presentWaitEnabled = false;
         s->app->appWindow->sdlWindow = s->window;
-        s->controls = recomp_sdl_input_create(s->window);
+        s->controls = recomp_sdl_input_create(s->window, info);
         if (!s->controls)
             return nullptr;
         active = true;

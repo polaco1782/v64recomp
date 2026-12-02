@@ -46,7 +46,7 @@ static inline void pak_set_u16(uint8_t *p, unsigned value) {
 }
 
 static inline bool pak_present(RecompIO *s, unsigned port) {
-    return port < 4 && s->live[port].connected && s->paks[port];
+    return port < 4 && s->live[port].connected && s->paks[port] && !s->rumble[port].attached;
 }
 
 static inline uint8_t pak_inode_checksum(const uint8_t *inode) {

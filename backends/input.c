@@ -31,6 +31,8 @@ static bool set_rumble(void *userdata, uint32_t device, bool enabled) {
         return false;
     /* Renew the effect while the guest motor stays on. A finite duration
      * also stops the physical motor if the game is paused or suspended. */
+    if (!enabled)
+        input->rumbling = false; /* A failed stop must not renew the effect. */
     input->rumble_refresh = SDL_GetTicks() + 120;
     if (SDL_GameControllerRumble(input->controller, enabled ? UINT16_MAX : 0, 0, enabled ? 250 : 0) < 0)
         return false;

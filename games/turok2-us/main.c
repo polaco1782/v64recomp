@@ -56,48 +56,6 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     }
 }
 
-void recomp_turok2_unmap_page(Runtime *rt, MipsContext *ctx) {
-    uint32_t index = (uint32_t)mips_reg_a0(ctx);
-    recomp_game_require(index < 32, "Turok 2 invalid page index", index);
-    recomp_unmap_page(rt, index);
-    if (index == 0)
-        rt->section_loaded[BOOT_VIRTUAL_SECTION] = false;
-}
-
-void recomp_turok2_map_pages(Runtime *rt, MipsContext *ctx) {
-    uint32_t even = (uint32_t)mips_reg_a3(ctx);
-    uint32_t odd = (uint32_t)recomp_load(rt, (uint32_t)mips_reg_sp(ctx) + 16, 4);
-    uint32_t flags = (uint32_t)recomp_load(rt, (uint32_t)mips_reg_sp(ctx) + 20, 4);
-    if (even == UINT32_MAX && odd == UINT32_MAX) {
-        recomp_turok2_unmap_page(rt, ctx);
-        return;
-    }
-    recomp_game_require((flags & 7) == 7, "Turok 2 unsupported page permissions", flags);
-    recomp_map_pages(rt, (uint32_t)mips_reg_a0(ctx), (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx), even, odd);
-    if ((uint32_t)mips_reg_a2(ctx) == BOOT_VIRTUAL_ADDRESS) {
-        /* VM_Initialize's Expansion Pak path loads the complete executable
-         * bank through CLoader before installing this wired mapping. */
-        recomp_game_require((uint32_t)mips_reg_a0(ctx) == 0 && (uint32_t)mips_reg_a1(ctx) == 0x7e000 &&
-                                even == (BOOT_VIRTUAL_LOAD_ADDRESS & 0x1fffffff) && odd == even + 0x40000,
-                            "Turok 2 executable bank mapping mismatch", even);
-        for (uint32_t i = 0; i < BOOT_VIRTUAL_LOAD_SIZE; i++)
-            recomp_game_require(recomp_load(rt, BOOT_VIRTUAL_LOAD_ADDRESS + i, 1) ==
-                                    rt->rom[BOOT_VIRTUAL_ROM_OFFSET + i],
-                                "Turok 2 executable bank differs from ROM", BOOT_VIRTUAL_ADDRESS + i);
-        rt->section_loaded[BOOT_VIRTUAL_SECTION] = true;
-    }
-}
-
-void recomp_turok2_boot(Runtime *rt, MipsContext *ctx) {
-    /* The complete SN64 stub installs one global pair of 1 MiB pages before
-     * its indirect call to main. Data retains its direct KSEG aliases. */
-    recomp_map_pages(rt, 31, 0x1fe000, 0x00200000, 0, 0x100000);
-    mips_reg_sp(ctx) = mips_s32(0x803fffc0);
-    mips_reg_ra(ctx) = mips_s32(0x80000484);
-    recomp_lookup(rt, 0x0028d380)(rt, ctx);
-    recomp_fail("Turok 2 boot returned before the main-thread handoff", 0x0028d380);
-}
-
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -119,6 +77,7 @@ int main(int argc, char **argv) {
                         "runtime init failed", 0);
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     rt.prepare_call = prepare_call;
+    rt.page_mapping_changed = acclaim_check_executable_mapping;
     recomp_set_address_resolver(&rt, acclaim_resolve_address);
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)

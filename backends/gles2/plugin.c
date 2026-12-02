@@ -32,7 +32,7 @@ static void *create(const RecompRdpCreateInfo *info) {
         return NULL;
     host = bridge;
 #endif
-    RecompRDPGles2 *s = recomp_rdp_gles2_create(info->runtime, info->title);
+    RecompRDPGles2 *s = recomp_rdp_gles2_create(info);
     if (!s)
         return NULL;
 #ifdef RECOMP_GLES2_CHEATS

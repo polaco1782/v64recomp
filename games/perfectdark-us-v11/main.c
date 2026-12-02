@@ -53,25 +53,6 @@ void recomp_pd_boot_tlb(Runtime *rt, MipsContext *ctx) {
     recomp_lookup(rt, 0x700016cc)(rt, ctx);
 }
 
-void recomp_pd_unmap_range(Runtime *rt, MipsContext *ctx) {
-    unsigned first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
-    recomp_game_require(first <= last && last < 32, "Perfect Dark invalid TLB range", first);
-    for (unsigned i = first; i <= last; i++)
-        recomp_unmap_page(rt, i);
-}
-
-void recomp_pd_boot_rom_read(Runtime *rt, MipsContext *ctx) {
-    /* mtx_get_obfuscated_rom_base serializes a raw PI read of the immutable
-     * boot ROM word. Native DMA is already serialized by the runtime. */
-    uint32_t base = (uint32_t)recomp_load(rt, 0x80000308, 4);
-    uint32_t address = (base | 0xb764b4fd) ^ 0x0764bea1;
-    recomp_game_require(rt->rom_size >= 4 && address >= 0xb0000000 && address - 0xb0000000 <= rt->rom_size - 4,
-                        "Perfect Dark boot ROM read outside cartridge", address);
-    const uint8_t *p = rt->rom + (address - 0xb0000000);
-    uint32_t value = (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
-    mips_reg_v0(ctx) = mips_s32(value);
-}
-
 void recomp_pd_enter_inflate(Runtime *rt, MipsContext *ctx) {
     if (!rt->section_loaded[2]) {
         verify(rt, PD_INFLATE_ADDRESS, PD_INFLATE_SIZE, pd_inflate_sha256);
@@ -189,12 +170,6 @@ static void game_destroy(Game *game) {
     recomp_renderer_destroy(game->renderer);
     recomp_runtime_destroy(&game->runtime);
     free(game->rom);
-}
-
-uint32_t recomp_pd_ai_length(Runtime *rt, uint32_t address) {
-    if (address != UINT32_C(0xa4500004))
-        recomp_fail("unexpected inline AI length address", address);
-    return recomp_ai_state(rt).length;
 }
 
 int main(int argc, char **argv) {

@@ -1,37 +1,13 @@
 #include "runtime.h"
 #include "runtime_debug.h"
 
-static uint32_t probe_tlb(const Runtime *rt, uint32_t address) {
-    bool found = false;
-    uint32_t translated = UINT32_MAX;
-    for (unsigned i = 0; i < 32; i++) {
-        const RecompPageMapping *m = &rt->page_mappings[i];
-        uint32_t offset = address - m->virtual_base;
-        if (!m->installed || offset >= 2 * m->page_size)
-            continue;
-        if (found)
-            recomp_fail("overlapping native page mappings", address);
-        found = true;
-        uint32_t physical = m->physical[offset >= m->page_size];
-        if (physical != UINT32_MAX)
-            translated = physical + (offset & (m->page_size - 1));
-    }
-    return translated;
-}
-
 uint32_t recomp_virtual_to_physical(Runtime *rt, uint32_t address) {
     if (recomp_direct_address(address))
         return address & UINT32_C(0x1fffffff);
     uint32_t physical;
     if (rt->resolve_address && rt->resolve_address(rt, address, 1, false, &physical))
         return recomp_physical_address(rt, physical, 1);
-    return probe_tlb(rt, address);
-}
-
-/* DMA translates the initial CPU address. The device advances on the physical bus. */
-uint32_t recomp_dma_address(Runtime *rt, uint32_t address, size_t bytes, bool write) {
-    uint32_t physical = write ? recomp_ram_address_write_slow(rt, address, 1) : recomp_ram_address(rt, address, 1);
-    return recomp_physical_address(rt, physical, bytes);
+    return recomp_probe_tlb(rt, address);
 }
 
 // Return the physical address for a guest virtual address, or 0xffffffff for a translation miss.
@@ -43,24 +19,88 @@ void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
 // Probe installed guest mappings and return -1 for a miss or invalid page half.
 void recomp_os_probe_tlb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_v0(ctx) = mips_s32(probe_tlb(rt, (uint32_t)mips_reg_a0(ctx)));
+    mips_reg_v0(ctx) = mips_s32(recomp_probe_tlb(rt, (uint32_t)mips_reg_a0(ctx)));
 }
 
-// Install the even and odd page mappings in the selected guest TLB slot.
+// TLBR also leaves the selected EntryHi (and hence its ASID) active.
+void recomp_os_get_tlb_hi(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    const RecompPageMapping *mapping = &rt->page_mappings[(uint32_t)mips_reg_a0(ctx) & 31];
+    uint32_t hi = mapping->installed ? mapping->virtual_base | mapping->asid : UINT32_C(0x80000000);
+    recomp_set_tlb_hi(rt, hi);
+    mips_reg_v0(ctx) = mips_s32(hi);
+}
+
+enum MapTlbAbi { TLB_SDK_ASID, TLB_SN64_FLAGS, TLB_SN64_BOOT };
+
+static void map_tlb(Runtime *rt, MipsContext *ctx, enum MapTlbAbi abi) {
+    uint32_t stack = (uint32_t)mips_reg_sp(ctx), index = (uint32_t)mips_reg_a0(ctx) & 31;
+    uint32_t even = (uint32_t)mips_reg_a3(ctx), odd = recomp_load32(rt, stack + 16);
+    uint32_t arg = recomp_load32(rt, stack + 20);
+    if (abi != TLB_SN64_BOOT && even == UINT32_MAX && odd == UINT32_MAX) {
+        recomp_unmap_page(rt, index);
+        return;
+    }
+    unsigned flags = RECOMP_TLB_VALID | RECOMP_TLB_DIRTY;
+    uint32_t hi = (uint32_t)mips_reg_a2(ctx);
+    if (abi != TLB_SDK_ASID)
+        flags = even == UINT32_MAX && odd == UINT32_MAX ? RECOMP_TLB_GLOBAL : arg & 7;
+    else if (arg == UINT32_MAX)
+        flags |= RECOMP_TLB_GLOBAL;
+    else
+        hi |= arg;
+    recomp_map_tlb_pages(rt, index, (uint32_t)mips_reg_a1(ctx), hi, even, odd, flags);
+}
+
 void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t stack = (uint32_t)mips_reg_sp(ctx);
-    if (recomp_load(rt, stack + 20, 4) != UINT32_MAX)
-        recomp_fail("ASID page mapping unsupported", ctx->pc);
-    recomp_map_pages(rt, (uint32_t)mips_reg_a0(ctx), (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx),
-                     (uint32_t)mips_reg_a3(ctx), (uint32_t)recomp_load(rt, stack + 16, 4));
+    map_tlb(rt, ctx, TLB_SDK_ASID);
+}
+
+void recomp_os_map_tlb_flags(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    map_tlb(rt, ctx, TLB_SN64_FLAGS);
+}
+
+/* The shorter boot mapper installs a tag even when both halves are invalid. */
+void recomp_os_map_tlb_flags_boot(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    map_tlb(rt, ctx, TLB_SN64_BOOT);
+}
+
+/* The inline SN64 loop has no link register. Its branch delay slot
+ * decrements a0 once more when the index reaches zero. */
+void recomp_os_unmap_tlb_boot_loop(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t index = (uint32_t)mips_reg_a0(ctx);
+    if (index >= 32)
+        recomp_fail("invalid initial boot TLB index", index);
+    do {
+        recomp_unmap_page(rt, index);
+    } while (index--);
+    mips_reg_a0(ctx) = mips_s32(-1);
+    mips_reg_t0(ctx) = mips_s32(rt->tlb_entry_hi);
+    mips_reg_t1(ctx) = mips_s32(0x80000000);
 }
 
 // Invalidate both halves of the selected guest TLB entry.
 void recomp_os_unmap_tlb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    uint32_t index = (uint32_t)mips_reg_a0(ctx);
-    recomp_unmap_page(rt, index);
+    recomp_unmap_page(rt, (uint32_t)mips_reg_a0(ctx) & 31);
+}
+
+// Invalidate the inclusive range from a1 down to a0, including the final delay-slot decrement.
+void recomp_os_unmap_tlb_range(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
+    if (first > last || last >= 32)
+        recomp_fail("invalid TLB invalidation range", last);
+    mips_reg_t0(ctx) = mips_s32(rt->tlb_entry_hi);
+    mips_reg_t2(ctx) = mips_s32(0x80000000);
+    do {
+        recomp_unmap_page(rt, last);
+    } while (last-- != first);
+    mips_reg_a1(ctx) = mips_s32(first - 1);
 }
 
 // Clear all guest TLB mappings.

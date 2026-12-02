@@ -33,11 +33,8 @@ the main thread publishes the color and depth bytes the RDP wrote, then delivers
 the DP event for a full sync. Direct DPC submissions remain synchronous.
 Set `RECOMP_SOFTWARE_RENDER_THREAD=0` to run drawing and frame filtering on the main thread.
 
-The rasterizer decodes texture tiles from TMEM, applies HQ2x and caches the enlarged
-tiles. Draws sample those tiles at fractional texture coordinates. Copy-cycle commands
-read the original texels. Set `RECOMP_SOFTWARE_TEXTURE_HQ2X=0` to use native textures.
-
-The rasterizer writes native-resolution color and depth pixels to guest RDRAM.
+The rasterizer point-samples native texels from TMEM and writes native-resolution
+color and depth pixels to guest RDRAM.
 A second worker applies HQ2x to changed VI frames at twice their native width and
 height. SDL presents the most recently filtered frame on the main thread. If the
 filter is busy, the window repeats the previous frame. Debug captures contain the
@@ -52,8 +49,7 @@ primitives that share a material.
 
 The rasterizer supports fill and textured rectangles, shaded and perspective-textured
 triangles, TMEM tile/block and palette loads, basic one- and two-cycle color
-combining, alpha blending and depth compare/update. Enlarged tiles use point sampling
-or bilinear interpolation according to the RDP sample mode. The rasterizer uses one
+combining, alpha blending and depth compare/update. The rasterizer uses one
 coverage sample per pixel and progressive VI scanout. Hardware coverage and
 depth-delta rules, texture LOD and hardware three-point filtering, YUV conversion, dither and VI
 postprocessing are outside this mode's current scope.

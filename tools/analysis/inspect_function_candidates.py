@@ -16,7 +16,7 @@ import sys
 
 from common import RecompError, load_metadata, write_json
 from discover import infer_local_switch
-from emit import SUPPORTED, constant_condition, decode, target
+from emit import constant_condition, decode, target
 from analysis.export_analysis_rom import load_analysis_rom
 from generate_game import GAMES
 from metadata_candidates import (indexed_call_tables, indirect_field_calls, materialized_entries,
@@ -77,7 +77,7 @@ def probe_body(rom, section, address, owners, entries, transfers, limit, shared_
         if i is None:
             error(pc, 'control flow leaves the candidate mapping')
             continue
-        if i.opcode not in SUPPORTED:
+        if not i.supported:
             error(pc, 'invalid or unsupported instruction: '+i.opcode)
             continue
         visited.add(pc)
@@ -88,7 +88,7 @@ def probe_body(rom, section, address, owners, entries, transfers, limit, shared_
             pending.append(pc+4)
             continue
         slot = read(pc+4)
-        if (slot is None or slot.delay or slot.opcode not in SUPPORTED
+        if (slot is None or slot.delay or not slot.supported
                 or (sid,pc+4) in owners):
             error(pc, 'missing, unsupported or already owned delay slot')
             continue
@@ -198,7 +198,7 @@ def sdk_gap_call_sites(rom, section, start, end):
         if offset > section['rom_offset'] and decode(rom[offset - 4:offset], pc - 4)[0].delay:
             continue
         slot = decode(rom[offset + 4:offset + 8], pc + 4)[0]
-        if slot.opcode in SUPPORTED and not slot.delay:
+        if slot.supported and not slot.delay:
             calls.append(pc)
     for address, calls in sites.items():
         if len(calls) < 2:
@@ -207,7 +207,7 @@ def sdk_gap_call_sites(rom, section, start, end):
         if decode(rom[offset - 4:offset], address - 12)[0].delay:
             continue
         jump, slot = decode(rom[offset:offset + 8], address - 8)
-        if slot.opcode in SUPPORTED and not slot.delay:
+        if slot.supported and not slot.delay:
             yield address, dict(pc=calls[0], call_pcs=calls, preceding_jump_pc=address - 8,
                                 preceding_jump_target=target(jump), rom_offset=calls[0] - base)
 
@@ -650,7 +650,7 @@ def inspect_candidates(rom: bytes, metadata: dict, *, include_registered=False,
             if rom[offset:offset + 4] != JR_RA or next_after_return(sid, pc) != address:
                 continue
             slot = decode(rom[offset + 4:offset + 8], pc + 4)[0]
-            if slot.delay or slot.opcode not in SUPPORTED:
+            if slot.delay or not slot.supported:
                 continue
             body, _ = probe(sid, address)
             if body['status'] == 'closed':

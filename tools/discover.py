@@ -10,7 +10,7 @@ import sys
 
 from common import RecompError, load_profile, load_rom, validate_recomp_prefix, write_json, shared_return_delay_slot
 from code_inventory import load_inventory, load_entry_inventory, complete_code
-from emit import SUPPORTED, constant_condition, decode, target
+from emit import constant_condition, decode, target
 from native_hooks import classify_native_bodies, resolve_native_hooks
 from metadata_candidates import (counted_record_calls, fixed_callback_stores, indexed_call_tables, indirect_parameter_uses, initializer_callback_stores,
                                  materialized_entries, preserves_stack_words, section_pages, shared_entry_slots,
@@ -274,6 +274,7 @@ def discover(rom: bytes, profile: dict) -> dict:
         add_entry(root['vram'], origin='checked-partial-entry', preferred=root.get('section'))
     replacements = {}
     native_callbacks = {}
+    catalog_extents = {}
     for hook in [*profile.get('hooks', []), *profile.get('boundaries', [])]:
         if 'vram' not in hook:
             continue
@@ -294,6 +295,8 @@ def discover(rom: bytes, profile: dict) -> dict:
         # still replace the entire recognized body in the function registry.
         if 'catalog_body_size' in hook:
             size = hook['catalog_body_size']
+            if len(hook['expected_words']) * 4 == size and hook.get('kind') == 'replace_function':
+                catalog_extents[key] = size
         if key in replacements:
             raise RecompError(f"duplicate native replacement: {hook['symbol']}")
         replacements[key] = (size, hook.get('kind'))
@@ -440,6 +443,12 @@ def discover(rom: bytes, profile: dict) -> dict:
                 or destination != pc+4 or mapping(destination) != mapping(pc)
                 or not isinstance(transfer.get('reason'),str) or not transfer['reason']):
             raise RecompError(f'invalid checked function fallthrough at {pc:#010x}')
+        if 'resume_after_native' in transfer:
+            size = catalog_extents.get((section['id'], destination))
+            if (transfer['resume_after_native'] is not True or not size or 'resume_pc' in transfer
+                    or 'resume_register' in transfer or mapping(destination + size) != section):
+                raise RecompError(f'invalid inline native extent at {destination:#010x}')
+            transfer = dict(transfer, resume_pc=destination + size)
         add_entry(destination)
         fallthroughs_by_section[key]=transfer
     continuations_by_section = {}
@@ -766,7 +775,7 @@ def discover(rom: bytes, profile: dict) -> dict:
                         continue
                     sid = matches[0]['id']
                     if (sid, pc) not in entries and (pc in owned_by_section[sid]
-                                                     or masked and read(pc).opcode not in SUPPORTED):
+                                                     or masked and not read(pc).supported):
                         continue
                     valid[pc] = sid
                 if masked and len(valid) != len(targets):

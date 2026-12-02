@@ -76,9 +76,7 @@ int main(int argc, char **argv) {
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .running_thread = BOOT_RUNNING_THREAD,
-                                       .idle_thread = BOOT_MAIN_OBJECT,
-                                       .stop_before_entry = 0,
-                                       .event_count = RECOMP_OS_RDB_EVENTS};
+                                       .idle_thread = BOOT_MAIN_OBJECT};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
                                      .clock_rate = BOOT_CLOCK_RATE,

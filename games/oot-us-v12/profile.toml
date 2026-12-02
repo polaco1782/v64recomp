@@ -15,14 +15,6 @@ hooks = [
   {symbol = "osStartThread", vram = 0x80006240, kind = "replace_function", handler = "recomp_oot_start_thread", expected_words = [0x27bdffd8]},
 ]
 
-[[word_load_hooks]]
-section = ".boot"
-vram = 0x800014fc
-size = 0xec
-sha256 = "3e743ca266497262b0c0348c8f5c6ba9b5ac27edb9acf4618666c6fd77384ee7"
-handler = "recomp_oot_fault_sp_status"
-sites = [{pc = 0x80001508, expected_word = 0x8dcf0010, register = 15}]
-
 [game]
 name = "The Legend of Zelda: Ocarina of Time (US V1.2)"
 rom_sha1 = "41b3bdc48d98c48529219919015a1af22f5057c2"

@@ -1,20 +1,7 @@
 # Exact US ROM; native SDK boundaries are bound to instruction fingerprints.
 # Common OS and library calls are recognized by tools/symbols.json.
 hooks = [
-  {symbol = "osInitialize", vram = 0x116920, kind = "replace_function", handler = "recomp_shadowman_initialize", expected_words = [0x27bdffe0, 0x24020001, 0xafbf0018, 0xafa00014, 0x3c018005, 0xac2203a8, 0xc0460c8, 0x0]},
   {symbol = "osStartThread", vram = 0x1171a0, kind = "replace_function", handler = "recomp_shadowman_start_thread", expected_words = [0x27bdffe0, 0xafb00010, 0x808021, 0xafbf001c, 0xafb20018, 0xc0460cc, 0xafb10014, 0x409021]},
-  {symbol = "boot_tlb", vram = 0x80000434, kind = "replace_function", handler = "recomp_shadowman_boot_tlb", expected_words = [0x40085000, 0x40840000, 0x3c098000, 0x40895000, 0x40801000, 0x40801800, 0x0, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x0, 0x1480fff1, 0x2084ffff, 0x2404001f, 0x3c05001f, 0x34a5e000, 0x24060000, 0x2407ffff, 0x24090000, 0xafa90010, 0x24080007, 0xc00012d, 0xafa80014, 0x3c040010, 0x24843060, 0x80f809, 0x0]},
-  {symbol = "osMapTLB", vram = 0x1079e0, kind = "replace_function", handler = "recomp_shadowman_map_tlb", expected_words = [0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0xf84824, 0x112f0019, 0x37390018]},
-]
-
-[[word_load_hooks]]
-section = ".system"
-vram = 0x00106a90
-size = 0xa0
-sha256 = "ddfecffe0b252df721a4efd95a42036179a98b8c807ffa3d70fea8f76f9193ce"
-address = 0xa4600010
-sites = [
-  {pc = 0x00106ae0, expected_word = 0x8c820000, register = 2, value = 0},
 ]
 
 [game]
@@ -44,6 +31,7 @@ roots = [
   {name = "live_0010a990", vram = 0x0010a990, section = ".system"},
 ]
 transfers = [
+  {section = ".boot", pc = 0x800004a4, expected_word = 0x0080f809, kind = "call", restrict_targets = true, targets = [0x00103060]},
   # func_002d2b40 selects 20-byte records through the pointers at 0x80045b64.
   # The first word of each of the 135 records at .game 0x2190b8..0x219b44
   # is a callback or null; the full record block hashes to
@@ -62,7 +50,7 @@ transfers = [
   ]},
 ]
 fallthroughs = [
-  {pc = 0x80000430, expected_word = 0x2404001e, target = 0x80000434, reason = "Native boundary for the inline startup TLB installation"},
+  {section = ".boot", pc = 0x80000430, expected_word = 0x2404001e, target = 0x80000434, resume_after_native = true, reason = "Resume after the inline SN64 TLB invalidation loop"},
 ]
 jump_tables = [
   # Collision handler selector (signed halfword minus 2) is bounded to 35 cases.

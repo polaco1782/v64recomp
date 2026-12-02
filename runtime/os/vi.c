@@ -226,6 +226,17 @@ void recomp_os_vi_init_ntsc_flag(Runtime *rt, MipsContext *ctx, uint32_t context
     initialize_vi_contexts(rt, ctx, contexts, current_global, tv ? ntsc : pal, 0, swap);
 }
 
+// This SDK revision saves the IPL TV type and selects MPAL for every value other than NTSC.
+void recomp_os_vi_init_ntsc_mpal(Runtime *rt, MipsContext *ctx, uint32_t contexts, uint32_t current_global,
+                                 uint32_t ntsc, uint32_t mpal, uint32_t tv_global, uint32_t saved_tv,
+                                 uint32_t clock_global, RecompFunction swap) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t tv = recomp_load32(rt, tv_global);
+    recomp_store32(rt, saved_tv, tv);
+    recomp_store32(rt, clock_global, recomp_vi_clock_for_tv(tv == 1 ? 1 : 2));
+    initialize_vi_contexts(rt, ctx, contexts, current_global, tv == 1 ? ntsc : mpal, 0, swap);
+}
+
 // Latch the pending VI registers for scanout and swap the guest context pointers.
 void recomp_os_vi_swap_context(Runtime *rt, MipsContext *ctx, uint32_t next_global) {
     RECOMP_TRACE_OS(rt, ctx);
@@ -254,10 +265,12 @@ void recomp_os_vi_swap_context_offset_gcc(Runtime *rt, MipsContext *ctx, uint32_
     apply_vi_context(rt, next_global, offset_global, true);
 }
 
-static bool create_vi_manager(Runtime *rt) {
+// Initialize the VI manager and latch its linked SDK contexts on the first call.
+void recomp_os_create_vi_manager_with_init(Runtime *rt, MipsContext *ctx, RecompFunction initialize) {
+    RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
     if (p->vi.manager_created)
-        return false;
+        return;
     uint64_t now = recomp_count64(rt);
     if (p->config.vi_period_ticks > UINT64_MAX - now)
         recomp_fail("VI schedule exhausted", 0);
@@ -265,21 +278,7 @@ static bool create_vi_manager(Runtime *rt) {
     p->vi.black = true;
     p->vi_pending_flags = VI_STATE_BLACK;
     p->next_vi = now + p->config.vi_period_ticks;
-    return true;
-}
-
-// Initialize the VI manager with black output and schedule its first retrace.
-void recomp_os_create_vi_manager(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)ctx;
-    create_vi_manager(rt);
-}
-
-// Initialize the VI manager and latch its linked SDK contexts on the first call.
-void recomp_os_create_vi_manager_with_init(Runtime *rt, MipsContext *ctx, RecompFunction initialize) {
-    RECOMP_TRACE_OS(rt, ctx);
-    if (create_vi_manager(rt))
-        initialize(rt, ctx);
+    initialize(rt, ctx);
 }
 
 // Select the pending video mode and reset its control settings to the mode defaults.
@@ -356,6 +355,18 @@ void recomp_os_vi_black(Runtime *rt, MipsContext *ctx) {
     RecompPlatform *p = platform(rt);
     p->vi_pending_flags = black ? p->vi_pending_flags | VI_STATE_BLACK : p->vi_pending_flags & ~VI_STATE_BLACK;
     p->vi.black = black;
+}
+
+// The VI manager latches the pending repeat-line flag on the next retrace.
+void recomp_os_vi_repeat_line(Runtime *rt, MipsContext *ctx, uint32_t next_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    bool repeat = (uint8_t)mips_reg_a0(ctx) != 0;
+    recomp_os_disable_int(rt, ctx);
+    uint32_t next = recomp_load32(rt, next_global);
+    uint16_t flags = recomp_load16(rt, next);
+    recomp_store16(rt, next, repeat ? flags | VI_STATE_REPEATLINE : flags & ~VI_STATE_REPEATLINE);
+    mips_reg_a0(ctx) = mips_reg_v0(ctx);
+    recomp_os_restore_int(rt, ctx);
 }
 
 // Apply the requested video feature flags to the pending VI control register.

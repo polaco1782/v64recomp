@@ -42,11 +42,6 @@ static uint32_t rom_word(Runtime *rt, uint32_t offset) {
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
-uint32_t recomp_conker_integrity_word(Runtime *rt, uint32_t address) {
-    recomp_game_require(address == UINT32_C(0xb0000d24), "unexpected Conker integrity word address", address);
-    return rom_word(rt, address - UINT32_C(0xb0000000));
-}
-
 static uint32_t page(Runtime *rt, unsigned index) {
     uint32_t entry = MANAGEMENT + index * 8;
     uint32_t physical = (uint32_t)recomp_load(rt, entry, 4);
@@ -161,65 +156,6 @@ void recomp_conker_boot_tlb(Runtime *rt, MipsContext *ctx) {
     /* The cartridge's 4 MiB odd half is absent with the base 4 MiB memory model. */
     recomp_map_pages(rt, 0, 0x7fe000, 0x10000000, 0, UINT32_MAX);
     recomp_lookup(rt, 0x10001050)(rt, ctx);
-}
-
-void recomp_conker_unmap_range(Runtime *rt, MipsContext *ctx) {
-    unsigned first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
-    recomp_game_require(first <= last && last < 32, "Conker invalid unmap range", first);
-    for (unsigned i = first; i <= last; i++)
-        recomp_unmap_page(rt, i);
-}
-
-void recomp_conker_rom_read(Runtime *rt, MipsContext *ctx) {
-    uint32_t offset = (uint32_t)mips_reg_a0(ctx);
-    uint32_t destination = (uint32_t)mips_reg_a1(ctx);
-    uint32_t bytes = ((uint32_t)mips_reg_a2(ctx) + 1) & ~1u;
-    recomp_game_require(!(offset & 1) && !(destination & 1) && bytes && offset < rt->rom_size &&
-                            bytes <= rt->rom_size - offset,
-                        "Conker invalid polled cartridge read", offset);
-    recomp_game_require(!recomp_load(rt, 0x8003a573, 1), "Conker polled read while PI is busy", offset);
-    recomp_store(rt, 0x8003a572, 1, 1);
-    recomp_copy_to_ram(rt, destination, rt->rom + offset, bytes);
-    recomp_store(rt, 0x8003a572, 0, 1);
-    if (recomp_load(rt, 0x8003a575, 1))
-        recomp_thread_start(rt, 0x80035910);
-}
-
-void recomp_conker_cache_init(Runtime *rt, MipsContext *ctx) {
-    /* Replace privileged Context/Wired setup; preserve the original game allocator,
-     * argument layout and allocation failure retry, rather than reserving guessed RAM. */
-    unsigned count = (unsigned)mips_reg_a0(ctx);
-    unsigned previous = (unsigned)recomp_load(rt, 0x8003be78, 2);
-    recomp_store(rt, 0x8003be80, 0x1fc, 2);
-    recomp_store(rt, 0x8003be82, 0x3ff, 2);
-    uint32_t sp = (uint32_t)mips_reg_sp(ctx);
-    MipsContext call = *ctx;
-    call.gpr[29] = mips_s32(sp - 0x20);
-    uint32_t physical;
-    for (;;) {
-        recomp_game_require(count > 0 && count <= 0x400, "Conker invalid page slot count", count);
-        recomp_store(rt, 0x8003be78, count, 2);
-        call.gpr[4] = count * PAGE_BYTES;
-        call.gpr[5] = 0xff;
-        call.gpr[6] = 4;
-        call.gpr[7] = 1;
-        recomp_store(rt, sp - 0x10, 2, 4);
-        recomp_lookup(rt, 0x10003c6c)(rt, &call);
-        physical = (uint32_t)call.gpr[2] & 0x0fffffff;
-        if (physical)
-            break;
-        recomp_game_require(count != previous, "Conker page cache allocation failed", count);
-        count = previous;
-    }
-    recomp_store(rt, 0x8003be74, physical, 4);
-    call.gpr[4] = (count + 7) / 8;
-    call.gpr[5] = 0xff;
-    call.gpr[6] = call.gpr[7] = 0;
-    recomp_lookup(rt, 0x10003c40)(rt, &call);
-    recomp_game_require(call.gpr[2] != 0, "Conker page bitmap allocation failed", count);
-    recomp_store(rt, 0x8003be70, call.gpr[2], 4);
-    recomp_store(rt, 0x8003be7c, (uint32_t)call.gpr[2] + (count + 7) / 8 - 1, 4);
-    mips_reg_v0(ctx) = call.gpr[2];
 }
 
 static uint64_t guest_time(void *opaque) {
@@ -340,12 +276,6 @@ static void game_destroy(Game *game) {
     recomp_renderer_destroy(game->renderer);
     recomp_runtime_destroy(&game->runtime);
     free(game->rom);
-}
-
-uint32_t recomp_conker_ai_length(Runtime *rt, uint32_t address) {
-    if (address != UINT32_C(0xa4500004))
-        recomp_fail("unexpected inline AI length address", address);
-    return recomp_ai_state(rt).length;
 }
 
 int main(int argc, char **argv) {

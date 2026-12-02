@@ -81,11 +81,6 @@ static Color blend_pixel(const SoftwareRdp *s, Color pixel, Color memory, unsign
 static void begin_primitive(SoftwareRdp *s, bool textured, unsigned tile, Color shade) {
     uint16_t rgb;
     if (textured) {
-        if (s->texture_hq2x && cycle_type(s) < 2) {
-            software_rdp_prepare_tile(s, tile);
-            if (cycle_type(s) == 1)
-                software_rdp_prepare_tile(s, (tile + 1) & 7);
-        }
         /* Follow the image loaded into the draw tile, even if SetTextureImage
          * has since selected another DMA source. Camera and draw order are irrelevant. */
         const Tile *t = &s->tiles[tile];
@@ -295,8 +290,6 @@ static void command(SoftwareRdp *s, unsigned op, const uint32_t *words) {
             s->primitive_z = ((b >> 16) & 32767) / 32768.f;
             break;
         case 0x2f:
-            if ((s->high ^ a) & 0xc000) /* TLUT enable and palette format affect decoded colors. */
-                s->prepared_tiles = 0;
             s->high = a & 0xffffff;
             s->low = b;
             break;
@@ -308,14 +301,12 @@ static void command(SoftwareRdp *s, unsigned op, const uint32_t *words) {
                 break;
             /* fall through: LoadTile latches sampling bounds */
         case 0x32:
-            s->prepared_tiles &= ~(1u << ((b >> 24) & 7));
             t->sl = (a >> 12) & 4095;
             t->tl = a & 4095;
             t->sh = (b >> 12) & 4095;
             t->th = b & 4095;
             break;
         case 0x35:
-            s->prepared_tiles &= ~(1u << ((b >> 24) & 7));
             t->fmt = (a >> 21) & 7;
             t->siz = (a >> 19) & 3;
             t->line = (a >> 9) & 511;

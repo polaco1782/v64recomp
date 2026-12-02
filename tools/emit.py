@@ -86,6 +86,14 @@ def fp_error(i: 'Instruction', fpu_fr: int = 0) -> str | None:
     return None
 
 
+# CP0 word transfers that the native TLB models, keyed by the instruction's rd.
+CP0_TLB_REGISTERS = {
+    4: ('tlb_context', 'recomp_set_tlb_context'),
+    6: ('tlb_wired', 'recomp_set_tlb_wired'),
+    10: ('tlb_entry_hi', 'recomp_set_tlb_hi'),
+}
+
+
 @dataclass
 class Instruction:
     pc: int
@@ -101,6 +109,12 @@ class Instruction:
     immediate: int
     gpr_read_mask: int
     gpr_write_mask: int
+
+    @property
+    def supported(self) -> bool:
+        if self.opcode in ('mfc0', 'mtc0'):
+            return self.rd in CP0_TLB_REGISTERS
+        return self.opcode in SUPPORTED
 
 
 def decode(raw: bytes, address: int) -> list[Instruction]:
@@ -190,10 +204,17 @@ def analyze(function: dict, instructions: list[Instruction], registry: dict, fpu
                                reason='invalid checked registered direct call'))
     for transfer in function.get('fallthrough_transfers', []):
         i = next((i for i in instructions if i.pc == transfer['pc']), None)
+        callee = resolve_function(registry, function['section'], transfer['target'])
         if (i is None or i.delay or i.word != transfer['expected_word'] or transfer['target'] != i.pc + 4
-                or resolve_function(registry, function['section'], transfer['target']) is None):
+                or callee is None):
             errors.append({'pc': transfer['pc'], 'word': transfer['expected_word'], 'assembly': '',
                            'reason': 'invalid checked function fallthrough'})
+        if 'resume_after_native' in transfer and (
+                transfer['resume_after_native'] is not True or not callee or callee['origin'] != 'native-replacement'
+                or callee['section'] != function['section'] or 'resume_register' in transfer
+                or transfer.get('resume_pc') != callee['vram'] + callee['size']):
+            errors.append({'pc': transfer['pc'], 'word': transfer['expected_word'], 'assembly': '',
+                           'reason': 'invalid inline native continuation'})
         if 'resume_pc' in transfer and transfer['resume_pc'] not in addresses:
             errors.append({'pc': transfer['pc'], 'word': transfer['expected_word'], 'assembly': '',
                            'reason': 'checked fallthrough continuation is not local'})
@@ -204,10 +225,10 @@ def analyze(function: dict, instructions: list[Instruction], registry: dict, fpu
         reason = None
         transfer = transfers.get(i.pc)
         registered = transfer and transfer.get('registered_targets') is True
-        if i.opcode not in SUPPORTED:
+        if not i.supported:
             reason = f"unsupported instruction: {i.opcode}"
-        elif i.opcode == 'cache' and i.rt != 1:
-            reason = 'only CACHE Index Writeback Invalidate D is supported'
+        elif i.opcode == 'cache' and i.rt not in (0x01, 0x0d):
+            reason = 'unsupported CACHE operation'
         elif fp_error(i, fpu_fr):
             reason = fp_error(i, fpu_fr)
         elif fpu_fr == 0 and ((i.opcode in ('ldc1', 'sdc1') and i.rt % 2)
@@ -304,7 +325,7 @@ def gpr_set(function: dict, instructions: list[Instruction]) -> list[int]:
         regs.add(31)
     regs.update(t.get('resume_register', 31)
                 for t in function.get('indirect_transfers', []) + function.get('fallthrough_transfers', [])
-                if 'resume_register' in t or 'resume_pc' in t)
+                if ('resume_register' in t or 'resume_pc' in t) and not t.get('resume_after_native'))
     regs.discard(0)
     return sorted(regs)
 
@@ -364,12 +385,21 @@ def body(i: Instruction, relocated_immediate: str | None = None,
     expression = None
     if op == 'nop': return ""
     if op == 'cache':
+        if i.rt == 0x0d:
+            # Create Dirty Exclusive translates the line address without fetching its contents.
+            address = memory_address(i, relocated_immediate)
+            return f'(void)recomp_ram_address(runtime, (uint32_t)({address}) & ~UINT32_C(15), 16);'
         # Index Writeback Invalidate D affects cache tags, not addressed memory.
         # Translated CPU and native backends already share coherent host RAM.
         return '/* CACHE Index Writeback Invalidate D: coherent host RAM. */'
     if op == 'break': return f'recomp_fail("MIPS BREAK {i.word >> 6 & 0xfffff}", UINT32_C(0x{i.pc:08x}));'
     if op == 'teq': return f'if ({a} == {b}) recomp_fail("MIPS TEQ {i.word >> 6 & 0x3ff}", UINT32_C(0x{i.pc:08x}));'
     if op == 'syscall': return f'recomp_fail("MIPS SYSCALL {i.word >> 6 & 0xfffff}", UINT32_C(0x{i.pc:08x}));'
+    if op in ('mfc0', 'mtc0') and i.supported:
+        field, setter = CP0_TLB_REGISTERS[i.rd]
+        if op == 'mfc0':
+            return set_reg(i.rt, f'mips_s32(runtime->{field})')
+        return f'{setter}(runtime, (uint32_t){b});'
     if op == 'mtc1': return f'ctx->fpr[{i.rd}] = {b};'
     if op == 'mfc1': return set_reg(i.rt, f'mips_s32(ctx->fpr[{i.rd}])')
     if op == 'cfc1': return set_reg(i.rt, 'mips_s32(ctx->fcr31)')
@@ -670,10 +700,12 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
     def checked_fallthrough(checked: dict, indent: str) -> list[str]:
         code = emit_call(checked['target'], indent, resume='resume_pc' in checked)
         if 'resume_pc' in checked:
-            resume, link = checked['resume_pc'], checked.get('resume_register', 31)
-            code.extend([f'{indent}if ((uint32_t){reg(link)} != UINT32_C(0x{resume:08x}))',
-                         f'{indent}    recomp_fail("checked continuation return mismatch", (uint32_t){reg(link)});',
-                         jump(resume, indent)])
+            resume = checked['resume_pc']
+            if not checked.get('resume_after_native'):
+                link = reg(checked.get('resume_register', 31))
+                code.extend([f'{indent}if ((uint32_t){link} != UINT32_C(0x{resume:08x}))',
+                             f'{indent}    recomp_fail("checked continuation return mismatch", (uint32_t){link});'])
+            code.append(jump(resume, indent))
         else:
             code.append(indent + 'return;')
         return code

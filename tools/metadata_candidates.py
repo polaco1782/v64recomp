@@ -8,7 +8,7 @@ from collections import deque
 import hashlib
 import struct
 
-from emit import constant_condition, decode, decode_function, SUPPORTED, target
+from emit import constant_condition, decode, decode_function, target
 
 STORE_BYTES = {'sb':1,'sh':2,'sw':4,'sd':8,'swl':4,'swr':4,'sdl':8,'sdr':8,
                'swc1':4,'sdc1':8,'sc':4,'scd':8}
@@ -146,7 +146,8 @@ def preserves_stack_words(rom: bytes, function: dict) -> bool:
         return False
     owned = set(function['instruction_addresses'])
     for i in decode_function(rom, function):
-        if (i.opcode not in SUPPORTED or i.opcode in STORE_BYTES or i.gpr_write_mask & (1 << 29)
+        if (not i.supported or i.opcode in STORE_BYTES or i.gpr_write_mask & (1 << 29)
+                or i.opcode == 'mtc0' and i.rd == 10
                 or i.opcode in ('break', 'syscall', 'cache', 'jal', 'jalr',
                                 'bltzal', 'bgezal', 'bltzall', 'bgezall')):
             return False
@@ -184,7 +185,7 @@ def indirect_parameter_uses(rom: bytes, function: dict, preserves_stack=None, ca
             call_slot = True
             pc += 4
             continue
-        if i.opcode not in SUPPORTED or i.opcode in ('break', 'syscall'):
+        if not i.supported or i.opcode in ('break', 'syscall') or i.opcode == 'mtc0' and i.rd == 10:
             break
         offset = stack_offset + i.immediate
         if i.opcode in STORE_BYTES:
@@ -270,7 +271,7 @@ def indirect_parameter_uses(rom: bytes, function: dict, preserves_stack=None, ca
     while pending:
         pc = pending.popleft()
         i, state = instructions[pc],states[pc]
-        if i.opcode not in SUPPORTED or i.opcode in ('break','syscall'):
+        if not i.supported or i.opcode in ('break','syscall'):
             continue
         if i.opcode=='jalr' and i.rd==31:
             record(state[i.rs], dict(pc=pc, expected_word=i.word), pc)
@@ -279,7 +280,7 @@ def indirect_parameter_uses(rom: bytes, function: dict, preserves_stack=None, ca
             enqueue(pc+4,after)
             continue
         slot = instructions.get(pc+4)
-        if slot is None or slot.delay or slot.opcode not in SUPPORTED:
+        if slot is None or slot.delay or not slot.supported:
             continue
         delayed = advance(slot,after)
         if forwards and i.opcode == 'jal' and any(delayed[4:8]):
@@ -408,14 +409,14 @@ def indexed_call_tables(rom: bytes, function: dict, *, fixed_slots=False, bounde
     while pending:
         pc = pending.popleft()
         i, state = instructions[pc], states[pc]
-        if i.opcode not in SUPPORTED or i.opcode in ('break', 'syscall'):
+        if not i.supported or i.opcode in ('break', 'syscall'):
             continue
         after = advance(i, state)
         if not i.delay:
             enqueue(pc + 4, after)
             continue
         slot = instructions.get(pc + 4)
-        if slot is None or slot.delay or slot.opcode not in SUPPORTED:
+        if slot is None or slot.delay or not slot.supported:
             continue
         delayed = advance(slot, after)
         if i.opcode in ('jal', 'jalr', 'bltzal', 'bgezal', 'bltzall', 'bgezall'):
@@ -460,7 +461,7 @@ def fixed_callback_stores(rom: bytes, function: dict, called_slots: dict) -> dic
     for i in decode_function(rom, function):
         if i.delay and (i.opcode != 'jr' or i.rs != 31 or returning):
             return {}
-        if i.opcode not in SUPPORTED or i.opcode in ('break', 'syscall'):
+        if not i.supported or i.opcode in ('break', 'syscall'):
             return {}
         base = constants.get(i.rs)
         if i.opcode in STORE_BYTES:
@@ -524,7 +525,7 @@ def initializer_callback_stores(rom: bytes, functions: list[dict], contracts: di
         sp_offset = 0
         pending, first_call, previous_pc = None, None, f['vram'] - 4
         for i in decode_function(rom, f):
-            if i.pc != previous_pc + 4 or i.opcode not in SUPPORTED or i.opcode in ('break', 'syscall'):
+            if i.pc != previous_pc + 4 or not i.supported or i.opcode in ('break', 'syscall'):
                 return
             previous_pc = i.pc
             if first_call is not None and i.pc == first_call + 8 and i.opcode != 'jal':
@@ -611,7 +612,7 @@ def final_argument_store(rom: bytes, f: dict, arg: int, offset: int) -> int | No
     # The wrapper keeps the object in s0..s7 or fp across the initializer.
     preserved = (1 << arg) | (0xff << 16) | (1 << 30) | (1 << 29) | (1 << 31)
     for i in decode_function(rom, f):
-        if (i.opcode not in SUPPORTED or i.opcode in ('break', 'syscall')
+        if (not i.supported or i.opcode in ('break', 'syscall')
                 or i.gpr_write_mask & preserved
                 or (i.delay and (returning or i.opcode != 'jr' or i.rs != 31))):
             return None
@@ -649,7 +650,7 @@ def pointer_entries(rom: bytes, metadata: dict, text_ranges: list[dict],
             if address+16 > target['vram']+target['size']:
                 continue
             raw_offset = target['rom_offset']+address-target['vram']
-            if decode(rom[raw_offset:raw_offset+4], address)[0].opcode not in SUPPORTED:
+            if not decode(rom[raw_offset:raw_offset+4], address)[0].supported:
                 continue
             found.setdefault(address, dict(vram=address, origin='checked-root',
                 sha256=hashlib.sha256(rom[raw_offset:raw_offset+16]).hexdigest(),
@@ -683,7 +684,7 @@ def materialized_entries(rom: bytes, metadata: dict, text_ranges: list[dict], *,
         if address+16 > region['vram']+region['size']:
             return
         raw = region['rom_offset']+address-region['vram']
-        if decode(rom[raw:raw+4], address)[0].opcode not in SUPPORTED:
+        if not decode(rom[raw:raw+4], address)[0].supported:
             return
         item = found.setdefault(address, dict(vram=address, origin='checked-root',
             sha256=hashlib.sha256(rom[raw:raw+16]).hexdigest(),
@@ -724,7 +725,7 @@ def materialized_entries(rom: bytes, metadata: dict, text_ranges: list[dict], *,
         if not follow_branch:
             joins = {target(i) for i in instructions if i.delay and i.opcode not in ('jr','jalr','jal')}
         for i in instructions:
-            if i.opcode not in SUPPORTED:
+            if not i.supported:
                 registers, pending = {0:0}, None
                 stack_arguments.clear()
                 continue

@@ -369,7 +369,7 @@ static uint32_t sp_word_address(uint32_t address) {
     return bus & 0x1fffffff;
 }
 
-static uint32_t read_rsp_word(RecompRspState *rsp, uint32_t address, uint32_t status) {
+static uint32_t read_rsp_word(RecompRspState *rsp, uint32_t address) {
     if (address >= 0x04000000 && address < 0x04001000)
         return rsp_memory_word(rsp->dmem + (address & 0xfff));
     if (address >= 0x04001000 && address < 0x04002000)
@@ -378,8 +378,6 @@ static uint32_t read_rsp_word(RecompRspState *rsp, uint32_t address, uint32_t st
         return rsp->pc;
     if (address >= 0x04040000 && address <= 0x0404001c) {
         unsigned reg = (address & 0x1f) / 4;
-        if (reg == 4)
-            return status;
         uint32_t value = rsp->cp0[reg];
         if (reg == 7)
             rsp->cp0[reg] = 1;
@@ -400,7 +398,8 @@ void recomp_os_sp_raw_read_io(Runtime *rt, MipsContext *ctx) {
     uint32_t output = mips_reg_a1(ctx);
     if (output & 3)
         recomp_fail("unaligned raw SP word destination", output);
-    recomp_store32(rt, output, read_rsp_word(raw_sp_state(rt), address, status));
+    uint32_t value = address == SP_STATUS_ADDRESS ? status : read_rsp_word(raw_sp_state(rt), address);
+    recomp_store32(rt, output, value);
     mips_reg_v0(ctx) = 0;
 }
 
@@ -573,7 +572,7 @@ static void wait_sp_halt_on_host(Runtime *rt, void *opaque) {
         service_raw_sp(rt);
 }
 
-void recomp_task_halt_sp(Runtime *rt) {
+static void halt_sp(Runtime *rt) {
     RecompTasks *t = tasks(rt);
     /* The CPU resumes at a compiled task boundary. Retire any queued SP
      * completion before applying HALT, preserving the microcode's signals. */
@@ -722,8 +721,8 @@ void recomp_os_sp_task_start_go(Runtime *rt, MipsContext *ctx) {
     start_task(rt, mips_reg_a0(ctx));
 }
 
-static void yield_on_host(Runtime *rt, void *opaque) {
-    MipsContext *ctx = opaque;
+static void yield_on_host(Runtime *rt, void *unused) {
+    (void)unused;
     RecompTasks *t = tasks(rt);
     /* Supported tasks finish at a whole-list boundary. Deliver their queued
      * completions before deciding whether a backend yield is still needed. */
@@ -737,28 +736,30 @@ static void yield_on_host(Runtime *rt, void *opaque) {
         return;
     TaskRecord *r = t->active;
     if (r->task.words[0] != 1 || !t->backend.yield)
-        recomp_fail("SP task cannot yield", ctx->pc);
+        recomp_fail("SP task cannot yield", r->task.guest_address);
     if (r->yield_requested)
         return;
     r->yield_requested = true;
     if (r->sp_posted)
         return; /* The owner's completion is already queued. */
     if (!t->backend.yield(rt, t->backend.userdata, r->task.token))
-        recomp_fail("backend rejected SP yield", ctx->pc);
+        recomp_fail("backend rejected SP yield", r->task.guest_address);
 }
 
 // Request a graphics task yield if the SP is still executing it.
 void recomp_os_sp_task_yield(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    recomp_on_host(rt, yield_on_host, ctx);
+    (void)ctx;
+    recomp_on_host(rt, yield_on_host, NULL);
 }
 
 // Apply the status commands issued by the verified SDK task and fault routines.
-void recomp_os_sp_set_status(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
+void recomp_task_set_sp_status(Runtime *rt, uint32_t command) {
     RecompTasks *t = tasks(rt);
-    uint32_t command = mips_reg_a0(ctx);
     switch (command) {
+        case 2: /* Set halt. */
+            halt_sp(rt);
+            break;
         case 0x2b00: /* Enable break interrupts and clear the three task signals. */
             prepare_sp_status(t);
             break;
@@ -766,15 +767,20 @@ void recomp_os_sp_set_status(Runtime *rt, MipsContext *ctx) {
             start_task(rt, t->loaded.guest_address);
             break;
         case 0x400: /* Request a yield. */
-            recomp_on_host(rt, yield_on_host, ctx);
+            recomp_on_host(rt, yield_on_host, NULL);
             break;
         case 0x4082: /* Fault handler: halt, disable break interrupts and set task done. */
-            recomp_task_halt_sp(rt);
+            halt_sp(rt);
             t->sp_status = (t->sp_status & ~SP_INTR_BREAK) | SP_TASK_DONE;
             break;
         default:
             recomp_fail("unsupported SDK SP status command", command);
     }
+}
+
+void recomp_os_sp_set_status(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    recomp_task_set_sp_status(rt, mips_reg_a0(ctx));
 }
 
 // Report whether the SP task yielded and update the guest task flags after a yield request.

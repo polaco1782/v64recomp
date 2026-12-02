@@ -13,9 +13,12 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
-static bool tlb_installed, application_started, system_initialized;
+static bool application_started;
 
 static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
+    if (address == BOOT_SYSTEM_ENTRY)
+        recomp_game_require(recomp_ram_address(rt, address, 4) == address - 0x100000,
+                            "Shadow Man low virtual mapping mismatch", address);
     if (address >= BOOT_GAME_VRAM && address < BOOT_GAME_VRAM + BOOT_GAME_SIZE) {
         for (unsigned i = 0; i < 16; i++) {
             uint8_t expected = rt->rom[BOOT_GAME_ROM_OFFSET + address - BOOT_GAME_VRAM + i];
@@ -23,31 +26,6 @@ static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
                                 "Shadow Man executable page differs from translated ROM", address + i);
         }
     }
-}
-
-void recomp_shadowman_map_tlb(Runtime *rt, MipsContext *ctx) {
-    uint32_t index = (uint32_t)mips_reg_a0(ctx), sp = (uint32_t)mips_reg_sp(ctx);
-    uint32_t even = (uint32_t)mips_reg_a3(ctx), odd = (uint32_t)recomp_load(rt, sp + 16, 4);
-    recomp_game_require(index < 32 && recomp_load(rt, sp + 20, 4) == 7, "Shadow Man TLB requires a global SDK mapping",
-                        ctx->pc);
-    if (even == UINT32_MAX && odd == UINT32_MAX)
-        recomp_unmap_page(rt, index);
-    else
-        recomp_map_pages(rt, index, (uint32_t)mips_reg_a1(ctx), (uint32_t)mips_reg_a2(ctx), even, odd);
-}
-
-void recomp_shadowman_boot_tlb(Runtime *rt, MipsContext *ctx) {
-    recomp_game_require(!tlb_installed && mips_reg_a0(ctx) == 30, "Shadow Man boot TLB ABI mismatch", ctx->pc);
-    /* Original inline unmap loop followed by a global 1 MiB odd-page mapping.
-     * EntryLo global bits make the SDK's ASID argument immaterial here. */
-    recomp_unmap_pages(rt);
-    recomp_map_pages(rt, 31, 0x1fe000, 0, UINT32_MAX, 0);
-    recomp_game_require(recomp_ram_address(rt, BOOT_SYSTEM_ENTRY, 4) == BOOT_SYSTEM_ENTRY - 0x100000,
-                        "Shadow Man low virtual mapping mismatch", BOOT_SYSTEM_ENTRY);
-    tlb_installed = true;
-    mips_reg_ra(ctx) = mips_s32(0x800004ac);
-    recomp_lookup(rt, BOOT_SYSTEM_ENTRY)(rt, ctx);
-    recomp_fail("Shadow Man system startup returned", BOOT_SYSTEM_ENTRY);
 }
 
 void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {
@@ -59,13 +37,6 @@ void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {
         recomp_thread_stop(rt, 0);
         recomp_fail("Shadow Man IPL thread resumed", ctx->pc);
     }
-}
-
-void recomp_shadowman_initialize(Runtime *rt, MipsContext *ctx) {
-    recomp_game_require(tlb_installed && !system_initialized, "Shadow Man repeated OS initialization", ctx->pc);
-    system_initialized = true;
-    recomp_os_initialize(rt, ctx);
-    recomp_store(rt, 0x800285c0, 48681812, 4); /* Original NTSC osViClock. */
 }
 
 static uint64_t guest_time(void *opaque) {
@@ -110,6 +81,8 @@ int main(int argc, char **argv) {
                                .rom_offset = BOOT_GAME_ROM_OFFSET,
                                .size = BOOT_GAME_SIZE & ~UINT32_C(0xfff)};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
+                                     .clock_rate = 0x800503a0,
+                                     .final_rom = 0x800503a8,
                                      .vi_clock = 0x800285c0,
                                      .app_nmi_buffer = 0x8000031c,
                                      .code_loads = &resident,

@@ -238,12 +238,15 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
         section, start = key
         split = alternate['offset']
         address = start + split
-        if (section, address) in found:
-            raise RecompError(f'ambiguous shared native entry at {address:#010x}')
         words = original['expected_words']
-        found[section, address] = dict(symbol=f"{original['symbol']}_entry_{split:x}", vram=address,
-            section=section, kind='replace_function', handler=alternate['handler'],
-            expected_words=words[split // 4:], catalog_body_size=original['catalog_body_size'] - split)
+        tail = words[split // 4:]
+        existing = found.get((section, address))
+        if existing is None:
+            found[section, address] = dict(symbol=f"{original['symbol']}_entry_{split:x}", vram=address,
+                section=section, kind='replace_function', handler=alternate['handler'],
+                expected_words=tail, catalog_body_size=len(tail) * 4)
+        elif existing['handler'] != alternate['handler'] or existing['expected_words'] != tail:
+            raise RecompError(f'ambiguous shared native entry at {address:#010x}')
         original.update(expected_words=words[:split // 4], catalog_body_size=split)
     # Keep the customary symbol when unique. Multiple linked copies still have
     # separate registry entries and must not produce ambiguous symbol bindings.

@@ -19,9 +19,7 @@ static GoldenEyePager pager;
 static RecompGameOptions options;
 static bool reached_graphics;
 static uint64_t live_guest_origin;
-/* Shared verified GoldenEye startup hooks. Include once in each game driver. */
-static bool initialized;
-static void (*ge_initialize_services)(Runtime *);
+static void initialize_services(Runtime *rt);
 
 void recomp_ge_boot_tlb(Runtime *rt, MipsContext *ctx) {
     /* Original startup installs index 1, 4 MiB even page, invalid odd page. */
@@ -49,34 +47,7 @@ void recomp_ge_enter_inflate(Runtime *rt, MipsContext *ctx) {
     rt->section_loaded[BOOT_INFLATE_SECTION] = true;
     mips_reg_a3(ctx) = 0x7020141c;
     recomp_lookup(rt, 0x7020141c)(rt, ctx);
-}
-
-void recomp_ge_os_initialize(Runtime *rt, MipsContext *ctx) {
-    recomp_game_require(!initialized, "GoldenEye repeated startup", ctx->pc);
-    initialized = true;
-    if (ge_initialize_services)
-        ge_initialize_services(rt);
-    recomp_os_initialize(rt, ctx);
-}
-
-void recomp_ge_prepare_context(Runtime *rt, MipsContext *ctx) {
-    /* CPU Context/Wired registers select the original exception handler.
-     * No CPU exceptions execute in the native runtime. The startup driver
-     * installs a native resolver for the 0x7f... game page cache. */
-    (void)rt;
-    (void)ctx;
-}
-
-void recomp_ge_tlb_hi(Runtime *rt, MipsContext *ctx) {
-    unsigned index = (unsigned)mips_reg_a0(ctx);
-    recomp_game_require(index < 32, "GoldenEye TLB index invalid", index);
-    RecompPageMapping *m = &rt->page_mappings[index];
-    mips_reg_v0(ctx) = mips_s32(m->installed ? m->virtual_base : 0x80000000);
-}
-
-void recomp_ge_vi_repeat_line(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    recomp_game_require((uint8_t)mips_reg_a0(ctx) == 0, "GoldenEye repeated VI line requires native support", ctx->pc);
+    initialize_services(rt);
 }
 
 /* __scMain waits on OSSched.interruptQ. Its retrace handler normally drains
@@ -209,7 +180,6 @@ int main(int argc, char **argv) {
     rt.prepare_call = goldeneye_pager_prepare_call;
     rt.section_loaded[BOOT_GAME_SECTION] = true;
     goldeneye_input_init(&rt);
-    ge_initialize_services = initialize_services;
     MipsContext boot = {.fcr31 = 0x01000800};
     boot.gpr[31] = mips_s32(0xf0000000);
     recomp_lookup(&rt, BOOT_ENTRY)(&rt, &boot);

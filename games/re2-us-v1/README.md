@@ -67,9 +67,12 @@ python3 tools/build.py re2-us-v1 --release --wasm
 ## Loading model
 
 IPL maps cartridge `0x1000..0x14420` to `0x80000480..0x800138a0`.
-Startup clears boot BSS through `0x80018a80`, disables CPU memory watchpoints,
-and initializes libultra. The native watch helper accepts only disabled requests
-and fails if any watchpoint enable bit is set.
+Startup clears boot BSS through `0x80018a80` and initializes libultra. The
+shared debugger skip handles the boot routine that writes WatchLo and WatchHi.
+The translated audio allocator runs its original 16-byte cache-line loop.
+`CACHE 0x0d` translates each line address. The CPU and audio backend share
+the same RAM, so allocating a cache line requires no data copy.
+[VR4300 cache operations, pp. 404–405](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=404)
 
 `OVERLAYTABLENUMC` is at cartridge `0x12cd0` / RAM `0x80012150`.
 The 16-byte record at `0x12ce0` gives cartridge `0x14420`, compressed size

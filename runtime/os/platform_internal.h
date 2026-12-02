@@ -21,13 +21,13 @@ struct RecompPlatform {
     AiBuffer ai_buffers[2];
     RecompAiOutput ai_output;
     uint64_t ai_pending_events;
-    bool initialized, pi_created;
+    bool initialized, pi_created, pi_request_pending;
+    uint32_t pi_access_queue, pi_request;
     uint32_t vi_queue, vi_message, pi_queue, mode_ctrl;
     uint64_t next_vi, retrace_phase;
     uint32_t *code_received;
     uint8_t *sram;
-    uint8_t *flash;
-    const char *flash_path;
+    struct FlashRam *flash;
     uint32_t flash_handle, flash_version;
 };
 
@@ -51,7 +51,11 @@ static inline bool recomp_flash_matches_handle(const RecompPlatform *p, uint32_t
     return p->flash && handle && handle == p->flash_handle && base == UINT32_C(0xa8000000);
 }
 
-void recomp_flash_dma_read(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size);
+enum { FLASH_CART_BASE = 0x08000000, FLASH_COMMAND_OFFSET = 0x10000 };
+
+uint32_t recomp_flash_read_word(Runtime *rt, uint32_t offset);
+void recomp_flash_write_word(Runtime *rt, uint32_t offset, uint32_t value);
+void recomp_flash_dma(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size, bool write);
 void recomp_ai_poll(Runtime *rt);
 void recomp_pi_service(Runtime *rt);
 bool recomp_pi_rom_range(Runtime *rt, uint32_t *offset, uint32_t bytes);

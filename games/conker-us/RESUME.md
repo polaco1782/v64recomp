@@ -271,13 +271,16 @@ use independent FR=1 floating-point registers.
 
 ## Adapter details
 
-`main.c` handles boot TLB, polled ROM reads, guest services and demand paging.
+`main.c` handles boot TLB, guest services and demand paging. The translated
+polled read routine uses PI_STATUS and the cartridge base at `0x80000308`.
 Boot maps `0x10000000` to physical zero, with an absent odd 4 MiB half. Services
 initialize after BSS clear at `0x10022790`. First `osStartThread` retires the host
 boot context and enters the actual scheduler. Main entry is `0x15007830`.
 
-The pager uses the original guest allocators/cache (initially 235 slots), not a
-flat copy over the heap. Management table `0x80043b40`, cache base `0x8003be74`,
+The translated cache initializer at `0x10005b04` reserves two wired TLB slots,
+requests storage from the game allocator (initially 235 slots), and retries
+with the previous slot count on allocation failure. It then allocates the
+page bitmap. Management table `0x80043b40`, cache base `0x8003be74`,
 slot count halfword `0x8003be78`, bitmap pointers `0x8003be70/7c`, ROM offset table
 `0x800354fc`. It checks offsets against the pinned cartridge, inflates only the
 requested page, updates guest mappings/ages and reproduces eviction. Game data

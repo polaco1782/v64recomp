@@ -39,8 +39,12 @@ and descriptor addresses matched cxd4 across all of RDRAM after each task.
 Desktop controls and native audio are unchanged.
 
 Native GLES Debug ran the 3,200-frame new-file replay through the title, name
-entry, file selection and opening story. Release completed a 600-frame startup
-run. Both browser configurations rendered the title sequence in Chromium.
+entry, file selection and opening story. Creating a file on a fresh FlashRAM
+image exercised five sector erases and 640 page programs through the shared
+PI service. A second process reopened the named slot and reached the opening
+story with the same 128 KiB save image byte for byte. Release completed a
+600-frame startup run. Both browser configurations rendered the title sequence
+in Chromium.
 
 ## Desktop controls
 

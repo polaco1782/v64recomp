@@ -1,24 +1,29 @@
 #include "acclaim_pager.h"
 #include "game_config.h"
 
-static bool page_mapped(const Runtime *rt, uint32_t address) {
-    for (unsigned i = 0; i < 32; i++) {
-        const RecompPageMapping *m = &rt->page_mappings[i];
-        if (!m->installed || address < m->virtual_base ||
-            (uint64_t)address >= (uint64_t)m->virtual_base + 2 * m->page_size)
-            continue;
-        unsigned half = (address - m->virtual_base) / m->page_size;
-        if (m->physical[half] != UINT32_MAX)
-            return true;
-    }
-    return false;
+/* VM_Initialize loads the executable bank before wiring slot zero. Validate
+ * the cartridge bytes on every installation, including a remap from an alias. */
+void acclaim_check_executable_mapping(Runtime *rt, unsigned index) {
+    const RecompPageMapping *m = &rt->page_mappings[index];
+    if (index == 0)
+        rt->section_loaded[BOOT_VIRTUAL_SECTION] = false;
+    if (!m->installed || m->virtual_base != BOOT_VIRTUAL_ADDRESS ||
+        (!m->global && m->asid != (uint8_t)rt->tlb_entry_hi) || m->physical[0] == UINT32_MAX)
+        return;
+    if (index != 0 || m->page_size != BOOT_VIRTUAL_PAGE_SIZE ||
+        m->physical[0] != (BOOT_VIRTUAL_LOAD_ADDRESS & 0x1fffffff) || m->physical[1] != BOOT_VIRTUAL_ODD_PHYSICAL)
+        recomp_fail("Acclaim executable bank mapping mismatch", m->virtual_base);
+    for (uint32_t i = 0; i < BOOT_VIRTUAL_LOAD_SIZE; i++)
+        if (recomp_load8(rt, BOOT_VIRTUAL_LOAD_ADDRESS + i) != rt->rom[BOOT_VIRTUAL_ROM_OFFSET + i])
+            recomp_fail("Acclaim executable bank differs from ROM", BOOT_VIRTUAL_ADDRESS + i);
+    rt->section_loaded[BOOT_VIRTUAL_SECTION] = true;
 }
 
 /* The Acclaim VM reserves 4 KiB pages for assets. Deliver a miss through
  * the guest's OS_EVENT_FAULT so its own reader, DMA and eviction code run. */
 bool acclaim_resolve_address(Runtime *rt, uint32_t address, size_t bytes, bool write, uint32_t *physical) {
     (void)physical;
-    if (address < BOOT_VM_ASSET_BASE || address >= 0x10000000 || page_mapped(rt, address))
+    if (address < BOOT_VM_ASSET_BASE || address >= 0x10000000 || recomp_probe_tlb(rt, address) != UINT32_MAX)
         return false;
     uint32_t page = address >> 12, region = BOOT_VM_REGION_LIST;
     bool owned = false;
@@ -50,7 +55,7 @@ bool acclaim_resolve_address(Runtime *rt, uint32_t address, size_t bytes, bool w
     if (!recomp_event_post(rt, 12))
         recomp_fail("Acclaim fault event FIFO full", address);
     recomp_thread_stop(rt, object);
-    if (!page_mapped(rt, address))
+    if (recomp_probe_tlb(rt, address) == UINT32_MAX)
         recomp_fail("Acclaim pager resumed without mapping the faulting address", address);
     /* Let the shared runtime translate the address using the new mapping. */
     return false;

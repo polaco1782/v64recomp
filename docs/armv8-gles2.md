@@ -179,13 +179,13 @@ menus render at 1760x1320. The window starts at 1280x960 and can be resized.
 | `--ssr` | F9 | Screen-space reflections trace visible geometry on upward-facing surfaces. |
 | `--rt-reflections` | Launch option | Quake 64 single-player floors reflect static level geometry, including off-screen walls and ceilings. |
 | `--torch-lights` | F2 | Quake and Ocarina of Time flames add localized light to nearby visible surfaces. |
-| `--torch-shadows` | F1 | Start torch lighting with scene and player shadows. F1 toggles both kinds of shadow. |
+| `--torch-shadows` | Shift+F2 | Start torch lighting with scene and player shadows. Shift+F2 toggles both kinds of shadow. |
 
 Launch Quake with `./build/quake-us-release/bin/quake-us --ssao --ssr --torch-shadows`
 to compare the effects during gameplay. On WebGL use
 `?ssao=1&ssr=1&torch-shadows=1`. Each option starts its effect enabled.
 Launching with any effect enables the depth attachment and the F3/F9 controls.
-Launching with either torch option enables F1 and F2 in a supported game. To see reflections
+Launching with either torch option enables Shift+F2 and F2 in a supported game. To see reflections
 in Conker's opening sequence, launch `./build/conker-us-release/bin/conker-us --ssr`
 and watch the wooden floor beneath the N64 logo.
 
@@ -205,7 +205,7 @@ The player also blocks light using a small set of rounded body segments.
 Link's segments follow the animated head, torso, arms and legs. Quake fits a
 standing head, torso and legs to the local player's collision hull and heading.
 This lets a torch behind the first-person camera cast a shadow onto the floor
-ahead. Use F1 with either torch launch option to see the difference.
+ahead. Use Shift+F2 with either torch launch option to see the difference.
 
 The renderer records visible triangle depth alongside the color buffer. SSAO
 samples six screen directions. Its normal estimate checks which neighboring

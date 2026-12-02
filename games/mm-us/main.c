@@ -38,17 +38,6 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     return task->words[0] == 2 ? recomp_audio_submit(audio, task) : recomp_renderer_submit(renderer, task);
 }
 
-uint32_t recomp_mm_sp_status(Runtime *rt, uint32_t address) {
-    recomp_game_require(address == UINT32_C(0xa4040010), "unexpected Majora's Mask SP status address", address);
-    return recomp_task_sp_status(rt);
-}
-
-void recomp_mm_halt_sp(Runtime *rt, uint32_t address, uint32_t command) {
-    recomp_game_require(address == UINT32_C(0xa4040010), "unexpected Majora's Mask SP halt address", address);
-    recomp_game_require(command == 2, "unexpected Majora's Mask SP halt command", command);
-    recomp_task_halt_sp(rt);
-}
-
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

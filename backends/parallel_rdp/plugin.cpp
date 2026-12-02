@@ -150,7 +150,7 @@ void *create(const RecompRdpCreateInfo *info) {
             if (!s->display)
                 s->display = SDL_CreateRenderer(s->window, -1, SDL_RENDERER_SOFTWARE);
         }
-        s->controls = recomp_sdl_input_create(s->window);
+        s->controls = recomp_sdl_input_create(s->window, info);
         if (!s->display || !s->controls) {
             std::fprintf(stderr, "paraLLEl-RDP: SDL presentation setup failed: %s\n", SDL_GetError());
             return nullptr;

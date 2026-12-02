@@ -51,17 +51,38 @@ descriptor for game-specific recognition and a descriptor with physical
 pointers for the compiled RSP program. A later TLB change cannot redirect
 these transfers.
 
-The checked `__osProbeTLB` looks up installed global mappings and returns the
-physical address or `-1` for a miss or an invalid page half. `osVirtualToPhysical`
-also handles direct aliases and can resolve addresses through a port's pager.
+The checked `__osProbeTLB` returns the physical address of a valid page in
+the current address space. Global mappings match every ASID. A miss or an
+invalid half returns `-1`. `osVirtualToPhysical` also handles direct aliases
+and can resolve addresses through a port's pager. The standard `osMapTLB`
+takes an ASID or `-1` for a global mapping. The SN64 version in Shadow Man,
+Turok 2 and Turok 3 takes the EntryLo global, valid and dirty bits instead.
+CPU stores check the dirty bit. DMA translates its starting address and then
+uses the physical bus.
+Conker and Perfect Dark share a range invalidator that visits slots from the
+high index down through the low index and preserves the active EntryHi.
 The SDK invalidation loop that starts at index 30 preserves slot 31 for RDB.
 [Nintendo R4300 definitions](https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/header/R4300.htm)
 
-The checked `osMapTLBRdb` routines use `recomp_os_skip`. On development
-hardware the SDK maps the 4 KiB page at `0xc0000000` to the debug port at
-physical address `0x80000000`, normally in slot 31. GoldenEye uses slot 0
-and Perfect Dark uses slot 1. The skipped call leaves the guest TLB untouched.
-[Nintendo development-board registers](https://ultra64.ca/files/documentation/online-manuals/man/n64man/u64/u64.html#rdb-registers)
+Conker and GoldenEye run their original instructions to reserve two wired
+TLB slots and clear the Context page-table base. Translated word transfers
+also support EntryHi, including ASID changes. On a GoldenEye page refill the
+runtime records the faulting virtual page in Context and EntryHi and selects
+an unwired slot. Replacement advances once per native refill.
+[VR4300 Wired register](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=150)
+[VR4300 Context register](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=163)
+
+Resident Evil 2 and The World Is Not Enough run the same translated cache
+allocation loop. Each iteration resolves one 16-byte RAM line, including
+the iteration in which the loop exits. The original instructions compute
+the address returned in `v0`. The coherent RAM backend needs no cache fill.
+[VR4300 cache operations, pp. 404–405](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=404)
+
+The SDK development-port mapper `osMapTLBRdb` uses `recomp_os_skip`.
+Guest TLB queries still read the mappings installed by the game.
+`__osGetTLBHi` returns the selected slot's virtual tag and ASID, including the
+SDK's `0x80000000` tag after invalidation. Its indexed read also makes that
+ASID current, so subsequent probes and cached RAM accesses use it.
 
 Ocarina of Time’s two checked regional 64DD manager entries return
 `LEO_ERROR_DEVICE_COMMUNICATION_FAILURE` (`0x29`) when the drive probe finds
@@ -90,11 +111,35 @@ for the SDK’s SI access queue. Duke Nukem 64’s release waits for space when
 the queue already holds a token. Zero Hour’s long writes also preserve the
 SDK’s per-block timer delay.
 
-Majora's Mask uses checked native FlashRAM initialization and chip
-identification. Array reads use the shared PI queue. Reads crossing a
-FlashRAM bank consume each intermediate PI completion and leave the final
-completion for the caller. The game's save worker commits each sector erase
-and page program as one atomic update to its 128 KiB save image.
+The native PI manager initializes the SDK's single-token access queue when
+its initialization flag is clear. Programmed I/O and managed DMA share this
+queue. The manager dequeues a DMA request before waiting for the token. Once
+the bus is available it copies the data, posts completion and returns the
+token. A later high-priority request can move ahead of queued requests while
+the manager retains the request it already accepted.
+
+## FlashRAM saves
+
+Majora's Mask runs its original save worker against shared libultra handlers
+for identification, array reads, status, chip and sector erasure, write-buffer
+DMA and page programming. The generator checks each SDK body and its linked
+callees against the cartridge.
+
+Array reads use the shared PI queue. Reads crossing a bank consume the
+intermediate completions and leave the final message for the caller. A
+zero-page read posts one completion without accessing the data buffer.
+
+PI write DMA loads a 128-byte staging buffer. Programming clears bits in the
+selected page. An erase restores a 16 KiB sector or the whole 128 KiB chip to
+`0xff`. Each completed command updates the save image atomically. A failed
+host write leaves the previous image intact and clears the operation's success
+bit in the status register.
+
+The device models an MX29L1100 with an 85 ms erase and a 3.5 ms page program
+measured on the guest clock. Blocking SDK calls poll using guest timers and
+message queues. The Through variants return after issuing the erase and
+`osFlashCheckEraseEnd` reports whether it is still busy.
+[Chip model and timing reference](https://github.com/ares-emulator/ares/blob/master/ares/n64/cartridge/flash.cpp)
 
 ## Controller Pak saves
 
@@ -186,12 +231,13 @@ or `PFS_ERR_DEVICE` for another accessory. Perfect Dark also uses native bank
 selection and block transfers, including the SDK's retry when a Pak changes.
 Accessing a Game Boy cartridge requires a Transfer Pak device backend.
 
-The checked Rumble Pak calls drive the SDL gamepad used by port 1 when it
-supports vibration and the port's Pak slot is free. A configured Controller
-Pak keeps its slot for saves. Controller queries report the attached
-accessory, and a gamepad replacement requires a fresh `osMotorInit`.
-The raw SI fallback supports the same motor and detection commands. Debug
-input replays disable host rumble so accessory discovery stays deterministic.
+Port 1 automatically uses a vibration-capable SDL gamepad when the accessory
+slot is free. Press F1 to plug or unplug a Rumble Pak, including when playing
+with the keyboard. Inserting it temporarily replaces a configured Controller
+Pak. Unplugging it restores that Pak and its saves. A newly inserted or
+replaced Rumble Pak requires a fresh `osMotorInit`. Both SDK calls and raw SI
+motor writes print `rumble!` on start and the elapsed milliseconds on stop
+or removal. Debug input replays keep live accessory changes disabled.
 
 Majora's Mask's checked voice setup, gain, dictionary commands, word validation
 and recognition results use native hooks. The block transfers and channel reset
@@ -265,11 +311,12 @@ The task service retains the SP status bits across graphics, audio and JPEG
 programs. The SDK task loader clears the yield, yielded and task-done signals
 and enables break interrupts. Each compiled RSP program receives those bits
 and publishes its final status when it halts. The shared `__osSpGetStatus`
-and `__osSpSetStatus` overrides use this state for the four command words
-found in the task and fault routines. `osSpTaskYielded` reads the yielded
+and `__osSpSetStatus` overrides and direct SP_STATUS word accesses share this
+state. Supported writes prepare or start a task, request a yield, halt the SP,
+or apply the fault handler’s halt and signal commands. `osSpTaskYielded` reads the yielded
 signal and updates the guest task flags only when the yield-request signal is
-set. Ocarina of Time and Majora’s Mask read status directly in their fault
-displays through checked game-profile hooks.
+set. Ocarina of Time and Majora’s Mask read SP_STATUS directly in their fault
+displays.
 
 The checked `__osSpRawStartDma` transfers between the retained SP banks and
 physical RDRAM on the owner thread. It translates the initial CPU address once
@@ -286,9 +333,13 @@ and resume, the alternate idle-loop entry, RDB initialization and sends, and
 the kernel debugger packet handlers. Void calls preserve the guest registers.
 For calls with a result, the fingerprint's `skip_return` sets the guest return
 value. Register queries return zero, and `__osRdbSend` returns the byte count
-from `a1` so SDK send loops can finish. Nightmare Creatures also skips the
-checked RMON data, fault, word-send and flush routines. This removes the SP
-readback used to supply debugger packets.
+from `a1` so SDK send loops can finish. Both games skip the RMON word-send
+and flush routines. Nightmare Creatures also skips the data and fault packet
+routines. Super Mario 64 skips its kernel debugger packet handler.
+The checked CPU watch-register setters also use `recomp_os_skip`. The SDK
+WatchLo query reports zero for the disabled watchpoint.
+The shared `osSetEventMesg` ignores RDB event registrations 15 through 22.
+The scheduler stores the 15 standard event bindings.
 [Nintendo SDK RDB buffer API](https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/os/osInitRdb.htm)
 
 SDL playback runs asynchronously.

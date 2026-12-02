@@ -1,10 +1,5 @@
 #include "rdp.h"
-#include "hq2x.h"
-#include <stdlib.h>
-#include <string.h>
 #include <math.h>
-
-_Static_assert(sizeof(Color) == sizeof(uint32_t), "HQ2x requires tightly packed RGBA8 pixels");
 
 /* RGBA32 splits RG and BA across TMEM's two banks. On odd lines the
  * two 32-bit halves of each 64-bit word exchange places. */
@@ -33,7 +28,6 @@ void software_rdp_load(SoftwareRdp *s, Tile *t, uint32_t w0, uint32_t w1) {
     TextureTransfer dma = rdp_texture_transfer(s->image.width, s->image.size, t->siz, w0, w1);
     if (!dma.rows || !s->image.width)
         return;
-    s->prepared_tiles = 0; /* Tiles and their palettes can alias any updated TMEM words. */
     if (op == 0x33) {
         unsigned dxt = w1 & 4095;
         for (unsigned i = 0; i < dma.row_bits / 8; i++) {
@@ -89,84 +83,18 @@ static Color decode_texel(const SoftwareRdp *s, const Tile *t, unsigned x, unsig
     return (Color){{intensity, intensity, intensity, alpha}};
 }
 
-/* Clamp precedes mask/mirror in the guest sampler. The decoded image only
- * needs the part of that range reachable by a sample. */
-static unsigned tile_extent(unsigned extent, unsigned mode, unsigned mask) {
-    if (!mask)
-        return extent;
-    unsigned period = 1u << mask;
-    return (mode & 2) && extent < period ? extent : period;
-}
-
-static unsigned clamp_extent(unsigned low, unsigned high) {
-    return high < low ? 1 : 1 + (high - low) / 4;
-}
-
-void software_rdp_prepare_tile(SoftwareRdp *s, unsigned tile) {
-    unsigned bit = 1u << tile;
-    if (s->prepared_tiles & bit) {
-        if (s->bindings[tile])
-            s->bindings[tile]->last_used = ++s->texture_clock;
-        return;
-    }
-    s->prepared_tiles |= bit;
-    s->bindings[tile] = NULL;
-    const Tile *t = &s->tiles[tile];
-    unsigned extent_s = clamp_extent(t->sl, t->sh), extent_t = clamp_extent(t->tl, t->th);
-    unsigned width = tile_extent(extent_s, t->cs, t->ms);
-    unsigned height = tile_extent(extent_t, t->ct, t->mt);
-    unsigned count = width * height;
-    if (count > SOFTWARE_TILE_TEXELS)
-        return;
-    bool wrap_s = t->ms && !(t->cs & 1) && (!(t->cs & 2) || extent_s > width);
-    bool wrap_t = t->mt && !(t->ct & 1) && (!(t->ct & 2) || extent_t > height);
-    for (unsigned y = 0; y < height; y++)
-        for (unsigned x = 0; x < width; x++)
-            s->decoded[y * width + x] = decode_texel(s, t, x, y);
-
-    /* Cache by the actual decoded colors. Identical tiles can be reloaded at
-     * different addresses, and a palette update can recolor unchanged indices. */
-    size_t bytes = count * sizeof(uint32_t);
-    SoftwareTexture *slot = &s->textures[0];
-    for (unsigned i = 0; i < SOFTWARE_TEXTURE_SLOTS; i++) {
-        SoftwareTexture *entry = &s->textures[i];
-        if (entry->width == width && entry->height == height && entry->wrap_s == wrap_s && entry->wrap_t == wrap_t &&
-            !memcmp(entry->pixels, s->decoded, bytes)) {
-            entry->last_used = ++s->texture_clock;
-            s->bindings[tile] = entry;
-            return;
-        }
-        if (entry->last_used < slot->last_used)
-            slot = entry;
-    }
-    uint32_t *pixels = realloc(slot->pixels, bytes * 5);
-    if (!pixels)
-        return;
-    for (unsigned i = 0; i < 8; i++)
-        if (s->bindings[i] == slot) {
-            s->bindings[i] = NULL;
-            s->prepared_tiles &= ~(1u << i);
-        }
-    memcpy(pixels, s->decoded, bytes);
-    recomp_hq2x((const uint8_t *)s->decoded, width, height, wrap_s, wrap_t, pixels + count);
-    *slot = (SoftwareTexture){pixels, width, height, wrap_s, wrap_t, ++s->texture_clock};
-    s->bindings[tile] = slot;
-}
-
-static float tile_coord(float coord, unsigned shift, unsigned lo) {
+/* Shift to tile-local texels, then apply clamp before the mask and mirror. */
+static unsigned tile_coord(float coord, unsigned shift, unsigned low, unsigned high, unsigned mode, unsigned mask) {
     if (shift)
         coord = ldexpf(coord, shift <= 10 ? -(int)shift : 16 - (int)shift);
-    return fminf(16777215, fmaxf(-16777216, coord - lo * 0.25f));
-}
-
-static unsigned address_coord(int pos, unsigned extent, unsigned mode, unsigned mask, unsigned scale) {
+    int pos = (int)floorf(fminf(16777215, fmaxf(-16777216, coord - low * 0.25f)));
     if (!mask || (mode & 2)) {
-        int last = (int)(extent * scale) - 1;
+        int last = high < low ? 0 : (int)((high - low) / 4);
         pos = pos < 0 ? 0 : pos > last ? last : pos;
     }
     unsigned value = (unsigned)pos;
     if (mask) {
-        unsigned period = (1u << mask) * scale;
+        unsigned period = 1u << mask;
         if ((mode & 1) && (value & period))
             value = ~value;
         value &= period - 1;
@@ -175,40 +103,7 @@ static unsigned address_coord(int pos, unsigned extent, unsigned mode, unsigned 
 }
 
 Color software_rdp_sample(const SoftwareRdp *s, const Tile *t, float u, float v) {
-    float x = tile_coord(u, t->ss, t->sl), y = tile_coord(v, t->st, t->tl);
-    unsigned w = clamp_extent(t->sl, t->sh), h = clamp_extent(t->tl, t->th);
-    const SoftwareTexture *image = s->bindings[t - s->tiles];
-    /* Copy-cycle rectangles transfer exact guest texels. */
-    if (!image || ((s->high >> 20) & 3) >= 2)
-        return decode_texel(s, t, address_coord((int)floorf(x), w, t->cs, t->ms, 1),
-                            address_coord((int)floorf(y), h, t->ct, t->mt, 1));
-
-    const uint32_t *enhanced = image->pixels + image->width * image->height;
-    unsigned stride = 2 * image->width;
-    if (!(s->high & 0x2000)) {
-        unsigned ix = address_coord((int)floorf(x * 2), w, t->cs, t->ms, 2);
-        unsigned iy = address_coord((int)floorf(y * 2), h, t->ct, t->mt, 2);
-        Color result;
-        memcpy(&result, enhanced + iy * stride + ix, sizeof(result));
-        return result;
-    }
-    /* An integer guest coordinate is the center of a native texel, halfway
-     * between the centers of its two enhanced samples on each axis. */
-    x = x * 2 + 0.5f;
-    y = y * 2 + 0.5f;
-    int ix = (int)floorf(x), iy = (int)floorf(y);
-    unsigned x0 = address_coord(ix, w, t->cs, t->ms, 2), x1 = address_coord(ix + 1, w, t->cs, t->ms, 2);
-    unsigned y0 = address_coord(iy, h, t->ct, t->mt, 2), y1 = address_coord(iy + 1, h, t->ct, t->mt, 2);
-    unsigned fx = (unsigned)((x - ix) * 256), fy = (unsigned)((y - iy) * 256);
-    const uint8_t *a = (const uint8_t *)(enhanced + y0 * stride + x0);
-    const uint8_t *b = (const uint8_t *)(enhanced + y0 * stride + x1);
-    const uint8_t *c = (const uint8_t *)(enhanced + y1 * stride + x0);
-    const uint8_t *d = (const uint8_t *)(enhanced + y1 * stride + x1);
-    Color result;
-    for (unsigned k = 0; k < 4; k++) {
-        unsigned top = a[k] * (256 - fx) + b[k] * fx;
-        unsigned bottom = c[k] * (256 - fx) + d[k] * fx;
-        result.c[k] = (uint8_t)((top * (256 - fy) + bottom * fy + 32768) >> 16);
-    }
-    return result;
+    unsigned x = tile_coord(u, t->ss, t->sl, t->sh, t->cs, t->ms);
+    unsigned y = tile_coord(v, t->st, t->tl, t->th, t->ct, t->mt);
+    return decode_texel(s, t, x, y);
 }

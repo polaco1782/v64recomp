@@ -52,7 +52,7 @@ clock. Fast camera turns and scene changes can fall back to native frames.
 
 ### Your favorite textures, in one place
 
-HQ2x smooths edges on native N64 textures by default. Set `RECOMP_GLES2_HQ2X=0`
+The GLES renderer applies HQ2x to native N64 textures by default. Set `RECOMP_GLES2_HQ2X=0`
 before launching a game to use the original texels. Texture packs take priority.
 
 Pass a Rice/GLideN64 PNG ZIP directly to the desktop game. For GoldenEye 007:
@@ -345,6 +345,7 @@ Keep these shortcuts handy while you play:
 
 | Key | What it does |
 | --- | --- |
+| **F1** | Plug or unplug the Rumble Pak on port 1. Works with keyboard or gamepad. |
 | **F7** | Toggle widescreen expansion (GLES3: only with a game-specific aspect hook, in supported scenes). |
 | **F8** | Open the desktop texture editor. |
 | **F6** | Cycle through the four-panel overview, four-panel dual-texture inspector, each diagnostic fullscreen, and the final frame. |
@@ -364,7 +365,7 @@ for the stick, A/X/Z for N64 A/B/Z, S for Start, C/V for L/R, and I/J/K/L for
 C-buttons. See the [individual control guides](#controls-that-feel-familiar)
 for the WASD layouts.
 
-On desktop, `--rdp software` draws raw RDP commands on the CPU at native resolution. It applies HQ2x to textures before drawing and to the completed frame before display. Set `RECOMP_SOFTWARE_TEXTURE_HQ2X=0` to use the frame filter alone.
+On desktop, `--rdp software` draws raw RDP commands on the CPU at native resolution. It samples native textures and applies HQ2x to the completed frame before display.
 `--rdp gles3.so` selects the GLES module and `--rdp parallel-rdp.so`
 selects paraLLEl-RDP. An optional build from the patched RT64 fork adds
 `--rdp rt64.so`. With no flag, the built-in GLES renderer is used. See

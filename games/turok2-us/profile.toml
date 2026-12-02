@@ -9,16 +9,6 @@ function_wrappers = [
   {section = ".engine", vram = 0x0020f908, size = 0xcc, sha256 = "bc808a7a46136f27fc91656991db7eb82459c6f95bfed02e8d5234805a0fc7fc", handler = "acclaim_frustum_points"},
 ]
 
-[[word_load_hooks]]
-section = ".engine"
-vram = 0x0028d380
-size = 0x38c
-sha256 = "a3084ba78799673e46e5a2db8c1038cffdeb975fdd78da3ab529530f05777f65"
-address = 0xa4600010
-sites = [
-  {pc = 0x0028d4c4, expected_word = 0x8da20000, register = 2, value = 0},
-]
-
 [game]
 name = "Turok 2: Seeds of Evil (US 1.0)"
 rom = "../../local/turok2.us.z64"
@@ -31,6 +21,8 @@ code_sections = [".boot", ".engine", ".resident", ".virtual"]
 boot_sections = [".boot", ".engine", ".resident"]
 
 [discovery]
+fallthroughs = [{section = ".boot", pc = 0x80000408, expected_word = 0x2404001e, target = 0x8000040c, resume_after_native = true, reason = "Resume after the inline SN64 TLB invalidation loop"}]
+transfers = [{section = ".boot", pc = 0x8000047c, expected_word = 0x0080f809, kind = "call", restrict_targets = true, targets = [0x0028d380]}]
 allow_registered_indirect_calls = true
 entry_inventory = "startup-entries.json"
 regions = [
@@ -286,6 +278,8 @@ vi_clock = 0x800b8900
 clock_rate = 0x80122990
 virtual_rom_offset = 0x14a000
 virtual_address = 0x00400000
+virtual_page_size = 0x40000
+virtual_odd_physical = 0x7c0000
 virtual_load_address = 0x80780000
 virtual_load_size = 0x3cae0
 
@@ -297,27 +291,6 @@ virtual_load_size = 0x3cae0
 0x80000310 = 0x17d6
 0x80000314 = 1
 0x80000318 = 0x800000
-
-[[hooks]]
-symbol = "entry_point"
-vram = 0x80000400
-kind = "replace_function"
-handler = "recomp_turok2_boot"
-expected_words = [0x3c1d803f, 0x37bdffc0, 0x2404001e, 0x40085000, 0x40840000, 0x3c098000, 0x40895000, 0x40801000, 0x40801800, 0x0, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x0, 0x1480fff1, 0x2084ffff, 0x2404001f, 0x3c05001f, 0x34a5e000, 0x3c060020, 0x24070000, 0x3c090010, 0xafa90010, 0x24080007, 0xc000122, 0xafa80014, 0x3c040029, 0x2484d380, 0x80f809, 0x0, 0x1008d, 0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0x37390018, 0x40085000, 0x40840000, 0x40852800, 0x40865000, 0x10ef0005, 0x200e0001, 0x76982, 0x1b96825, 0x10000002, 0x408d1000, 0x408e1000, 0x130f0004, 0x408e1800, 0x186982, 0x1b96825, 0x408d1800, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x3e00008, 0x0]
-
-[[hooks]]
-symbol = "turok2_map_pages"
-vram = 0x28ee40
-kind = "replace_function"
-handler = "recomp_turok2_map_pages"
-expected_words = [0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0xf84824, 0x112f0019, 0x37390018, 0x40085000, 0x40840000, 0x40852800, 0x40865000, 0x10ef0005, 0x200e0001, 0x76982, 0x1b96825, 0x10000002, 0x408d1000, 0x408e1000, 0x130f0004, 0x408e1800, 0x186982, 0x1b96825, 0x408d1800, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x3e00008, 0x0]
-
-[[hooks]]
-symbol = "turok2_unmap_page"
-vram = 0x28eec0
-kind = "replace_function"
-handler = "recomp_turok2_unmap_page"
-expected_words = [0x40085000, 0x40840000, 0x3c098000, 0x40895000, 0x40801000, 0x40801800, 0x0, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x3e00008, 0x0]
 
 # The world camera submits a float perspective at its first SDK call. A second
 # projection is the weapon. The separate five-corner transform feeds the room

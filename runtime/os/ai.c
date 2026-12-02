@@ -56,9 +56,11 @@ void recomp_ai_poll(Runtime *rt) {
 }
 
 RecompAiState recomp_ai_state(Runtime *rt) {
-    if (platform(rt)->initialized)
+    if (!rt->platform)
+        return (RecompAiState){0};
+    if (rt->platform->initialized)
         recomp_ai_poll(rt);
-    return platform(rt)->ai;
+    return rt->platform->ai;
 }
 
 bool recomp_ai_set_output(Runtime *rt, const RecompAiOutput *output) {

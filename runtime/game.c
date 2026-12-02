@@ -149,7 +149,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
                    "  --interpolate          Draw intermediate geometry on 60 Hz display ticks (experimental)\n"
-                   "  --torch-shadows        Enable torch lighting with scene and player shadows (F1 toggles shadows)\n"
+                   "  --torch-shadows        Enable torch lighting and shadows (Shift+F2 toggles shadows)\n"
                    "  --torch-lights         Light surfaces near Zelda and Quake torches (F2 toggles the effect)\n"
 #ifdef RECOMP_LEVEL_REFLECTIONS
                    "  --rt-reflections       Ray trace reflections against the loaded level geometry\n"

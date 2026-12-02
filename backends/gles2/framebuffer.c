@@ -399,8 +399,8 @@ static Surface *display_image(RecompRDPGles2 *s) {
         if (!s->ram_scanout && !state.black && s->present_address && s->surfaces[i].valid &&
             s->surfaces[i].address == s->present_address)
             return &s->surfaces[i];
-    /* Loading screens and software video may be drawn by the CPU, without an
-     * RSP color surface. Use the OS VI format and a profile-bounded extent. */
+    /* Loading screens and software video may be drawn directly into RDRAM.
+     * Prefer the game's known extent when its width matches the VI mode. */
     RecompViRegisters vi = {0};
     bool visible = !state.black && s->present_address && recomp_vi_registers(s->rt, &vi) && (vi.status & 3) >= 2;
     unsigned width = s->width, height = s->height;
@@ -410,14 +410,15 @@ static Surface *display_image(RecompRDPGles2 *s) {
         for (size_t i = 0; i < s->framebuffer_size_count; i++)
             if (s->framebuffer_sizes[i].width == width)
                 height = s->framebuffer_sizes[i].height;
-        /* Software-only modes have no RDP color image to establish height.
-         * VI vertical start/end are half-lines and the scale has ten fraction bits. */
-        if (!height && s->ram_scanout) {
-            unsigned lines = (vi.v_start & 1023) - ((vi.v_start >> 16) & 1023);
-            height = (lines * (vi.y_scale & 4095) + 2047) / 2048;
+        /* Before the first RDP color image, the SDK may already be displaying
+         * a CPU framebuffer. VI vertical start and end are in half-lines. */
+        if (!height) {
+            unsigned start = (vi.v_start >> 16) & 1023, end = vi.v_start & 1023;
+            if (end > start)
+                height = ((end - start) * (vi.y_scale & 4095) + 2047) / 2048;
         }
         if (!width || width > 1024 || !height || height > 1024)
-            recomp_fail("GLES2 VI width is not in the game's framebuffer profile", width);
+            recomp_fail("invalid GLES2 VI framebuffer extent", width);
     }
     Surface *image = &s->cpu_image;
     if (image->valid && (image->width != width || image->height != height))

@@ -32,15 +32,6 @@ static void verify_main(Runtime *rt) {
     main_loaded = true;
 }
 
-/* The complete ROM helper writes WatchLo=a0, WatchHi=0. All three enable
- * bits must be clear: native execution has no enabled guest memory watchpoint.
- * Refuse enabled requests instead of silently discarding a debug exception. */
-void recomp_re2_disable_watch(Runtime *rt, MipsContext *ctx) {
-    (void)rt;
-    recomp_game_require(((uint32_t)mips_reg_a0(ctx) & 7) == 0, "RE2 enabled CPU watchpoints require native support",
-                        ctx->pc);
-}
-
 void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
     bool handoff = recomp_thread_id(rt, 0) == -1;
     if (handoff)
@@ -49,21 +40,6 @@ void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
     recomp_os_start_thread(rt, ctx);
     if (handoff)
         recomp_thread_stop(rt, BOOT_BOOT_OBJECT);
-}
-
-void recomp_re2_cache_allocate(Runtime *rt, MipsContext *ctx) {
-    uint32_t start = (uint32_t)mips_reg_a0(ctx), end = (uint32_t)mips_reg_a1(ctx);
-    /* Its unsigned comparison happens after the first increment/CACHE. The
-     * audio allocator also calls it with end < start; that still touches just
-     * one line and returns start + 16. */
-    uint64_t bytes = end > start ? ((uint64_t)end - start + 15) & ~UINT64_C(15) : 16;
-    recomp_game_require(bytes <= BOOT_RAM_SIZE && (uint64_t)start + bytes <= UINT32_MAX,
-                        "invalid RE2 cache allocation range", start);
-    (void)recomp_ram_address(rt, start, bytes);
-    /* CACHE 0x0d creates exclusive D-cache lines. Host RAM is already coherent;
-     * it neither zeroes bytes nor writes data. Preserve the loop's GPR results. */
-    mips_reg_v0(ctx) = mips_s32(start + (uint32_t)bytes);
-    mips_reg_at(ctx) = 0;
 }
 
 static uint64_t guest_time(void *opaque) {

@@ -51,6 +51,33 @@ roots = [
   {name = "live_803899b0", vram = 0x803899b0, section = ".SM"},
   # ROM-verified function roots.
   {name = "live_8038bcf0", vram = 0x8038bcf0, section = ".lair"},
+  # ROM-verified function roots.
+  {name = "live_8029b85c", vram = 0x8029b85c, section = ".core2"},
+  {name = "live_802af164", vram = 0x802af164, section = ".core2"},
+  {name = "live_802cca7c", vram = 0x802cca7c, section = ".core2"},
+  {name = "live_802ccbc8", vram = 0x802ccbc8, section = ".core2"},
+  {name = "live_8031f01c", vram = 0x8031f01c, section = ".core2"},
+  {name = "live_80324aa4", vram = 0x80324aa4, section = ".core2"},
+  {name = "live_8035cf1c", vram = 0x8035cf1c, section = ".core2"},
+  {name = "live_80360828", vram = 0x80360828, section = ".core2"},
+  {name = "live_80386ef0", vram = 0x80386ef0, section = ".BGS"},
+  {name = "live_80387520", vram = 0x80387520, section = ".MMM"},
+  {name = "live_80387748", vram = 0x80387748, section = ".MMM"},
+  {name = "live_80387a44", vram = 0x80387a44, section = ".BGS"},
+  {name = "live_8038b3f0", vram = 0x8038b3f0, section = ".MMM"},
+  {name = "live_8038b790", vram = 0x8038b790, section = ".MMM"},
+  {name = "live_8038cee8", vram = 0x8038cee8, section = ".BGS"},
+  {name = "live_8038de5c", vram = 0x8038de5c, section = ".BGS"},
+  {name = "live_8038e034", vram = 0x8038e034, section = ".BGS"},
+  {name = "live_8038ead0", vram = 0x8038ead0, section = ".BGS"},
+  {name = "live_8038eb8c", vram = 0x8038eb8c, section = ".BGS"},
+  {name = "live_8038eea4", vram = 0x8038eea4, section = ".BGS"},
+  {name = "live_8038f06c", vram = 0x8038f06c, section = ".BGS"},
+  {name = "live_8038f6a4", vram = 0x8038f6a4, section = ".BGS"},
+  {name = "live_8038fbf8", vram = 0x8038fbf8, section = ".BGS"},
+  {name = "live_8038fcb0", vram = 0x8038fcb0, section = ".BGS"},
+  {name = "live_8038fd10", vram = 0x8038fd10, section = ".BGS"},
+  {name = "live_8038fd9c", vram = 0x8038fd9c, section = ".BGS"},
 ]
 # ROM-verified callback arguments and a representative indirect consumer.
 callback_parameters = [

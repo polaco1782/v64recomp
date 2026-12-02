@@ -96,11 +96,6 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     return true;
 }
 
-uint32_t recomp_oot_fault_sp_status(Runtime *rt, uint32_t address) {
-    recomp_game_require(address == UINT32_C(0xa4040010), "unexpected fault display SP address", address);
-    return recomp_task_sp_status(rt);
-}
-
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

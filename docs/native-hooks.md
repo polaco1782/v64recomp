@@ -44,7 +44,7 @@ Addresses are discovered from the ROM and are not stored in the catalog.
 
 The catalog covers standard OS services for threads, queues, events, clocks,
 timers, VI/PI/AI, framebuffer queries, controller input/channel selection,
-EEPROM, Controller/Rumble Pak absence, RSP tasks, cache operations and
+EEPROM, Controller Pak storage, Rumble Pak detection and motor control, RSP tasks, cache operations and
 address translation. It also contains `memcpy`, `memset`, `bcopy`, `bzero`,
 `bcmp`, `strlen` and `strchr`. Verified compiler/link variants share the same
 native service; adding a variant does not require a game-specific binding.
@@ -73,8 +73,12 @@ the catalog entry there as well. Keep this rule for future game additions.
 
 Game TOML `hooks` entries take precedence at their explicit address. Reserve
 them for game-specific customization and special game or hardware behavior.
-For example, GoldenEye and Shadow Man retain their custom cache/TLB and startup
-adapters. Existing fingerprints still validate those overrides.
+For example, GoldenEye and Shadow Man supply their own demand-paging adapters.
+Shadow Man and Turok 2/3 use shared SDK handlers for TLB mapping and
+invalidation. The original SN64 boot code sets up the stack, calls the
+mapper and jumps to the game's entry. The profile's `resume_after_native`
+fallthrough resumes at the instruction following the fully fingerprinted
+inline invalidation loop. The loop falls through without a link register.
 
 When other functions share an SDK routine's complete body, the catalog can
 require `rom_locations` as well as the fingerprint. Each location records the
@@ -82,32 +86,26 @@ pinned cartridge SHA-1, discovery section and entry address. The four retail
 `osSyncPrintf` bindings use these checks because the same argument-spilling
 stubs also appear at unrelated entries.
 
-Keep inline hardware accesses owned by a game in its `profile.toml`.
-Each `[[word_load_hooks]]` entry verifies the containing function's size and
-SHA-256 and the exact instruction, address and register for each site. A hook
-can check a fixed address and value in generated game code or pass the
-effective address to a game handler. A group with a `store_handler` passes the
-effective address and the low 32 bits of the source register to that handler
-for each checked `sw`. Majora's Mask uses this to halt an SP task while its
-translated scheduler handles the queue and completion messages. Branch-likely
-delay slots execute on the taken path. Duke, Perfect Dark and Conker read the shared audio queue length
-from their respective audio managers. Conker also reads a cartridge integrity
-word and executes the original comparison. Bad Apple's pinned movie sequences
-submit PCM and RDP work directly.
+Translated word loads from AI_LEN and SP_STATUS read the same audio DMA length
+and task status as the corresponding libultra calls. Writes to SP_STATUS apply
+the task service's status commands. Cartridge transfers complete synchronously,
+so PI_STATUS reads return idle and reset or interrupt-clear writes complete
+immediately. These register accesses use the shared CPU memory path in both
+direct-mapped segments. Direct cartridge reads, including Conker's polled reads
+and integrity check, use the attached ROM.
 
-Native cartridge transfers complete before guest execution resumes.
-`osPiGetStatus` therefore returns zero. For SDK-owned inline polls and acknowledgements,
-`constant_word_accesses` in `tools/symbols.json` binds individual instructions
-after matching the complete owner. Conker, Shadow Man and Turok 2 declare
-their own PI polls in their game profiles. At execution the generated C checks the
-effective address. A load returns the recorded word. A store checks the
-recorded value and completes without updating a register. A store marked
-`discard` checks the address and accepts any word. Branch and delay slot rules
-apply to both. The shared CPU memory path has no PI register map.
+For game-specific operations, a `[[word_load_hooks]]` group can still bind a
+checked instruction to an adapter. It verifies the containing function's size
+and SHA-256, the instruction and its registers. A load handler receives the
+effective address. A store handler also receives the low 32 bits of the source
+register. Branch-likely delay slots run only on the taken path. Bad Apple's
+pinned movie sequences use adapters to submit PCM and RDP work.
 
-The checked `__osLeoInterrupt` bodies use the same absent-drive values as raw PI
-reads for the two disk ASIC registers they access. Writes to the unpopulated
-buffer-manager register are discarded. The SDK's interrupt flow stays translated.
+The catalog uses `constant_word_accesses` for the two absent-drive registers
+read by `__osLeoInterrupt`. Each checked load validates the effective address
+and supplies the same word as a raw PI read. A store marked `discard` checks
+the address and ignores the value written to the unpopulated buffer manager.
+The SDK's interrupt flow stays translated.
 
 `__osLeoResume` delivers the linked PI event through the native scheduler. It
 appends the message when the queue has space and makes one waiter runnable for
@@ -170,8 +168,9 @@ fields when the handle type changes. Their `osInitialize` calls the checked
 `__createSpeedParam` during cartridge boot. It sets both handle types to 7,
 copies the IPL cartridge timings into the first handle and writes the four
 reset timing bytes into the second. The catalog's `jal_offsets` selects the
-call to this helper inside the full initializer fingerprint. Both bodies must
-match before the generated initializer can call it.
+calls to this helper and the RDB mapper inside the full initializer
+fingerprint. Both callees must match. Initialization runs the PI timing
+helper and skips the RDB mapper.
 [IPL2 cartridge timing setup](https://github.com/decompals/N64-IPL/blob/master/src/pifrom.s)
 
 The checked cartridge and drive ROM initializers set up the linked PI handle
@@ -227,16 +226,24 @@ the loader relocates those operands when it places the boot module. Newer SDKs u
 a KSEG0 framebuffer at startup. Older versions leave it at zero and set
 `osViClock` according to the TV standard. GoldenEye uses its linked NTSC flag
 to select between two modes. Conker uses the three-way IPL TV type selection.
-The checked `osCreateViManager` calls in 1080° and Conker run their linked
-initializer before the first retrace. 1080° binds both scale setters against
-the relocated boot module. Conker binds its VI feature setter against the
+Super Mario 64 saves the IPL TV type and selects NTSC for type 1 and MPAL
+for every other value.
+
+Each checked `osCreateViManager` runs its linked `__osViInit` once before the
+first retrace. The binding verifies the initializer and its context swap in the
+calling section. The native `osCreateScheduler` calls the same manager, so
+either entry point can create the guest contexts. GoldenEye's `osViRepeatLine`
+sets or clears bit 6 of the pending context under the SDK interrupt mask.
+At retrace, a set bit selects the framebuffer base and a zero vertical scale.
+1080° binds both scale setters against the relocated boot module. Conker
+binds its VI feature setter against the
 interrupt helpers in the boot section.
 
 The checked `__osViSwapContext` bindings require all three address translation
 calls to resolve to `osVirtualToPhysical`. At a swap the native VI service
 selects the mode's current field, applies scaling, black, repeat-line and fade,
 and publishes the scanout settings. It also rotates the guest pointers and
-copies the full 48-byte context. Three variants read an additional linked
+copies the full 48-byte context. Some variants read an additional linked
 vertical-start adjustment. On the first explicit swap, an empty guest mode
 inherits the settings already supplied to the native manager. Subsequent VI
 setters update the pending guest context. Enabling the dither filter clears

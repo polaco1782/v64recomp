@@ -10,15 +10,8 @@ bool shadowman_resolve_address(Runtime *rt, uint32_t address, size_t bytes, bool
     if (address < 0x00800000 || address >= 0x10000000)
         return false;
     /* Installed pairs remain owned by the shared, checked TLB alias service. */
-    for (unsigned i = 0; i < 32; i++) {
-        const RecompPageMapping *m = &rt->page_mappings[i];
-        if (!m->installed || address < m->virtual_base ||
-            (uint64_t)address >= (uint64_t)m->virtual_base + 2 * m->page_size)
-            continue;
-        unsigned half = (address - m->virtual_base) / m->page_size;
-        if (m->physical[half] != UINT32_MAX)
-            return false;
-    }
+    if (recomp_probe_tlb(rt, address) != UINT32_MAX)
+        return false;
     uint32_t page = address >> 12, descriptor = DESCRIPTORS;
     bool owned = false;
     for (unsigned i = 0; descriptor && i < 1024; i++) {

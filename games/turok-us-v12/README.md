@@ -63,8 +63,9 @@ The automap switches to L3DEX 1.00 at `0x800b4ca0` with data `0x800f86b0`.
 
 ## Loading and checked boundaries
 
-The IPL maps cartridge `0x1000..0x1f00` at `0x80000400`. Its custom PI word-copy
-routine is bound by its entire verified body and reads the original cartridge.
+The IPL maps cartridge `0x1000..0x1f00` at `0x80000400`. Its translated
+word-copy routine polls PI status and reads the original cartridge through the
+shared CPU memory path.
 The original guest RNC1 decoder expands the main program from cartridge
 `0x783690` to `0x80001300`; decoded size is `0xf7e70`, SHA-256
 `4edaabc08e405dac51733041ca4342eccfa0d355683207450a8e55dd5b85aec4`.

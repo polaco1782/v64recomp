@@ -41,6 +41,8 @@ typedef struct RecompRdpCreateInfo {
     /* Optional canonical big-endian ROM header, valid for the create call. */
     const uint8_t *rom_header;
     size_t rom_header_size;
+    /* Optional live accessory control, called on the input owner thread. */
+    void (*toggle_rumble)(Runtime *, unsigned port, const RecompRumbleOutput *);
 } RecompRdpCreateInfo;
 
 typedef struct RecompRdpPlugin {

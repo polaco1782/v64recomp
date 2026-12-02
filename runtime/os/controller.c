@@ -1,4 +1,7 @@
 #include "pak_internal.h"
+#include "host.h"
+
+#include <stdio.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -22,26 +25,67 @@ static void output_motor(Runtime *rt, void *userdata) {
     request->succeeded = output->set(output->userdata, output->device, request->enabled);
 }
 
+static void motor_stopped(RumblePak *pak) {
+    uint64_t elapsed = recomp_monotonic_ns() - pak->started_ns;
+    fprintf(stderr, "rumble! motor was on for %.1f ms\n", (double)elapsed / 1000000.0);
+    pak->enabled = false;
+}
+
 static bool set_motor(Runtime *rt, RumblePak *pak, bool enabled) {
     if (pak->enabled == enabled)
         return true;
-    MotorRequest request = {.pak = pak, .enabled = enabled};
-    recomp_on_host(rt, output_motor, &request);
-    if (request.succeeded)
-        pak->enabled = enabled;
-    return request.succeeded;
+    if (pak->output.set) {
+        MotorRequest request = {.pak = pak, .enabled = enabled};
+        recomp_on_host(rt, output_motor, &request);
+        if (!request.succeeded)
+            return false;
+    }
+    if (enabled) {
+        pak->started_ns = recomp_monotonic_ns();
+        pak->enabled = true;
+        fprintf(stderr, "rumble! motor on until stopped\n");
+    } else
+        motor_stopped(pak);
+    return true;
 }
 
-void recomp_input_set_rumble(Runtime *rt, unsigned port, const RecompRumbleOutput *output) {
-    if (!rt->io || port >= 4 || rt->io->paks[port])
+static void disconnect_motor(Runtime *rt, RumblePak *pak) {
+    if (!set_motor(rt, pak, false))
+        motor_stopped(pak); /* The old device may already be gone. */
+    pak->initialized = false;
+    pak->detect_bank = 0;
+}
+
+static void update_rumble(Runtime *rt, unsigned port, const RecompRumbleOutput *output, bool toggle) {
+    if (!rt->io || port >= 4)
         return;
     RumblePak *pak = &rt->io->rumble[port];
     RecompRumbleOutput next = output && output->set && output->device ? *output : (RecompRumbleOutput){0};
-    if (pak->output.device == next.device && pak->output.userdata == next.userdata && pak->output.set == next.set)
+    bool attached = pak->manual ? pak->attached : next.device && !rt->io->paks[port];
+    if (toggle) {
+        attached = !attached;
+        pak->manual = true;
+        fprintf(stderr, "Rumble Pak %s on port %u\n", attached ? "plugged in" : "unplugged", port + 1);
+    } else if (!output) {
+        attached = false;
+        pak->manual = false;
+    }
+    if (!attached)
+        next = (RecompRumbleOutput){0};
+    if (pak->attached == attached && pak->output.device == next.device && pak->output.userdata == next.userdata &&
+        pak->output.set == next.set)
         return;
-    if (pak->enabled)
-        (void)set_motor(rt, pak, false);
-    *pak = (RumblePak){.output = next};
+    disconnect_motor(rt, pak);
+    pak->attached = attached;
+    pak->output = next;
+}
+
+void recomp_input_set_rumble(Runtime *rt, unsigned port, const RecompRumbleOutput *output) {
+    update_rumble(rt, port, output, false);
+}
+
+void recomp_input_toggle_rumble(Runtime *rt, unsigned port, const RecompRumbleOutput *output) {
+    update_rumble(rt, port, output, true);
 }
 
 bool recomp_rumble_block(Runtime *rt, RumblePak *pak, unsigned address, const uint8_t *write, uint8_t *read) {
@@ -104,7 +148,7 @@ bool recomp_joybus_controller(Runtime *rt, RecompIO *s, unsigned port, unsigned 
         return false;
     unsigned encoded = pak_u16(in + 1), address = encoded & ~31u;
     bool valid = pak_address_crc(address) == (encoded & 31);
-    if (s->rumble[port].output.device) {
+    if (s->rumble[port].attached) {
         if (!write)
             memset(out, 0, PAK_BLOCK_SIZE);
         bool ok =
@@ -150,14 +194,8 @@ bool recomp_input_set(Runtime *rt, unsigned port, const RecompPad *pad) {
     }
 #endif
     RecompIO *s = io(rt);
-    if (!pad->connected && s->live[port].connected) {
-        RumblePak *pak = &s->rumble[port];
-        if (pak->enabled)
-            (void)set_motor(rt, pak, false);
-        pak->initialized = false;
-        pak->enabled = false;
-        pak->detect_bank = 0;
-    }
+    if (!pad->connected && s->live[port].connected)
+        disconnect_motor(rt, &s->rumble[port]);
     s->live[port] = *pad;
     return true;
 }

@@ -28,7 +28,6 @@
     <ClInclude Include="$(RecompRoot)games\mm-us\audio.h" />
     <ClCompile Include="$(RecompRoot)games\mm-us\controls.c" />
     <ClInclude Include="$(RecompRoot)games\mm-us\controls.h" />
-    <ClCompile Include="$(RecompRoot)games\mm-us\flash.c" />
     <None Include="$(RecompRoot)games\mm-us\function-entries.json" />
     <None Include="$(RecompRoot)games\mm-us\generate.py" />
     <ClCompile Include="$(RecompRoot)games\mm-us\main.c" />

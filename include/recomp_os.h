@@ -49,17 +49,23 @@ void recomp_os_jam_mesg(Runtime *, MipsContext *);
 void recomp_os_recv_mesg(Runtime *, MipsContext *);
 void recomp_os_set_event_mesg(Runtime *, MipsContext *);
 void recomp_os_create_scheduler(Runtime *, MipsContext *, uint32_t modes, uint32_t worker, uint32_t start_return,
-                               RecompFunction start_thread);
+                                RecompFunction vi_manager, RecompFunction start_thread);
 void recomp_os_create_scheduler_small_frame(Runtime *, MipsContext *, uint32_t modes, uint32_t worker,
-                                            uint32_t start_return, RecompFunction start_thread);
+                                            uint32_t start_return, RecompFunction vi_manager,
+                                            RecompFunction start_thread);
 void recomp_os_sc_add_client(Runtime *, MipsContext *, RecompFunction set_mask);
 void recomp_os_sc_remove_client(Runtime *, MipsContext *, RecompFunction set_mask);
 
 // Address translation, caches and memory operations
 void recomp_os_virtual_to_physical(Runtime *, MipsContext *);
 void recomp_os_probe_tlb(Runtime *, MipsContext *);
+void recomp_os_get_tlb_hi(Runtime *, MipsContext *);
 void recomp_os_map_tlb(Runtime *, MipsContext *);
+void recomp_os_map_tlb_flags(Runtime *, MipsContext *);
+void recomp_os_map_tlb_flags_boot(Runtime *, MipsContext *);
+void recomp_os_unmap_tlb_boot_loop(Runtime *, MipsContext *);
 void recomp_os_unmap_tlb(Runtime *, MipsContext *);
+void recomp_os_unmap_tlb_range(Runtime *, MipsContext *);
 void recomp_os_unmap_tlb_all(Runtime *, MipsContext *);
 void recomp_os_unmap_tlb_except_rdb(Runtime *, MipsContext *);
 void recomp_os_memcpy(Runtime *, MipsContext *);
@@ -99,16 +105,19 @@ void recomp_os_vi_init_clock(Runtime *, MipsContext *, uint32_t contexts, uint32
                              RecompFunction swap);
 void recomp_os_vi_init_ntsc_flag(Runtime *, MipsContext *, uint32_t contexts, uint32_t current_global, uint32_t pal,
                                  uint32_t ntsc, uint32_t ntsc_flag, uint32_t clock_global, RecompFunction swap);
+void recomp_os_vi_init_ntsc_mpal(Runtime *, MipsContext *, uint32_t contexts, uint32_t current_global, uint32_t ntsc,
+                                 uint32_t mpal, uint32_t tv_global, uint32_t saved_tv, uint32_t clock_global,
+                                 RecompFunction swap);
 void recomp_os_vi_swap_context(Runtime *, MipsContext *, uint32_t);
 void recomp_os_vi_swap_context_offset(Runtime *, MipsContext *, uint32_t, uint32_t);
 void recomp_os_vi_swap_context_gcc(Runtime *, MipsContext *, uint32_t);
 void recomp_os_vi_swap_context_offset_gcc(Runtime *, MipsContext *, uint32_t, uint32_t);
-void recomp_os_create_vi_manager(Runtime *, MipsContext *);
 void recomp_os_create_vi_manager_with_init(Runtime *, MipsContext *, RecompFunction);
 void recomp_os_vi_set_mode(Runtime *, MipsContext *);
 void recomp_os_vi_set_x_scale(Runtime *, MipsContext *);
 void recomp_os_vi_set_y_scale(Runtime *, MipsContext *);
 void recomp_os_vi_black(Runtime *, MipsContext *);
+void recomp_os_vi_repeat_line(Runtime *, MipsContext *, uint32_t next_global);
 void recomp_os_vi_set_special_features(Runtime *, MipsContext *);
 void recomp_os_vi_set_event(Runtime *, MipsContext *);
 void recomp_os_vi_swap_buffer(Runtime *, MipsContext *);
@@ -146,12 +155,22 @@ void recomp_os_pi_programmed_io(Runtime *, MipsContext *, RecompFunction acquire
                                 RecompFunction release);
 void recomp_os_epi_read_io(Runtime *, MipsContext *);
 void recomp_os_epi_start_dma(Runtime *, MipsContext *);
-void recomp_os_flash_init(Runtime *, MipsContext *, uint32_t queue, uint32_t messages, uint32_t handle, uint32_t version,
-                          RecompFunction link_handle);
+void recomp_os_flash_init(Runtime *, MipsContext *, uint32_t queue, uint32_t messages, uint32_t handle,
+                          uint32_t version, RecompFunction link_handle);
 void recomp_os_flash_read_id(Runtime *, MipsContext *);
 void recomp_os_flash_get_addr(Runtime *, MipsContext *, uint32_t version);
 void recomp_os_flash_read_array(Runtime *, MipsContext *, uint32_t handle);
-void recomp_os_create_pi_manager(Runtime *, MipsContext *);
+void recomp_os_flash_read_status(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_clear_status(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_all_erase(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_all_erase_through(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_sector_erase(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_sector_erase_through(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_write_buffer(Runtime *, MipsContext *, uint32_t handle, RecompFunction write_io);
+void recomp_os_flash_write_array(Runtime *, MipsContext *, uint32_t handle, uint32_t version, RecompFunction write_io);
+void recomp_os_flash_check_erase_end(Runtime *, MipsContext *, RecompFunction read_status, RecompFunction clear_status);
+void recomp_os_create_pi_manager(Runtime *, MipsContext *, uint32_t access_initialized, uint32_t access_queue,
+                                 RecompFunction create_access);
 void recomp_os_pi_get_cmd_queue(Runtime *, MipsContext *);
 void recomp_os_pi_start_dma(Runtime *, MipsContext *);
 void recomp_os_pi_raw_read_io(Runtime *, MipsContext *);

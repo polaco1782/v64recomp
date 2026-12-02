@@ -25,8 +25,9 @@ python3 tools/build.py duke-zero-hour-us --debug
 
 Private ROMs, Controller Pak images and renderer configuration stay in `local/`.
 The default Pak is `local/saves/duke-zero-hour-us.mpk`; `--save` selects another
-image. The runtime presents one controller and a memory Pak, with no Rumble Pak
-or cartridge EEPROM. Game-level save/reload acceptance is pending.
+image. Port 1 starts with a memory Pak. Press F1 to swap in a Rumble Pak and
+press it again to return to the memory Pak. The cartridge has no EEPROM.
+Game-level save/reload acceptance is pending.
 
 ## Desktop controls
 

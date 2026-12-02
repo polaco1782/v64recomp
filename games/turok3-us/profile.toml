@@ -20,9 +20,14 @@ boot_sections = [".boot", ".engine", ".resident"]
 
 [discovery]
 allow_registered_indirect_calls = true
-# The three dispatch arms at 0x24ca40, 0x24ca50 and 0x24ca60 materialize s7.
-transfers = [{pc = 0x24cb6c, expected_word = 0x02e0f809, kind = "call", targets = [0x24eab0, 0x24c824, 0x24eb68]}]
-fallthroughs = [{pc = 0x0020aaf8, expected_word = 0xac2252b0, target = 0x0020aafc, reason = "SN64 bootstrap cartridge copy; resume original BSS setup at 0x0020ab50"}]
+transfers = [
+  {section = ".boot", pc = 0x8000047c, expected_word = 0x0080f809, kind = "call", restrict_targets = true, targets = [0x0020aa50]},
+  # The three dispatch arms at 0x24ca40, 0x24ca50 and 0x24ca60 materialize s7.
+  {pc = 0x24cb6c, expected_word = 0x02e0f809, kind = "call", targets = [0x24eab0, 0x24c824, 0x24eb68]},
+]
+fallthroughs = [
+  {section = ".boot", pc = 0x80000408, expected_word = 0x2404001e, target = 0x8000040c, resume_after_native = true, reason = "Resume after the inline SN64 TLB invalidation loop"},
+]
 entry_inventory = "startup-entries.json"
 regions = [
   {name = ".boot", vram = 0x80000400, rom_offset = 0x1000, size = 0x100},
@@ -34,7 +39,6 @@ regions = [
 # player, world object and movement parameters as the three o32 arguments.
 roots = [
   {name = "sn64_main", vram = 0x0020aa50}, {name = "player_look", vram = 0x002cf978},
-  {name = "sn64_after_copy", vram = 0x0020ab50},
   # 0x420794 forwards a1 to 0x4207b0, which stores it at object +0x14.
   # At 0x21ff64 the dispatcher loads that field and calls it at 0x21ff90.
   {name = "menu_callback_00414fd0", vram = 0x414fd0}, # a1 loaded at 0x41597c, constructor call 0x415988
@@ -377,10 +381,6 @@ vm_faulted_thread = 0x8010cb94
 initial_rom_offset = 0x1000
 initial_load_address = 0x80000400
 initial_load_size = 0x100000
-second_rom_offset = 0x101000
-second_load_address = 0x80100400
-second_load_size = 0x80000
-second_copy_return = 0x0020ab50
 # Reserved until idle starts the first application thread at 0x285cb8.
 boot_object = 0x807ff000
 boot_stack = 0x803fffc0
@@ -402,6 +402,8 @@ current_time = 0x80175aa0
 base_counter = 0x80175ad0
 virtual_rom_offset = 0x115760
 virtual_address = 0x00400000
+virtual_page_size = 0x100000
+virtual_odd_physical = 0xffffffff
 virtual_load_address = 0x80700000
 virtual_load_size = 0x4df50
 
@@ -413,39 +415,6 @@ virtual_load_size = 0x4df50
 0x80000310 = 0x17d6
 0x80000314 = 1
 0x80000318 = 0x800000
-
-[[hooks]]
-symbol = "entry_point"
-vram = 0x80000400
-kind = "replace_function"
-handler = "recomp_turok3_boot"
-expected_words = [0x3c1d803f, 0x37bdffc0, 0x2404001e, 0x40085000, 0x40840000, 0x3c098000, 0x40895000, 0x40801000, 0x40801800, 0x0, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x0, 0x1480fff1, 0x2084ffff, 0x2404001f, 0x3c05001f, 0x34a5e000, 0x3c060020, 0x24070000, 0x3c090010, 0xafa90010, 0x24080007, 0xc000122, 0xafa80014, 0x3c040021, 0x2484aa50, 0x80f809, 0x0, 0x1008d, 0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0x37390018, 0x40085000, 0x40840000, 0x40852800, 0x40865000, 0x10ef0005, 0x200e0001, 0x76982, 0x1b96825, 0x10000002, 0x408d1000, 0x408e1000, 0x130f0004, 0x408e1800, 0x186982, 0x1b96825, 0x408d1800, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x3e00008, 0x0]
-
-[[hooks]]
-symbol = "sn64_copy"
-section = ".engine"
-vram = 0x0020aafc
-kind = "replace_function"
-handler = "recomp_turok3_boot_copy"
-expected_words = [
-  0x3c06b010, 0x34c61000, 0x3c058010, 0x34a50400, 0x3c07a460, 0x34e70010, 0x3c040001,
-  0x3484ffff, 0x8ce20000, 0x30420003, 0x10400003, 0x00000000, 0x1440ffff, 0x00000000,
-  0x8cc20000, 0x24c60004, 0x00801821, 0x2484ffff, 0xaca20000, 0x1460fff4, 0x24a50004,
-]
-
-[[hooks]]
-symbol = "map_pages"
-vram = 0x2dcd50
-kind = "replace_function"
-handler = "recomp_turok3_map_pages"
-expected_words = [0x8fb80010, 0x20080007, 0x8fb90014, 0x200fffff, 0x328c824, 0xf84824, 0x112f0019, 0x37390018, 0x40085000, 0x40840000, 0x40852800, 0x40865000, 0x10ef0005, 0x200e0001, 0x76982, 0x1b96825, 0x10000002, 0x408d1000, 0x408e1000, 0x130f0004, 0x408e1800, 0x186982, 0x1b96825, 0x408d1800, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x3e00008, 0x0]
-
-[[hooks]]
-symbol = "unmap_page"
-vram = 0x2dcdd0
-kind = "replace_function"
-handler = "recomp_turok3_unmap_page"
-expected_words = [0x40085000, 0x40840000, 0x3c098000, 0x40895000, 0x40801000, 0x40801800, 0x0, 0x42000002, 0x0, 0x0, 0x0, 0x0, 0x40885000, 0x3e00008, 0x0]
 
 # The world camera submits a float perspective at its first SDK call. A second
 # projection is the weapon. The separate five-corner transform feeds the room

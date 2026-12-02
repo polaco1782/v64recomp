@@ -11,7 +11,6 @@ typedef struct GoldenEyePagerConfig {
 typedef struct GoldenEyePager {
     GoldenEyePagerConfig config;
     uint64_t loads, evictions, hits, calls;
-    unsigned next_tlb;
     uint8_t tlb_index[128];
 } GoldenEyePager;
 

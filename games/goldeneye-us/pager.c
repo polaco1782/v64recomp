@@ -36,7 +36,7 @@ static unsigned next_slot(Runtime *rt, const GoldenEyePagerConfig *c) {
 }
 
 static void forget_tlb(Runtime *rt, uint32_t virtual_address) {
-    for (unsigned i = 2; i < 32; i++)
+    for (unsigned i = rt->tlb_wired & 31; i < 32; i++)
         if (rt->page_mappings[i].installed && rt->page_mappings[i].virtual_base == virtual_address)
             recomp_unmap_page(rt, i);
 }
@@ -85,11 +85,11 @@ static uint32_t page(Runtime *rt, GoldenEyePager *pager, unsigned index) {
      * address/call miss, preserving the wired library alias at index 1. */
     unsigned cached = pager->tlb_index[index];
     const RecompPageMapping *mapping = &rt->page_mappings[cached];
-    bool installed = cached >= 2 && mapping->installed && mapping->virtual_base == virtual_address &&
+    bool installed = mapping->installed && mapping->virtual_base == virtual_address &&
                      mapping->page_size == PAGE_BYTES / 2 && mapping->physical[0] == physical &&
                      mapping->physical[1] == physical + PAGE_BYTES / 2;
     if (!installed) {
-        for (unsigned i = 2; i < 32; i++) {
+        for (unsigned i = 0; i < 32; i++) {
             mapping = &rt->page_mappings[i];
             if (mapping->installed && mapping->virtual_base == virtual_address &&
                 mapping->page_size == PAGE_BYTES / 2 && mapping->physical[0] == physical &&
@@ -101,9 +101,8 @@ static uint32_t page(Runtime *rt, GoldenEyePager *pager, unsigned index) {
         }
     }
     if (!installed) {
-        unsigned tlb = 2 + pager->next_tlb++ % 30;
-        recomp_map_pages(rt, tlb, 0, virtual_address, physical, physical + PAGE_BYTES / 2);
-        pager->tlb_index[index] = (uint8_t)tlb;
+        pager->tlb_index[index] =
+            (uint8_t)recomp_tlb_refill(rt, 0, virtual_address, physical, physical + PAGE_BYTES / 2);
     }
     return physical;
 }

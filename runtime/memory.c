@@ -341,7 +341,7 @@ static bool index_functions(Runtime *rt) {
 
 bool recomp_runtime_init(Runtime *rt, size_t ram_size, const RecompFunctionEntry *functions, size_t count,
                          const bool *loaded, size_t sections) {
-    *rt = (Runtime){.interrupt_mask = UINT32_C(0x003fff01)};
+    *rt = (Runtime){.interrupt_mask = UINT32_C(0x003fff01), .tlb_next_refill = 31};
     if (!ram_size || ram_size % 4 || ram_size > UINT32_C(0x20000000) || !sections || (count && !functions) ||
         count > SIZE_MAX / sizeof(*rt->function_index))
         return false;
@@ -488,9 +488,43 @@ bool recomp_has_function(Runtime *rt, uint32_t address) {
     return loaded_function(rt, address, first_function(rt, address)) != NULL;
 }
 
+/* Identity-backed low RAM is available until a TLB tag covers the range.
+ * Overlapping VPNs are legal when their ASIDs select distinct entries. */
+static const RecompPageMapping *find_mapping(const Runtime *rt, uint32_t address, bool *tagged, bool cache) {
+    const RecompPageMapping *match = NULL;
+    *tagged = false;
+    for (unsigned i = 0; i < 32; i++) {
+        const RecompPageMapping *m = &rt->page_mappings[i];
+        if (!m->installed || address - m->virtual_base >= 2 * m->page_size)
+            continue;
+        *tagged = true;
+        if (!m->global && m->asid != (uint8_t)rt->tlb_entry_hi)
+            continue;
+        if (match) {
+            if (cache)
+                return NULL;
+            recomp_fail("overlapping native page mappings", address);
+        }
+        match = m;
+    }
+    return match;
+}
+
+static uint32_t mapped_address(const RecompPageMapping *m, uint32_t address) {
+    uint32_t offset = address - m->virtual_base;
+    uint32_t half = m->physical[offset >= m->page_size];
+    return half == UINT32_MAX ? UINT32_MAX : half + (offset & (m->page_size - 1));
+}
+
+uint32_t recomp_probe_tlb(const Runtime *rt, uint32_t address) {
+    bool tagged;
+    const RecompPageMapping *m = find_mapping(rt, address, &tagged, false);
+    return m ? mapped_address(m, address) : UINT32_MAX;
+}
+
 /* Return the contiguous part of a CPU range, allowing an owning pager to
  * resolve the complete request at once. Static mappings can change every 4 KiB. */
-static uint32_t ram_chunk(Runtime *rt, uint32_t address, size_t *bytes, bool write) {
+static uint32_t ram_chunk(Runtime *rt, uint32_t address, size_t *bytes, bool write, bool dma) {
     uint32_t physical = address;
     if (recomp_direct_address(address)) {
         physical &= UINT32_C(0x1fffffff);
@@ -502,35 +536,40 @@ static uint32_t ram_chunk(Runtime *rt, uint32_t address, size_t *bytes, bool wri
         if (page)
             return (uint32_t)(page - rt->rdram) + (address & (RECOMP_RAM_PAGE_SIZE - 1));
 
-        physical = address;
-        bool found = false;
-        for (unsigned i = 0; i < 32; i++) {
-            const RecompPageMapping *m = &rt->page_mappings[i];
-            uint32_t offset = address - m->virtual_base;
-            if (!m->installed || offset >= 2 * m->page_size)
-                continue;
-            if (found)
-                recomp_fail("overlapping native page mappings", address);
-            uint32_t half = m->physical[offset >= m->page_size];
-            if (half == UINT32_MAX)
+        bool tagged;
+        const RecompPageMapping *m = find_mapping(rt, address, &tagged, false);
+        if (m) {
+            physical = mapped_address(m, address);
+            if (physical == UINT32_MAX)
                 recomp_fail("invalid native page", address);
-            physical = half + (offset & (m->page_size - 1));
-            found = true;
-        }
+            if (write && !dma && !m->writable)
+                recomp_fail("write to read-only native page", address);
+        } else if (tagged)
+            recomp_fail("no native page for current ASID", address);
+        else
+            physical = address;
     }
     if (physical >= rt->rdram_size || *bytes > rt->rdram_size - physical)
         fail_ram("RAM address out of range", address, *bytes);
     return physical;
 }
 
+/* Only the initial DMA address goes through the TLB. The device then uses
+ * the physical bus and can write through a CPU read-only alias. */
+uint32_t recomp_dma_address(Runtime *rt, uint32_t address, size_t bytes, bool write) {
+    size_t first = 1;
+    uint32_t physical = ram_chunk(rt, address, &first, write, true);
+    return recomp_physical_address(rt, physical, bytes);
+}
+
 static uint32_t ram_address(Runtime *rt, uint32_t address, size_t bytes, bool write) {
     size_t covered = bytes;
-    uint32_t physical = ram_chunk(rt, address, &covered, write);
+    uint32_t physical = ram_chunk(rt, address, &covered, write, false);
     while (covered < bytes) {
         if (covered > UINT32_MAX - address)
             recomp_fail("noncontiguous native page span", address);
         size_t chunk = bytes - covered;
-        uint32_t next = ram_chunk(rt, address + (uint32_t)covered, &chunk, write);
+        uint32_t next = ram_chunk(rt, address + (uint32_t)covered, &chunk, write, false);
         if (next != (uint64_t)physical + covered)
             recomp_fail("noncontiguous native page span", address);
         covered += chunk;
@@ -565,21 +604,11 @@ static void refresh_ram_pages(Runtime *rt, uint32_t base, uint32_t bytes) {
     }
     for (uint32_t i = 0; i < count; i++) {
         uint32_t address = base + (i << RECOMP_RAM_PAGE_SHIFT);
-        uint32_t physical = address;
-        bool found = false;
-        for (unsigned slot = 0; slot < 32; slot++) {
-            const RecompPageMapping *m = &rt->page_mappings[slot];
-            uint32_t offset = address - m->virtual_base;
-            if (!m->installed || offset >= 2 * m->page_size)
-                continue;
-            uint32_t half = m->physical[offset >= m->page_size];
-            if (found || half == UINT32_MAX) {
-                physical = UINT32_MAX;
-                break;
-            }
-            physical = half + (offset & (m->page_size - 1));
-            found = true;
-        }
+        bool tagged;
+        const RecompPageMapping *m = find_mapping(rt, address, &tagged, true);
+        /* Scalar loads and stores share the fast page table. Read-only entries
+         * take the checked path so writes cannot bypass the dirty bit. */
+        uint32_t physical = m && m->writable ? mapped_address(m, address) : tagged ? UINT32_MAX : address;
         pages[i] = (uint64_t)physical + RECOMP_RAM_PAGE_SIZE <= rt->rdram_size ? rt->rdram + physical : NULL;
     }
 }
@@ -597,7 +626,34 @@ void recomp_set_address_resolver(Runtime *rt, RecompAddressResolver resolver) {
     }
 }
 
-void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd) {
+void recomp_set_tlb_context(Runtime *rt, uint32_t context) {
+    /* MTC0 writes PTEBase. BadVPN2 is updated by a translation miss. */
+    rt->tlb_context = (context & UINT32_C(0xff800000)) | (rt->tlb_context & UINT32_C(0x007ffff0));
+}
+
+void recomp_set_tlb_wired(Runtime *rt, uint32_t wired) {
+    rt->tlb_wired = wired & 0x3f;
+    rt->tlb_next_refill = 31;
+}
+
+void recomp_set_tlb_hi(Runtime *rt, uint32_t entry_hi) {
+    uint8_t old_asid = (uint8_t)rt->tlb_entry_hi, asid = (uint8_t)entry_hi;
+    rt->tlb_entry_hi = entry_hi & UINT32_C(0xffffe0ff);
+    if (old_asid == asid)
+        return;
+    for (unsigned i = 0; i < 32; i++) {
+        const RecompPageMapping *m = &rt->page_mappings[i];
+        if (m->installed && !m->global && (m->asid == old_asid || m->asid == asid)) {
+            if (!rt->resolve_address)
+                refresh_ram_pages(rt, m->virtual_base, 2 * m->page_size);
+            if (rt->page_mapping_changed)
+                rt->page_mapping_changed(rt, i);
+        }
+    }
+}
+
+void recomp_map_tlb_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd,
+                          unsigned flags) {
     const uint32_t masks[] = {0, 0x6000, 0x1e000, 0x7e000, 0x1fe000, 0x7fe000, 0x1ffe000};
     bool valid = false;
     for (unsigned i = 0; i < sizeof(masks) / sizeof(masks[0]); i++)
@@ -609,16 +665,40 @@ void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t addre
     uint32_t base = address & ~(2 * size - 1);
     if (base >= 0x80000000 && base < 0xc0000000)
         recomp_fail("mapping direct RAM alias", address);
+    if (!(flags & RECOMP_TLB_VALID))
+        even = odd = UINT32_MAX;
     if ((even != UINT32_MAX && (even % size || even >= rt->rdram_size)) ||
         (odd != UINT32_MAX && (odd % size || odd >= rt->rdram_size)))
         recomp_fail("invalid native physical page", address);
     RecompPageMapping old = rt->page_mappings[index];
-    rt->page_mappings[index] = (RecompPageMapping){base, size, {even, odd}, true};
+    rt->page_mappings[index] = (RecompPageMapping){.virtual_base = base,
+                                                   .page_size = size,
+                                                   .physical = {even, odd},
+                                                   .asid = (uint8_t)address,
+                                                   .installed = true,
+                                                   .global = (flags & RECOMP_TLB_GLOBAL) != 0,
+                                                   .writable = (flags & RECOMP_TLB_DIRTY) != 0};
     if (!rt->resolve_address) {
         if (old.installed && (old.virtual_base != base || old.page_size != size))
             refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
         refresh_ram_pages(rt, base, 2 * size);
     }
+    if (rt->page_mapping_changed)
+        rt->page_mapping_changed(rt, index);
+}
+
+void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd) {
+    recomp_map_tlb_pages(rt, index, mask, address, even, odd, RECOMP_TLB_GLOBAL | RECOMP_TLB_VALID | RECOMP_TLB_DIRTY);
+}
+
+unsigned recomp_tlb_refill(Runtime *rt, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd) {
+    rt->tlb_context = (rt->tlb_context & UINT32_C(0xff800000)) | ((address >> 9) & UINT32_C(0x007ffff0));
+    recomp_set_tlb_hi(rt, (address & UINT32_C(0xffffe000)) | (rt->tlb_entry_hi & 0xff));
+    /* Native pagers select once per refill, cycling through the unwired entries. */
+    unsigned slot = rt->tlb_next_refill;
+    rt->tlb_next_refill = slot == (rt->tlb_wired & 31) ? 31 : slot - 1;
+    recomp_map_pages(rt, slot, mask, rt->tlb_entry_hi, even, odd);
+    return slot;
 }
 
 void recomp_unmap_page(Runtime *rt, unsigned index) {
@@ -628,6 +708,8 @@ void recomp_unmap_page(Runtime *rt, unsigned index) {
     rt->page_mappings[index] = (RecompPageMapping){0};
     if (old.installed && !rt->resolve_address)
         refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
+    if (rt->page_mapping_changed)
+        rt->page_mapping_changed(rt, index);
 }
 
 void recomp_unmap_pages(Runtime *rt) {
@@ -670,6 +752,16 @@ uint64_t recomp_load_slow(Runtime *rt, uint32_t address, unsigned bytes) {
     if (address % bytes)
         fail_ram("unaligned load", address, bytes);
 #endif
+    if (bytes == 4 && recomp_direct_address(address)) {
+        switch (address & UINT32_C(0x1fffffff)) {
+            case 0x04040010: /* SP_STATUS */
+                return recomp_task_sp_status(rt);
+            case 0x04500004: /* AI_LEN */
+                return recomp_ai_state(rt).length;
+            case 0x04600010: /* PI_STATUS: the native PI completes DMA synchronously. */
+                return 0;
+        }
+    }
     /* Some games read cartridge integrity words directly instead of calling
      * osPiRawReadIo. Use the attached, verified canonical ROM, never RDRAM. */
     if (cartridge_read(rt, address)) {
@@ -694,6 +786,17 @@ void recomp_store_slow(Runtime *rt, uint32_t address, uint64_t value, unsigned b
     if (address % bytes)
         fail_ram("unaligned store", address, bytes);
 #endif
+    if (bytes == 4 && recomp_direct_address(address)) {
+        switch (address & UINT32_C(0x1fffffff)) {
+            case 0x04040010:
+                recomp_task_set_sp_status(rt, (uint32_t)value);
+                return;
+            case 0x04600010:
+                /* PI reset and interrupt clear. No transfer is in flight, and
+                 * completion messages already delivered belong to the guest. */
+                return;
+        }
+    }
     uint32_t p = ram_address(rt, address, bytes, true);
     if (bytes == 1) {
         recomp_ram_store8(rt->rdram, p, (uint8_t)value);

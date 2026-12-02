@@ -720,7 +720,7 @@ void recomp_os_gbpak_get_status(Runtime *rt, MipsContext *ctx) {
     uint32_t pfs = mips_reg_a0(ctx);
     unsigned port = recomp_load32(rt, pfs + 8);
     int32_t status = probe_transfer_pak(rt, port);
-    if (status == PFS_ERR_DEVICE && io(rt)->paks[port] && io(rt)->paks[port]->bank == 0x84) {
+    if (status == PFS_ERR_DEVICE && pak_present(io(rt), port) && io(rt)->paks[port]->bank == 0x84) {
         /* The SDK would skip the probe and read the out-of-range Transfer Pak status block. */
         status = PFS_ERR_INVALID;
     } else {

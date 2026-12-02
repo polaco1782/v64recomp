@@ -13,7 +13,7 @@ typedef RecompRdpInputConfig RecompGles2InputConfig;
  * Native SDL requests EGL on Linux/X11. All calls belong
  * to the creating host thread. The task adapter owns SP/DP completion events;
  * unsupported graphics commands are reported and skipped. */
-RecompRDPGles2 *recomp_rdp_gles2_create(Runtime *, const char *title);
+RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *);
 #ifdef RECOMP_GLES2_CHEATS
 void recomp_rdp_gles2_enable_cheats(RecompRDPGles2 *, const char *data_path);
 #endif
