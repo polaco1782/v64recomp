@@ -15,33 +15,47 @@
 enum {
     ACT_INIT = 0,
     ACT_STAND = 1,
+    ACT_KNEEL = 2,
     ACT_ANIM = 3,
     ACT_DIE = 4,
     ACT_DEAD = 5,
     ACT_ARGH = 6,
     ACT_PREARGH = 7,
     ACT_ATTACK = 8,
+    ACT_ATTACKWALK = 9,
     ACT_PATROL = 14,
     ACT_GOPOS = 15
 };
 
 enum { CHR_INVINCIBLE = 0x10, CHR_NEAR_MISS = 4, CHR_SHOOT_GUARDS = 0x40, PROP_CHR = 3, ATTACK_BOND = 6 };
 
-enum { DECISION_TICKS = 6, EVADE_TICKS = 180, MEMORY_TICKS = 600, REPATH_TICKS = 60 };
+enum { DECISION_TICKS = 3, MEMORY_TICKS = 600, REPATH_TICKS = 30 };
 
-enum { GUARD_TARGET = 0x4004, WANDER_TIMEOUT = 1800 };
+enum { GUARD_TARGET = 0x4004, BLAST_TARGET = 0x2004, WANDER_TIMEOUT = 1800 };
+
+enum { BLAST_DISTANCE = 300, PROP_OBJECT = 1, PROP_WEAPON = 4 };
+
+enum { OBJ_SCENERY = 3, OBJ_COLLECTABLE = 8, OBJ_AMMO_CRATE = 20 };
+
+enum { PROP_ENABLED = 4, OBJ_INVINCIBLE = 0x20000, OBJ_GUARD_DAMAGE_DISABLED = 0x4000, OBJ_DESTROYED = 0x80 };
 
 enum { WANDER_SEARCH_LIMIT = 64, WANDER_GRAPH_LIMIT = 4096, WANDER_STUCK_TICKS = 180 };
 
 typedef struct GuardBrain {
-    uint32_t chr, model, decision, evade, routed_at, route_stimulus, threat;
+    uint32_t chr, model, decision, routed_at, route_stimulus, threat;
+    uint32_t aim_ready, last_contact, strafe_player, turn_at, stride_tick, sight_check;
+    int strafe_side;
+    float lateral_speed;
+    uint32_t cover_check, cover_until, cover_route, cover_search;
+    float cover_x, cover_z;
+    uint32_t next_blast_scan, blast_prop, blast_object, blast_model, blast_player;
     uint32_t noise_serial, random;
     uint32_t sound_serial, sound_tick, sound_tile, sound_position[3], routed_sound;
     uint32_t enemy, enemy_model, enemy_prop, enemy_tick, enemy_route_tick;
     uint32_t next_sneeze;
     uint32_t next_wander, wander_tick, wander_progress_tick, wander_position[3], wander_avoid;
     uint16_t number, enemy_number;
-    bool decided, evaded, pursuing, scripted, sound_done, scientist_hostile, scientist_friendly, enemy_routed, roaming;
+    bool decided, pursuing, scripted, sound_done, scientist_hostile, scientist_friendly, enemy_routed, roaming;
 } GuardBrain;
 
 typedef struct Noise {
@@ -53,6 +67,7 @@ static GuardBrain guards[512];
 static Noise noises[16];
 static Runtime *owner;
 static uint32_t stage, clock_tick, noise_serial, firing_guard;
+static uint32_t shot_prop, shot_bounds;
 static bool positional_noise_scan;
 
 static bool enabled(Runtime *rt) {
@@ -82,6 +97,16 @@ static float load_float(Runtime *rt, uint32_t address) {
     float value;
     memcpy(&value, &bits, sizeof(value));
     return value;
+}
+
+static uint32_t float_bits(float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+static void store_float(Runtime *rt, uint32_t address, float value) {
+    recomp_store32(rt, address, float_bits(value));
 }
 
 static uint32_t random_next(GuardBrain *g) {
@@ -145,7 +170,7 @@ static GuardBrain *brain(Runtime *rt, uint32_t chr) {
         return NULL;
     uint32_t model = recomp_load32(rt, chr + GE_AI_MODEL);
     uint32_t prop = recomp_load32(rt, chr + GE_AI_PROP);
-    if (!valid(rt, model, 4) || !valid(rt, prop, 0x18))
+    if (!valid(rt, model, 4) || !valid(rt, prop, 0x18) || recomp_load8(rt, prop + GE_AI_PROP_TYPE) != PROP_CHR)
         return NULL;
     synchronize(rt);
     uint32_t now = clock_tick;
@@ -463,6 +488,411 @@ static bool retaliate(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
     return true;
 }
 
+static bool target_explosive(Runtime *rt, const MipsContext *ctx, GuardBrain *g);
+
+static bool start_strafe(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
+    if (!shared_guard(rt, g) || g->enemy ||
+        (!(uint32_t)invoke(rt, ctx, GE_AI_ARMED_PROP, g->chr, 0, 0, 0).gpr[2] &&
+         !(uint32_t)invoke(rt, ctx, GE_AI_ARMED_PROP, g->chr, 1, 0, 0).gpr[2]))
+        return false;
+    uint32_t player = (uint32_t)invoke(rt, ctx, GE_AI_PLAYER_PROP, 0, 0, 0, 0).gpr[2];
+    if (!valid(rt, player, GE_AI_PROP_TILE + 4))
+        return false;
+    (void)invoke(rt, ctx, GE_AI_BEGIN_ARMED_WALK, g->chr, 0, 0, 0);
+    g->strafe_player = player;
+    g->strafe_side = (random_next(g) & 1) ? 1 : -1;
+    g->turn_at = clock_tick + 40 + random_next(g) % 58;
+    g->stride_tick = g->sight_check = clock_tick;
+    g->lateral_speed = 0;
+    return true;
+}
+
+static bool tick_strafe(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
+    if (!g->strafe_player)
+        return false;
+    if (recomp_load8(rt, g->chr + GE_AI_ACTION) != ACT_ATTACKWALK || !shared_guard(rt, g) || g->enemy) {
+        g->strafe_player = 0;
+        return false;
+    }
+    if ((int32_t)(clock_tick - g->sight_check) >= 0) {
+        g->sight_check = clock_tick + 8;
+        if (!action(rt, ctx, GE_AI_CAN_SEE, g->chr)) {
+            (void)action(rt, ctx, GE_AI_STOP, g->chr);
+            g->strafe_player = 0;
+            return false;
+        }
+        g->last_contact = clock_tick;
+        if (target_explosive(rt, ctx, g)) {
+            g->strafe_player = 0;
+            return true;
+        }
+    }
+    if ((int32_t)(clock_tick - g->turn_at) >= 0) {
+        g->strafe_side = -g->strafe_side;
+        g->turn_at = clock_tick + 40 + random_next(g) % 58;
+    }
+    return true;
+}
+
+void goldeneye_ai_walk_heading_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    uint32_t chr = (uint32_t)mips_reg_a0(ctx), target = (uint32_t)mips_reg_a1(ctx);
+    GuardBrain *g = (uint32_t)mips_reg_ra(ctx) == GE_AI_WALK_HEADING_RETURN && enabled(rt) ? brain(rt, chr) : NULL;
+    if (!g || !g->strafe_player || target != g->strafe_player + GE_AI_PROP_POSITION || !shared_guard(rt, g)) {
+        original(rt, ctx);
+        return;
+    }
+    /* Turn the hips about 21 degrees into the stride. The animation's torso
+     * controller still aims at Bond and the weapon fires from the posed muzzle. */
+    uint32_t pos = recomp_load32(rt, chr + GE_AI_PROP) + GE_AI_PROP_POSITION;
+    float x = load_float(rt, target), z = load_float(rt, target + 8);
+    float bias = g->lateral_speed * 0.38f;
+    uint64_t saved_sp = ctx->gpr[29];
+    uint32_t sp = (uint32_t)saved_sp - 32;
+    recomp_game_require(valid(rt, sp, 32), "invalid GoldenEye stride heading stack", sp);
+    ctx->gpr[29] = mips_s32(sp);
+    store_float(rt, sp + 16, x + bias * (z - load_float(rt, pos + 8)));
+    recomp_store32(rt, sp + 20, recomp_load32(rt, target + 4));
+    store_float(rt, sp + 24, z - bias * (x - load_float(rt, pos)));
+    mips_reg_a1(ctx) = mips_s32(sp + 16);
+    original(rt, ctx);
+    ctx->gpr[29] = saved_sp;
+}
+
+void goldeneye_ai_stride_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    uint32_t chr = (uint32_t)mips_reg_a0(ctx);
+    GuardBrain *g = (uint32_t)mips_reg_ra(ctx) == GE_AI_STRIDE_RETURN && enabled(rt) &&
+                            recomp_load8(rt, chr + GE_AI_ACTION) == ACT_ATTACKWALK
+                        ? brain(rt, chr)
+                        : NULL;
+    if (!g || !g->strafe_player || !shared_guard(rt, g)) {
+        original(rt, ctx);
+        return;
+    }
+    uint32_t src = (uint32_t)mips_reg_a2(ctx), dst = (uint32_t)mips_reg_a3(ctx);
+    float x = load_float(rt, src), z = load_float(rt, src + 8);
+    float dx = load_float(rt, g->strafe_player + GE_AI_PROP_POSITION) - x;
+    float dz = load_float(rt, g->strafe_player + GE_AI_PROP_POSITION + 8) - z;
+    float range = hypotf(dx, dz);
+    float stride = hypotf(load_float(rt, dst) - x, load_float(rt, dst + 8) - z);
+    /* Keep the gait's stride length and vertical motion. The armed walk owns
+     * facing, upper-body aim and weapon timing. Only its ground direction changes. */
+    if (range > 1 && stride > 0 && stride < 150) {
+        float ramp = fminf(1, (clock_tick - g->stride_tick) / 9.0f);
+        g->lateral_speed += fminf(ramp, fmaxf(-ramp, g->strafe_side - g->lateral_speed));
+        float side = stride * g->lateral_speed / range;
+        float approach = stride * fminf(0.25f, fmaxf(-0.3f, (range - 1000) / 1000)) / range;
+        store_float(rt, dst, x + dz * side + dx * approach);
+        store_float(rt, dst + 8, z - dx * side + dz * approach);
+    }
+    g->stride_tick = clock_tick;
+    original(rt, ctx);
+    if (!(uint32_t)mips_reg_v0(ctx) && (int32_t)(g->turn_at - clock_tick) > 24)
+        g->turn_at = clock_tick;
+}
+
+typedef struct CoverPoint {
+    float x, y, z;
+    uint32_t tile;
+} CoverPoint;
+
+static float floor_height(Runtime *rt, const MipsContext *ctx, uint32_t tile, float x, float z) {
+    MipsContext call = invoke(rt, ctx, GE_AI_GROUND_Y, tile, float_bits(x), float_bits(z), 0);
+    float height;
+    memcpy(&height, &call.fpr[0], sizeof(height));
+    return height;
+}
+
+static CoverPoint prop_floor(Runtime *rt, const MipsContext *ctx, uint32_t prop) {
+    CoverPoint p = {.tile = recomp_load32(rt, prop + GE_AI_PROP_TILE),
+                    .x = load_float(rt, prop + GE_AI_PROP_POSITION),
+                    .z = load_float(rt, prop + GE_AI_PROP_POSITION + 8)};
+    if (p.tile)
+        p.y = floor_height(rt, ctx, p.tile, p.x, p.z);
+    return p;
+}
+
+static void put_point(Runtime *rt, uint32_t dest, CoverPoint p) {
+    store_float(rt, dest, p.x);
+    store_float(rt, dest + 4, p.y);
+    store_float(rt, dest + 8, p.z);
+}
+
+/* Test absolute heights from Bond's firing position to a kneeling guard.
+ * Omit actors from the collision mask so another guard cannot count as cover. */
+static bool cover_ray_blocked(Runtime *rt, const MipsContext *ctx, CoverPoint bond, CoverPoint point) {
+    uint32_t sp = (uint32_t)ctx->gpr[29], tile = sp + 48;
+    recomp_store32(rt, tile, bond.tile);
+    store_float(rt, sp + 16, point.z);
+    recomp_store32(rt, sp + 20, 0x13); /* scenery, doors and path blockers */
+    store_float(rt, sp + 24, bond.y + 145);
+    store_float(rt, sp + 28, bond.y + 145);
+    store_float(rt, sp + 32, point.y + 100);
+    store_float(rt, sp + 36, point.y + 100);
+    return !(uint32_t)invoke(rt, ctx, GE_AI_LINE_TEST, tile, float_bits(bond.x), float_bits(bond.z),
+                             float_bits(point.x))
+                .gpr[2];
+}
+
+static bool shielded(Runtime *rt, const MipsContext *ctx, CoverPoint bond, CoverPoint point) {
+    if (!cover_ray_blocked(rt, ctx, bond, point))
+        return false;
+    float dx = point.x - bond.x, dz = point.z - bond.z, range = hypotf(dx, dz);
+    if (range < 1)
+        return false;
+    /* A corner that hides only the guard's centre leaves a shoulder exposed. */
+    dx *= 18 / range;
+    dz *= 18 / range;
+    point.x += dz;
+    point.z -= dx;
+    if (!cover_ray_blocked(rt, ctx, bond, point))
+        return false;
+    point.x -= 2 * dz;
+    point.z += 2 * dx;
+    return cover_ray_blocked(rt, ctx, bond, point);
+}
+
+static bool try_cover(Runtime *rt, const MipsContext *ctx, GuardBrain *g, CoverPoint from, CoverPoint bond,
+                      CoverPoint point) {
+    uint32_t sp = (uint32_t)ctx->gpr[29], pos = sp + 56, tile = sp + 48;
+    point.y = from.y + 100;
+    put_point(rt, pos, point);
+    point.tile = (uint32_t)invoke(rt, ctx, GE_AI_FLOOR_TILE, pos, 0, pos + 4, 0).gpr[2];
+    point.y = load_float(rt, pos + 4);
+    if (!point.tile || fabsf(from.y - point.y) > 90 || !shielded(rt, ctx, bond, point) ||
+        !(uint32_t)invoke(rt, ctx, GE_AI_OUTSIDE_PROPS, pos, point.tile, 0, 0).gpr[2])
+        return false;
+    /* Reject the inside of a crate and positions too narrow to stand in. */
+    recomp_store32(rt, tile, point.tile);
+    recomp_store32(rt, sp + 16, 0x1f);
+    store_float(rt, sp + 20, 160);
+    store_float(rt, sp + 24, 20);
+    if ((int32_t)invoke(rt, ctx, GE_AI_TEST_VOLUME, tile, float_bits(point.x), float_bits(point.z), float_bits(25))
+            .gpr[2] >= 0)
+        return false;
+    if (!(uint32_t)invoke(rt, ctx, GE_AI_NAVIGATE, g->chr, pos, point.tile, 2).gpr[2])
+        return false;
+    g->cover_x = point.x;
+    g->cover_z = point.z;
+    return true;
+}
+
+static bool find_cover(Runtime *rt, const MipsContext *ctx, GuardBrain *g, CoverPoint from, CoverPoint bond) {
+    /* Check the far side of nearby solid props first. Use their world-space
+     * polygons so a long or rotated crate gets a destination beyond its edge. */
+    uint32_t prop = (uint32_t)invoke(rt, ctx, GE_AI_ACTIVE_PROP_TAIL, 0, 0, 0, 0).gpr[2];
+    CoverPoint nearest = {0};
+    float best = 800 * 800;
+    for (unsigned i = 0; i < 1024 && valid(rt, prop, GE_AI_PROP_PREV + 4);
+         i++, prop = recomp_load32(rt, prop + GE_AI_PROP_PREV)) {
+        if (recomp_load8(rt, prop + GE_AI_PROP_TYPE) != PROP_OBJECT ||
+            !(recomp_load8(rt, prop + GE_AI_PROP_FLAGS) & PROP_ENABLED))
+            continue;
+        uint32_t obj = recomp_load32(rt, prop + GE_AI_PROP_DATA);
+        if (!valid(rt, obj, GE_AI_OBJECT_COLLISION + 4))
+            continue;
+        uint32_t bounds = recomp_load32(rt, obj + GE_AI_OBJECT_COLLISION);
+        if (!valid(rt, bounds, GE_AI_BOUND_BOTTOM + 4) || load_float(rt, bounds + GE_AI_BOUND_TOP) < from.y + 100)
+            continue;
+        unsigned n = recomp_load32(rt, bounds + GE_AI_BOUND_EDGES);
+        if (n < 3 || n > 8)
+            continue;
+        float x = load_float(rt, prop + GE_AI_PROP_POSITION), z = load_float(rt, prop + GE_AI_PROP_POSITION + 8);
+        float dx = x - bond.x, dz = z - bond.z, range = hypotf(dx, dz);
+        if (range < 1 || hypotf(x - from.x, z - from.z) > 850)
+            continue;
+        dx /= range;
+        dz /= range;
+        float edge = 0;
+        for (unsigned j = 0; j < n; j++) {
+            uint32_t v = bounds + GE_AI_BOUND_POLYGON + j * 8;
+            edge = fmaxf(edge, (load_float(rt, v) - x) * dx + (load_float(rt, v + 4) - z) * dz);
+        }
+        CoverPoint p = {.x = x + (edge + 48) * dx, .z = z + (edge + 48) * dz};
+        float d = (p.x - from.x) * (p.x - from.x) + (p.z - from.z) * (p.z - from.z);
+        if (d < best) {
+            best = d;
+            nearest = p;
+        }
+    }
+    if (best < 800 * 800 && try_cover(rt, ctx, g, from, bond, nearest))
+        return true;
+    /* Map walls have no prop. Search nearby floor around corners, shortest
+     * sprint first, and let the game's route planner reject disconnected tiles. */
+    float angle = atan2f(from.z - bond.z, from.x - bond.x);
+    for (unsigned ring = 1; ring <= 3; ring++)
+        for (unsigned i = 0; i < 12; i++) {
+            float a = angle + i * 0.52359878f;
+            CoverPoint p = {.x = from.x + ring * 200 * cosf(a), .z = from.z + ring * 200 * sinf(a)};
+            if (try_cover(rt, ctx, g, from, bond, p))
+                return true;
+        }
+    return false;
+}
+
+static bool wounded_cover(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
+    if (!g->threat && !g->cover_route && !g->cover_until)
+        return false;
+    uint8_t current = recomp_load8(rt, g->chr + GE_AI_ACTION);
+    float limit = load_float(rt, g->chr + GE_AI_MAX_DAMAGE), damage = load_float(rt, g->chr + GE_AI_DAMAGE);
+    if (!shared_guard(rt, g) || !alive(rt, g->chr) || !(limit > 0 && damage >= limit * (2.0f / 3) && damage < limit)) {
+        g->cover_route = g->cover_until = 0;
+        return false;
+    }
+    if (current == ACT_ARGH || current == ACT_PREARGH) {
+        if (g->threat)
+            g->threat = clock_tick;
+        g->cover_route = g->cover_until = 0;
+        return false;
+    }
+    bool threatened = g->threat && clock_tick - g->threat < 150;
+    if (!threatened && !g->cover_route && !g->cover_until)
+        return false;
+    if (g->cover_until && !threatened && (int32_t)(clock_tick - g->cover_until) >= 0) {
+        g->cover_until = 0;
+        return false;
+    }
+    if ((int32_t)(clock_tick - g->cover_check) < 0)
+        return g->cover_route || g->cover_until;
+    g->cover_check = clock_tick + 12;
+    uint32_t player = (uint32_t)invoke(rt, ctx, GE_AI_PLAYER_PROP, 0, 0, 0, 0).gpr[2];
+    if (!valid(rt, player, GE_AI_PROP_TILE + 4))
+        return false;
+    MipsContext call = *ctx;
+    uint32_t sp = (uint32_t)call.gpr[29] - 80;
+    recomp_game_require(valid(rt, sp, 80), "invalid GoldenEye cover query stack", sp);
+    call.gpr[29] = mips_s32(sp);
+    CoverPoint bond = prop_floor(rt, &call, player),
+               from = prop_floor(rt, &call, recomp_load32(rt, g->chr + GE_AI_PROP));
+    if (!from.tile || !bond.tile)
+        return false;
+    bool running = g->cover_route && current == ACT_GOPOS && (int32_t)(clock_tick - g->cover_route) < 0;
+    if (running && hypotf(from.x - g->cover_x, from.z - g->cover_z) > 65)
+        return true;
+    if (shielded(rt, &call, bond, from)) {
+        if (!g->cover_until || current != ACT_KNEEL)
+            (void)invoke(rt, &call, GE_AI_KNEEL, g->chr, 0, 0, 0);
+        if (!g->cover_until || threatened)
+            g->cover_until = clock_tick + 60 + random_next(g) % 45;
+        g->strafe_player = g->cover_route = g->blast_prop = 0;
+        g->decided = g->roaming = g->pursuing = false;
+        return true;
+    }
+    if (g->cover_until) /* Bond flanked the hiding place. */
+        g->threat = clock_tick;
+    g->cover_until = 0;
+    if (running)
+        return true;
+    g->cover_route = 0;
+    if ((int32_t)(clock_tick - g->cover_search) < 0)
+        return false;
+    g->cover_search = clock_tick + 45 + random_next(g) % 16;
+    if (!find_cover(rt, &call, g, from, bond))
+        return false;
+    g->cover_route = clock_tick + 210;
+    g->strafe_player = g->blast_prop = 0;
+    g->decided = g->roaming = g->pursuing = false;
+    return true;
+}
+
+static float prop_distance_squared(Runtime *rt, uint32_t a, uint32_t b) {
+    float distance = 0.0f;
+    for (unsigned axis = 0; axis < 3; axis++) {
+        uint32_t offset = GE_AI_PROP_POSITION + axis * 4;
+        float delta = load_float(rt, a + offset) - load_float(rt, b + offset);
+        distance += delta * delta;
+    }
+    return distance;
+}
+
+static uint32_t explosive_object(Runtime *rt, uint32_t prop) {
+    static const uint32_t models[] = {GE_AI_BLAST_MODELS_0, GE_AI_BLAST_MODELS_1, GE_AI_BLAST_MODELS_2,
+                                      GE_AI_BLAST_MODELS_3};
+    if (!valid(rt, prop, GE_AI_PROP_PREV + 4) || !(recomp_load8(rt, prop + GE_AI_PROP_FLAGS) & PROP_ENABLED) ||
+        recomp_load32(rt, prop + GE_AI_PROP_PARENT) || !valid(rt, recomp_load32(rt, prop + GE_AI_PROP_TILE), 4))
+        return 0;
+    uint8_t type = recomp_load8(rt, prop + GE_AI_PROP_TYPE);
+    if (type != PROP_OBJECT && type != PROP_WEAPON)
+        return 0;
+    uint32_t obj = recomp_load32(rt, prop + GE_AI_PROP_DATA);
+    if (!valid(rt, obj, GE_AI_WEAPON_TIMER + 2) || recomp_load32(rt, obj + GE_AI_OBJECT_PROP) != prop ||
+        !valid(rt, recomp_load32(rt, obj + GE_AI_OBJECT_MODEL), 4) ||
+        (recomp_load32(rt, obj + GE_AI_OBJECT_FLAGS) & OBJ_INVINCIBLE) ||
+        (recomp_load32(rt, obj + GE_AI_OBJECT_FLAGS2) & OBJ_GUARD_DAMAGE_DISABLED) ||
+        (recomp_load8(rt, obj + GE_AI_OBJECT_STATE) & OBJ_DESTROYED))
+        return 0;
+    uint8_t kind = recomp_load8(rt, obj + GE_AI_OBJECT_TYPE);
+    if (kind == OBJ_COLLECTABLE && type == PROP_WEAPON) {
+        /* These collectables have a native shot-to-detonate timer branch. */
+        uint8_t item = recomp_load8(rt, obj + GE_AI_WEAPON_NUMBER);
+        bool armed = (item >= 0x1a && item <= 0x1d) || item == 0x21 || item == 0x22 || item == 0x56 || item == 0x57;
+        return armed && recomp_load16(rt, obj + GE_AI_WEAPON_TIMER) != 0 ? obj : 0;
+    }
+    uint16_t model = recomp_load16(rt, obj + GE_AI_OBJECT_MODEL_ID);
+    if (type == PROP_OBJECT && (kind == OBJ_SCENERY || kind == OBJ_AMMO_CRATE) && model < 128 &&
+        (models[model / 32] & (UINT32_C(1) << (model % 32))))
+        return obj;
+    return 0;
+}
+
+static bool blast_target_valid(Runtime *rt, const GuardBrain *g, uint32_t prop) {
+    return prop && prop == g->blast_prop && explosive_object(rt, prop) == g->blast_object &&
+           recomp_load32(rt, g->blast_object + GE_AI_OBJECT_MODEL) == g->blast_model &&
+           valid(rt, g->blast_player, GE_AI_PROP_TILE + 4) &&
+           prop_distance_squared(rt, prop, g->blast_player) <= BLAST_DISTANCE * BLAST_DISTANCE;
+}
+
+static bool assigned_target_valid(Runtime *rt, const GuardBrain *g, uint32_t target, uint32_t prop) {
+    if (target == BLAST_TARGET)
+        return blast_target_valid(rt, g, prop);
+    return prop == g->enemy_prop && enemy_valid(rt, g);
+}
+
+static bool needs_shot_bounds(Runtime *rt, uint32_t prop, uint32_t obj) {
+    return recomp_load8(rt, prop + GE_AI_PROP_TYPE) == PROP_WEAPON || !recomp_load32(rt, obj + GE_AI_OBJECT_COLLISION);
+}
+
+static bool target_explosive(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
+    if ((int32_t)(clock_tick - g->next_blast_scan) < 0 || !shared_guard(rt, g))
+        return false;
+    g->next_blast_scan = clock_tick + 30;
+    uint32_t player = (uint32_t)invoke(rt, ctx, GE_AI_PLAYER_PROP, 0, 0, 0, 0).gpr[2];
+    if (!valid(rt, player, GE_AI_PROP_TILE + 4))
+        return false;
+    uint32_t prop = (uint32_t)invoke(rt, ctx, GE_AI_ACTIVE_PROP_TAIL, 0, 0, 0, 0).gpr[2];
+    uint32_t best = 0, object = 0;
+    float nearest = BLAST_DISTANCE * BLAST_DISTANCE;
+    for (unsigned i = 0; i < 1024 && valid(rt, prop, GE_AI_PROP_PREV + 4);
+         i++, prop = recomp_load32(rt, prop + GE_AI_PROP_PREV)) {
+        float distance = prop_distance_squared(rt, prop, player);
+        if (!(distance <= nearest))
+            continue;
+        uint32_t obj = explosive_object(rt, prop);
+        if (!obj ||
+            (recomp_load8(rt, prop + GE_AI_PROP_TYPE) == PROP_OBJECT && !action(rt, ctx, GE_AI_OBJECT_MORTAL, obj)))
+            continue;
+        if (needs_shot_bounds(rt, prop, obj) && !(uint32_t)invoke(rt, ctx, GE_AI_OBJECT_BBOX, obj, 0, 0, 0).gpr[2])
+            continue;
+        uint32_t tile = recomp_load32(rt, prop + GE_AI_PROP_TILE);
+        bool clear =
+            (uint32_t)invoke(rt, ctx, GE_AI_VISIBLE_POSITION, g->chr, prop + GE_AI_PROP_POSITION, tile, 0).gpr[2] != 0;
+        if (clear || recomp_load32(rt, GE_AI_LAST_HIT_PROP) == prop) {
+            nearest = distance;
+            best = prop;
+            object = obj;
+        }
+    }
+    if (!best)
+        return false;
+    g->blast_player = player;
+    g->blast_prop = best;
+    g->blast_object = object;
+    g->blast_model = recomp_load32(rt, object + GE_AI_OBJECT_MODEL);
+    if ((uint32_t)invoke(rt, ctx, GE_AI_STAND_FIRE, g->chr, BLAST_TARGET, best, 0).gpr[2])
+        return true;
+    g->blast_prop = 0;
+    return false;
+}
+
 /* False means the last known position was reached, expired or is unreachable.
  * Decisions use the 60 Hz simulation clock, independently of presentation FPS. */
 static bool combat(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
@@ -484,13 +914,15 @@ static bool combat(Runtime *rt, const MipsContext *ctx, GuardBrain *g) {
         memcpy(&distance, &call.fpr[0], sizeof(distance));
         recomp_game_require(isfinite(distance) && distance >= 0, "invalid GoldenEye combat distance", chr);
         if (distance <= 3000) {
-            if (g->threat && now - g->threat <= 120 && distance < 1600 &&
-                (!g->evaded || now - g->evade >= EVADE_TICKS)) {
-                g->evade = now;
-                g->evaded = true;
-                if (action(rt, ctx, GE_AI_STEP, chr))
-                    return true;
-            }
+            if (!g->last_contact || now - g->last_contact > 75)
+                g->aim_ready = now + 9 + random_next(g) % 13;
+            g->last_contact = now;
+            if ((int32_t)(now - g->aim_ready) < 0)
+                return true;
+            if (target_explosive(rt, ctx, g))
+                return true;
+            if (distance >= 440 && distance <= 2000 && start_strafe(rt, ctx, g))
+                return true;
             if (distance > 1100 && action(rt, ctx, GE_AI_RUN_FIRE, chr))
                 return true;
             if (distance > 1100 && action(rt, ctx, GE_AI_WALK_FIRE, chr))
@@ -547,6 +979,22 @@ void goldeneye_ai_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t chr = (uint32_t)mips_reg_a0(ctx);
     GuardBrain *g = enabled(rt) && (uint32_t)mips_reg_a1(ctx) == PROP_CHR ? brain(rt, chr) : NULL;
     if (g && !g->scripted) {
+        if (g->blast_prop && recomp_load8(rt, chr + GE_AI_ACTION) == ACT_ATTACK &&
+            (recomp_load32(rt, chr + GE_AI_ATTACK_TARGET_TYPE) & (GUARD_TARGET | BLAST_TARGET)) == BLAST_TARGET &&
+            !blast_target_valid(rt, g, recomp_load32(rt, chr + GE_AI_ATTACK_ENTITY))) {
+            (void)action(rt, ctx, GE_AI_STOP, chr);
+            g->blast_prop = 0;
+            g->decided = false;
+        }
+        if (wounded_cover(rt, ctx, g) || tick_strafe(rt, ctx, g))
+            return;
+        if (g->last_contact && g->aim_ready && shared_guard(rt, g) && !g->enemy) {
+            if ((int32_t)(clock_tick - g->aim_ready) < 0)
+                return;
+            g->aim_ready = 0;
+            if (combat(rt, ctx, g))
+                return;
+        }
         if (retaliate(rt, ctx, g))
             return;
         scientist_reaction(rt, ctx, g);
@@ -637,6 +1085,17 @@ void goldeneye_ai_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     }
 }
 
+void goldeneye_ai_spotting_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    uint32_t chr = (uint32_t)mips_reg_a0(ctx);
+    bool spotting = (uint32_t)mips_reg_ra(ctx) == GE_AI_SPOTTING_RETURN;
+    original(rt, ctx);
+    if (spotting && enabled(rt) && shared_guard(rt, brain(rt, chr))) {
+        int32_t delay = (int32_t)mips_reg_v0(ctx);
+        if (delay > 0)
+            mips_reg_v0(ctx) = mips_s32(delay / 2);
+    }
+}
+
 void goldeneye_ai_alert_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     /* The original weapon scan calls this helper to copy Bond's current
      * coordinates into every listener. Our event already captured the shot's
@@ -691,55 +1150,128 @@ void goldeneye_ai_explosion_hook(Runtime *rt, MipsContext *ctx, RecompFunction o
 void goldeneye_ai_target_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     /* An assigned target must keep resolving during watch/pause transitions,
      * until the firing adapter cancels that burst. */
-    if ((uint32_t)mips_reg_a1(ctx) == GUARD_TARGET) {
+    uint32_t target = (uint32_t)mips_reg_a1(ctx) & (GUARD_TARGET | BLAST_TARGET);
+    if (target == GUARD_TARGET || target == BLAST_TARGET) {
         uint32_t chr = (uint32_t)mips_reg_a0(ctx), prop = (uint32_t)mips_reg_a2(ctx);
         uint32_t tile_out = (uint32_t)mips_reg_a3(ctx);
         GuardBrain *g = brain(rt, chr);
         if (g && valid(rt, tile_out, 4)) {
             /* Death or reuse can happen before the next firing tick. Resolve
              * to self until the firing wrapper cancels the obsolete burst. */
-            if (prop != g->enemy_prop || !enemy_valid(rt, g))
+            if (!assigned_target_valid(rt, g, target, prop))
                 prop = recomp_load32(rt, chr + GE_AI_PROP);
             recomp_store32(rt, tile_out, recomp_load32(rt, prop + GE_AI_PROP_TILE));
             mips_reg_v0(ctx) = mips_s32(prop + GE_AI_PROP_POSITION);
             return;
         }
-        recomp_fail("GoldenEye guard target lost its owner", chr);
+        recomp_fail("GoldenEye combat target lost its owner", chr);
     }
     original(rt, ctx);
 }
 
+void goldeneye_ai_shot_aim_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    uint32_t sp = (uint32_t)ctx->gpr[29], muzzle = (uint32_t)mips_reg_a1(ctx);
+    bool aim_at_bounds = shot_bounds && (uint32_t)mips_reg_ra(ctx) == GE_AI_SHOT_AIM_RETURN &&
+                         (uint32_t)mips_reg_a0(ctx) == firing_guard;
+    original(rt, ctx);
+    if (!aim_at_bounds)
+        return;
+    /* The ordinary aim point assumes a character-sized target. A floor mine's
+     * prop origin can sit outside its thin model. Aim through its centre. */
+    unsigned edges = recomp_load32(rt, shot_bounds + GE_AI_BOUND_EDGES);
+    if (edges < 3 || edges > 8)
+        return;
+    float x = 0, z = 0;
+    for (unsigned i = 0; i < edges; ++i) {
+        uint32_t vertex = shot_bounds + GE_AI_BOUND_POLYGON + 8 * i;
+        x += load_float(rt, vertex);
+        z += load_float(rt, vertex + 4);
+    }
+    float dx = x / edges - load_float(rt, muzzle), dz = z / edges - load_float(rt, muzzle + 8);
+    float dy =
+        (load_float(rt, shot_bounds + GE_AI_BOUND_TOP) + load_float(rt, shot_bounds + GE_AI_BOUND_BOTTOM)) * 0.5f -
+        load_float(rt, muzzle + 4);
+    store_float(rt, sp + GE_AI_SHOT_PITCH, atan2f(dy, hypotf(dx, dz)));
+    store_float(rt, sp + GE_AI_SHOT_YAW, atan2f(dx, dz));
+}
+
+void goldeneye_ai_bounds_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    uint32_t sp = (uint32_t)ctx->gpr[29];
+    if (shot_bounds && (uint32_t)mips_reg_a0(ctx) == shot_prop &&
+        (uint32_t)mips_reg_ra(ctx) == GE_AI_LINE_BOUNDS_RETURN &&
+        recomp_load32(rt, sp + GE_AI_LINE_SAVED_RA) == GE_AI_BULLET_LINE_RETURN) {
+        recomp_store32(rt, (uint32_t)mips_reg_a1(ctx), shot_bounds + GE_AI_BOUND_POLYGON);
+        recomp_store32(rt, (uint32_t)mips_reg_a2(ctx), recomp_load32(rt, shot_bounds + GE_AI_BOUND_EDGES));
+        recomp_store32(rt, (uint32_t)mips_reg_a3(ctx), recomp_load32(rt, shot_bounds + GE_AI_BOUND_TOP));
+        recomp_store32(rt, recomp_load32(rt, sp + 16), recomp_load32(rt, shot_bounds + GE_AI_BOUND_BOTTOM));
+        return;
+    }
+    original(rt, ctx);
+}
+
+static void fire_at_prop(Runtime *rt, MipsContext *ctx, RecompFunction original, const GuardBrain *g) {
+    /* Loose weapons have no movement collision polygon. Build the game's own
+     * model footprint and height bounds in the firing call's private stack
+     * area. Only this bullet ray sees them, so they cannot obstruct movement. */
+    uint64_t saved_sp = ctx->gpr[29];
+    uint32_t sp = (uint32_t)saved_sp - 224, obj = sp + 16, bounds = obj + 128;
+    recomp_game_require(valid(rt, sp, 224), "invalid GoldenEye bullet bounds stack", sp);
+    ctx->gpr[29] = mips_s32(sp);
+    for (unsigned offset = 0; offset < GE_AI_OBJECT_COLLISION; offset += 4)
+        recomp_store32(rt, obj + offset, recomp_load32(rt, g->blast_object + offset));
+    recomp_store32(rt, obj + GE_AI_OBJECT_COLLISION, bounds);
+    (void)invoke(rt, ctx, GE_AI_BUILD_OBJECT_BOUNDS, obj, 0, 0, 0);
+    shot_prop = g->blast_prop;
+    shot_bounds = bounds;
+    original(rt, ctx);
+    ctx->gpr[29] = saved_sp;
+}
+
 void goldeneye_ai_fire_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t previous = firing_guard;
+    uint32_t previous = firing_guard, previous_prop = shot_prop, previous_bounds = shot_bounds;
+    shot_bounds = 0;
     firing_guard = (uint32_t)mips_reg_a0(ctx);
     GuardBrain *g = brain(rt, firing_guard);
-    bool guard = g && recomp_load8(rt, g->chr + GE_AI_ACTION) == ACT_ATTACK &&
-                 recomp_load32(rt, g->chr + GE_AI_ATTACK_TARGET_TYPE) == GUARD_TARGET;
-    if (guard && (!enabled(rt) || !shared_guard(rt, g) || !enemy_valid(rt, g) ||
-                  recomp_load32(rt, g->chr + GE_AI_ATTACK_ENTITY) != g->enemy_prop)) {
+    uint32_t target = g && recomp_load8(rt, g->chr + GE_AI_ACTION) == ACT_ATTACK
+                          ? recomp_load32(rt, g->chr + GE_AI_ATTACK_TARGET_TYPE) & (GUARD_TARGET | BLAST_TARGET)
+                          : 0;
+    bool assigned = target == GUARD_TARGET || target == BLAST_TARGET;
+    if (assigned && (!enabled(rt) || !shared_guard(rt, g) ||
+                     !assigned_target_valid(rt, g, target, recomp_load32(rt, g->chr + GE_AI_ATTACK_ENTITY)))) {
         (void)action(rt, ctx, GE_AI_STOP, g->chr);
     } else {
         bool friendly_fire = enabled(rt) && shared_guard(rt, g);
         uint32_t previous_flag = friendly_fire ? recomp_load32(rt, g->chr + GE_AI_FLAGS) & CHR_SHOOT_GUARDS : 0;
         if (friendly_fire)
             recomp_store32(rt, g->chr + GE_AI_FLAGS, recomp_load32(rt, g->chr + GE_AI_FLAGS) | CHR_SHOOT_GUARDS);
-        original(rt, ctx);
+        if (target == BLAST_TARGET && needs_shot_bounds(rt, g->blast_prop, g->blast_object))
+            fire_at_prop(rt, ctx, original, g);
+        else
+            original(rt, ctx);
         if (friendly_fire)
             recomp_store32(rt, g->chr + GE_AI_FLAGS,
                            (recomp_load32(rt, g->chr + GE_AI_FLAGS) & ~CHR_SHOOT_GUARDS) | previous_flag);
     }
     firing_guard = previous;
+    shot_prop = previous_prop;
+    shot_bounds = previous_bounds;
 }
 
 void goldeneye_ai_hit_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t chr = (uint32_t)mips_reg_a0(ctx);
-    bool guard_shot = (uint32_t)mips_reg_ra(ctx) == GE_AI_GUARD_HIT_RETURN && firing_guard != chr && enabled(rt);
-    GuardBrain *g = guard_shot ? brain(rt, chr) : NULL;
-    GuardBrain *shooter = g ? brain(rt, firing_guard) : NULL;
-    bool retaliates = shared_guard(rt, g) && shared_guard(rt, shooter) && alive(rt, chr) && alive(rt, firing_guard);
-    float damage = retaliates ? load_float(rt, chr + GE_AI_DAMAGE) : 0;
+    bool guard_shot = (uint32_t)mips_reg_ra(ctx) == GE_AI_GUARD_HIT_RETURN && firing_guard != chr;
+    bool player_shot = recomp_load32(rt, (uint32_t)ctx->gpr[29] + 16) != 0;
+    GuardBrain *g = enabled(rt) ? brain(rt, chr) : NULL;
+    bool watches_hit = shared_guard(rt, g) && alive(rt, chr);
+    GuardBrain *shooter = watches_hit && guard_shot ? brain(rt, firing_guard) : NULL;
+    bool retaliates = shared_guard(rt, shooter) && alive(rt, firing_guard);
+    float damage = watches_hit ? load_float(rt, chr + GE_AI_DAMAGE) : 0;
     original(rt, ctx);
-    if (retaliates && (uint32_t)mips_reg_v0(ctx) && alive(rt, chr) && load_float(rt, chr + GE_AI_DAMAGE) > damage) {
+    if (!watches_hit || !alive(rt, chr) || !(load_float(rt, chr + GE_AI_DAMAGE) > damage))
+        return;
+    if (player_shot)
+        g->threat = clock_tick;
+    if (retaliates && (uint32_t)mips_reg_v0(ctx)) {
         g->enemy = shooter->chr;
         g->enemy_model = shooter->model;
         g->enemy_number = shooter->number;

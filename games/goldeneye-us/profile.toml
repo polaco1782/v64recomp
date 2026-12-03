@@ -6,6 +6,11 @@
 # This is an initial discovery profile, not a complete CPU inventory yet.
 # Common OS and library calls are recognized by tools/symbols.json.
 function_wrappers = [
+  {section = ".game", vram = 0x7f02f690, size = 0x1f8, sha256 = "a1f5c464a197b04ca31fe76620ed6e1feebd7e81a4b545ec3518f138c7300be5", handler = "goldeneye_ai_walk_heading_hook"},
+  {section = ".game", vram = 0x7f01f614, size = 0x5fc, sha256 = "4ed5b324e1df927a22ad6eec45f86c82f1b05467abcbb0cc1fad990473a4128f", handler = "goldeneye_ai_stride_hook"},
+  {section = ".game", vram = 0x7f0292a8, size = 0x214, sha256 = "6f72e153b28012017f299b63ebf0b13aab7f69ae7a7d9bc8d302b545689c5b34", handler = "goldeneye_ai_shot_aim_hook"},
+  {section = ".game", vram = 0x7f03cc20, size = 0x90, sha256 = "91219ede6e2e86897163205c98d41c40af533872b3057bedf763f12969557aef", handler = "goldeneye_ai_bounds_hook"},
+  {section = ".game", vram = 0x7f023bc0, size = 0x94, sha256 = "552521e917faaef2e0631b844a8b17ef78247da3a1eb1c351cf702866c810d32", handler = "goldeneye_ai_spotting_hook"},
   {section = ".game", vram = 0x7f0cfe18, size = 0x10c, sha256 = "926f274e01158d387acc819ba335677ad776cf02e8f23b3fa29ea322b42c1fd6", handler = "goldeneye_gfx_submit_hook"},
   {section = ".game", vram = 0x7f02727c, size = 0x588, sha256 = "16380499e3fb5ef7b13cb5a51516ad9d0e3943b4ec2d70677f3b40471cd40d90", handler = "goldeneye_ai_hit_hook"},
   {section = ".game", vram = 0x7f029c00, size = 0x5c, sha256 = "e4b1d4374389babbc281c278270770c0d1ffa8ee5a12e7eb75181628cd23881a", handler = "goldeneye_ai_alert_hook"},
@@ -423,6 +428,28 @@ reference = "https://github.com/n64decomp/007"
 reference_revision = "c4356466796c697dfd298010b9bed261f9ed8c6a"
 section = ".game"
 functions = [
+  {name = "prop_bounds", vram = 0x7f03cc20, size = 0x90, sha256 = "91219ede6e2e86897163205c98d41c40af533872b3057bedf763f12969557aef"},
+  {name = "object_bbox", vram = 0x7f040078, size = 0x24, sha256 = "66adc73366d38e5123df3e6084c5bbb81eed65a288f9f6f72c5511e079142186"},
+  {name = "build_object_bounds", vram = 0x7f040484, size = 0xc8, sha256 = "0ebe7822d55967e67b9784cb5c52602916fda2b34cb29d5fd29827ddc5750a93"},
+  {name = "get_object_bounds", vram = 0x7f04f244, size = 0x70, sha256 = "37951a5048a37cc6c0b3acbe24518d061d4764c9d916999dc76b88e3133e6c15"},
+  {name = "wound_reaction", vram = 0x7f026508, size = 0xa28, sha256 = "7c173cb1cfe5a72230be392a6d135dd4cc5441afd9ed1ff1c5b721666bc21671"},
+  {name = "active_prop_tail", vram = 0x7f03a424, size = 0xc, sha256 = "6948d996b2f9e5440cd48e356e840c8cb168288fd51ed832c583dd64bc20c20e"},
+  {name = "allocate_prop", vram = 0x7f03a430, size = 0x54, sha256 = "ea5588bd2848e41593bd254951b8a352b6446a98611f51e75d1e91f6cbda4844"},
+  {name = "object_deform", vram = 0x7f04b610, size = 0x6cc, sha256 = "62fcd45ab873e2b52c02ded3208b6a81e3f6bdf9e172f11ba81a20d4c576bb90"},
+  {name = "object_destroyed_level", vram = 0x7f03ffc0, size = 0x38, sha256 = "7c8964e00897bb66f3d188a54adec19f7ed75d714f8f8f15081b5ef6cf8c5f92"},
+  {name = "object_hit", vram = 0x7f04e0cc, size = 0x3c, sha256 = "886801d71cfab60a29fd0d1affab78c33f887aedc325d0506d4dfc24f92e33fa"},
+  {name = "object_damage", vram = 0x7f04e108, size = 0x618, sha256 = "c2513c6a6024ab93353657e647c158af0c36de403ab49439a8fbfd57c83e0717"},
+  {name = "object_mortal", vram = 0x7f04e048, size = 0x84, sha256 = "705a60c2846f418c031d2bace0f49d5f236a9af489f4915980f763cd52505a00"},
+  {name = "spotting_test", vram = 0x7f029d70, size = 0x2d4, sha256 = "781b56c8ec1b2f7d6366a291fcfefa7f0e9bf243e102b5bd72d0def04fcb8d84"},
+  {name = "speed_rating", vram = 0x7f023bc0, size = 0x94, sha256 = "552521e917faaef2e0631b844a8b17ef78247da3a1eb1c351cf702866c810d32"},
+  {name = "armed_walk_tick", vram = 0x7f02f888, size = 0x3ac, sha256 = "0fadd5fb49ede8d3b705ea0f75560d4b5809f11e8f29be148a50710e6db739c3"},
+  {name = "begin_armed_walk", vram = 0x7f02587c, size = 0x3c4, sha256 = "bc5615bd3775204811b166afb3385d3f16fe513779a64a222a92f0595e276317"},
+  {name = "model_move", vram = 0x7f01fc10, size = 0x3b0, sha256 = "918152f45f6a7e0089b5077bd37c1cacf86acbbcdde93870cc95131dc8e4d322"},
+  {name = "floor_tile", vram = 0x7f0af20c, size = 0x3ac, sha256 = "bf85ff42e8049dbabbbc0817670ae7494110ceab238306de401c6a5403c39855"},
+  {name = "outside_props", vram = 0x7f028510, size = 0xf0, sha256 = "23bdee1011814c97f57e8dbd878432d503f3fb43f788721ce34eedaa24a62307"},
+  {name = "test_volume", vram = 0x7f0b18b8, size = 0x40c, sha256 = "0fd276c78137c34c97542be521bd2510636e4174f4f2aeabd40dc0a5c60c9499"},
+  {name = "ground_y", vram = 0x7f0b2970, size = 0x2bc, sha256 = "96f77a2982d5810b0db2a340938c4ed3a8c1840bd7d84742664cbfceb40ba218"},
+  {name = "kneel", vram = 0x7f023e74, size = 0x170, sha256 = "98e0a7fa1a30c3423592ae129a5a1fc4315f71b3d266a05b8e3d3db8d49271e9"},
   {name = "play_animation", vram = 0x7f033700, size = 0x60, sha256 = "bc8280734e12447f50d536456023707c12bef05531739cc6ad368dd526bc1efd"},
   {name = "nearest_waypoint", vram = 0x7f027cd4, size = 0xdc, sha256 = "8de9965b6870aff177a22d526d20c0e58b4cb59675dc6a6f256c6910e135df16"},
   {name = "tile_waypoint", vram = 0x7f027bf4, size = 0x6c, sha256 = "d536bf83295a3056e828886792cc05a7e8468c4a4f0855c568d0491eece37216"},
@@ -451,7 +478,6 @@ functions = [
   {name = "can_see", vram = 0x7f0294bc, size = 0x114, sha256 = "ccaa176872dec9a58d6e39c29bd10a3c46df1cb306e72291142154678a248643"},
   {name = "remember", vram = 0x7f029bb0, size = 0x50, sha256 = "bdde0425f6c30996e106f0f7a79b307eb3a01e5413a7a5b58a4cdc5ee27af8f2"},
   {name = "ready", vram = 0x7f029c5c, size = 0x114, sha256 = "0756aa7e0f0408457939e8efc0d4d6d1b6423c731c763fba77a1bd52c3a7fd3b"},
-  {name = "step", vram = 0x7f02a2c8, size = 0x160, sha256 = "7b316e9d26f7e7da0413e97f96c1e45afcbe0b970329c841671eccfabfb5f1a5"},
   {name = "walk_fire", vram = 0x7f02a704, size = 0xf4, sha256 = "d2735775a1243116328f122309433f1b48924eafd2e3e6b81cfecd74154a4f1b"},
   {name = "run_fire", vram = 0x7f02a7f8, size = 0xf4, sha256 = "f8b0f30cd816955562cca572daca6fc40e5c8b7a19fd67140dee41060fb931ad"},
   {name = "stand_fire", vram = 0x7f02aa1c, size = 0x6c, sha256 = "b34606e2e4b851503b27194896fa7ae2fbf7f50daf8f546a92ba254bcf507fbd"},
@@ -462,6 +488,23 @@ functions = [
   {name = "set_flags2", vram = 0x7f033218, size = 0x14, sha256 = "9184879fe52ff3cf39c77ec91f4c65ed044628ee968ceba572714f6ad0ca61f2"},
 ]
 fields = [
+  {name = "object_collision", pc = 0x7f04f248, expected_word = 0x8c430068},
+  {name = "bound_edges", pc = 0x7f04f274, expected_word = 0x8c680000},
+  {name = "bound_bottom", pc = 0x7f04f290, expected_word = 0xc5640048},
+  {name = "bound_top", pc = 0x7f04f29c, expected_word = 0xc5a60044},
+  {name = "max_damage", pc = 0x7f0265dc, expected_word = 0xc6060100},
+  {name = "prop_prev", pc = 0x7f03a444, expected_word = 0x8c6e0024},
+  {name = "prop_parent", pc = 0x7f03a45c, expected_word = 0xac60001c},
+  {name = "prop_flags", pc = 0x7f03a464, expected_word = 0xa0600001},
+  {name = "object_prop", pc = 0x7f04b740, expected_word = 0x8fc40010},
+  {name = "object_model", pc = 0x7f04b64c, expected_word = 0x8c910014},
+  {name = "object_model_id", pc = 0x7f04b6a8, expected_word = 0x87ca0004},
+  {name = "object_flags", pc = 0x7f04e1a0, expected_word = 0x8e0f0008},
+  {name = "object_flags2", pc = 0x7f04e0d4, expected_word = 0x8c8e000c},
+  {name = "object_type", pc = 0x7f04e1c8, expected_word = 0x92020003},
+  {name = "object_state", pc = 0x7f03ffc0, expected_word = 0x908e0002},
+  {name = "weapon_timer", pc = 0x7f04e228, expected_word = 0xa6000082},
+  {name = "weapon_number", pc = 0x7f02d7bc, expected_word = 0x81840080},
   {name = "waypoint_pad", pc = 0x7f033900, expected_word = 0x8e620000},
   {name = "waypoint_neighbours", pc = 0x7f0338f8, expected_word = 0x8e6e0004},
   {name = "damage", pc = 0x7f0276e8, expected_word = 0xe61000fc},
@@ -498,6 +541,9 @@ waypoint_stride_pc = 0x7f033924
 waypoint_stride_words = [0x00117900]
 waypoint_scan_pc = 0x7f027c48
 waypoint_scan_words = [0x24630010, 0x0481fff5, 0x00000000]
+# Spotting uses the speed rating plus one as its RNG divisor.
+spotting_pc = 0x7f029fd4
+spotting_words = [0x0fc08ef0, 0x8fa40058, 0x24450001, 0x0c002914]
 noise_pc = 0x7f082d30
 noise_words = [0x0fc08bbb, 0xc7ac00e4]
 # JAL set-heard-Bond helper; ADDU a0,s1,s0 in the weapon scan.
@@ -512,6 +558,7 @@ set_self_words = [0x0fc0d4e6, 0x00009025]
 clock_pc = 0x7f032b6c
 clock_words = [0x3c0e8005, 0x58400009, 0x00001025, 0x8dce837c]
 data = [
+  {name = "scenery_models", address = 0x8003a228, size = 0x588, sha256 = "183d97da1bc30def8979c671d5f6c147c7758cd14d2702e38fb91742ab2ec1a1"},
   {name = "idle", address = 0x800370dc, size = 0x60, sha256 = "ab550fc6ba5082faa007eaaaecf4be6630710082580f780111d83d2b6085bfe1"},
   {name = "draw", address = 0x800373e8, size = 0x5c, sha256 = "e79286b042e8b36bfc3aaa6d245476df296ff26e2bf39af62001f6ec335c328f"},
   {name = "bodies", address = 0x8003de10, size = 0x35c, sha256 = "eaabf09c06c46f44958c5d87c25b5d6f5d31a6a99450f18b6db17071cbe993be"},

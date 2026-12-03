@@ -196,6 +196,28 @@ def verify_ai_analysis(rom, profile, metadata=None):
     require(spec['set_self_words'] == [0x0fc0d4e6, 0x00009025] and
             constants['FIND_LIST'] == 0x7f035398, 'SetChrAiList self-call ABI mismatch')
     constants['SET_SELF_RETURN'] = spec['set_self_pc'] + 8
+    words(spec['spotting_pc'], spec['spotting_words'])
+    require(spec['spotting_words'] == [0x0fc08ef0, 0x8fa40058, 0x24450001, 0x0c002914] and
+            constants['SPEED_RATING'] == 0x7f023bc0, 'spotting speed-rating call mismatch')
+    constants['SPOTTING_RETURN'] = spec['spotting_pc'] + 8
+    # The guard bullet line test asks for a polygon and two world-space heights.
+    # Qualify the bounds override by both return addresses on the live guest stack.
+    words(0x7f02db6c, [0x0fc2c389, 0xe7a40010])
+    words(0x7f0b0e60, [0xafbf007c])
+    words(0x7f0b10b4, [0x0fc0f308, 0xe7b000c0])
+    words(0x7f04f280, [0x252a0004, 0xacaa0000])
+    words(0x7f02da64, [0x27a50240])
+    words(0x7f02da80, [0x0fc0a4aa, 0x8fa60238])
+    words(0x7f02da90, [0xc7ac024c])
+    words(0x7f02da9c, [0xc7ac0250])
+    constants.update(SHOT_AIM_RETURN=0x7f02da88, SHOT_PITCH=0x24c, SHOT_YAW=0x250)
+    constants.update(BULLET_LINE_RETURN=0x7f02db74, LINE_SAVED_RA=0x7c,
+                     LINE_BOUNDS_RETURN=0x7f0b10bc, BOUND_POLYGON=4)
+    # Redirect only the model's ordinary root displacement before character collision.
+    words(0x7f01fd64, [0x0fc07d85, 0xafaa0010])
+    constants['STRIDE_RETURN'] = 0x7f01fd6c
+    words(0x7f02fa5c, [0x0fc0bda4, 0x26070054])
+    constants['WALK_HEADING_RETURN'] = 0x7f02fa64
     words(spec['noise_pc'], spec['noise_words'])
     require(spec['noise_words'] == [0x0fc08bbb, 0xc7ac00e4] and constants['HEAR_SOUND'] == 0x7f022eec,
             'weapon-noise call/F12 argument mismatch')
@@ -220,6 +242,20 @@ def verify_ai_analysis(rom, profile, metadata=None):
         body = data[offset:offset + block['size']]
         require(hashlib.sha256(body).hexdigest() == block['sha256'], block['name'] + ' data mismatch')
         blocks[block['name']] = (block['address'], body)
+    # Bind shootable scenery to the cartridge model names, including the stacked boxes.
+    models = blocks['scenery_models'][1]
+    crates = []
+    for index in range(len(models) // 12):
+        pointer = struct.unpack_from('>I', models, index * 12 + 4)[0]
+        offset = pointer - profile['bootstrap']['data_address']
+        require(0 <= offset < len(data), 'scenery model name outside startup data')
+        name = data[offset:offset + 40].split(b'\0', 1)[0]
+        if re.fullmatch(rb'P(ammo_crate[1-5]|card_box[1-6](_lg)?|metal_crate[1-4]|oil_drum[1-7]|'
+                        rb'wood_(sm|md|lg)_crate[1-6]|borg_crate|boxes[234]x4|gasbarrels?|gastank)Z', name):
+            crates.append(index)
+    require(len(crates) == 34, 'scenery model selection mismatch')
+    for bank in range(4):
+        constants[f'BLAST_MODELS_{bank}'] = sum(1 << (i % 32) for i in crates if i // 32 == bank)
     table = blocks['global_lists'][1]
     require(len(table) == 19 * 8 and table[-8:] == bytes(8), 'global-list table bounds mismatch')
     for name, index in [('standard', 2), ('idle', 3), ('deaf', 5), ('simple', 7), ('attack', 6), ('chase', 8),

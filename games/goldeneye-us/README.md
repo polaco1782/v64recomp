@@ -71,15 +71,33 @@ is left to the user at their request; further testing was waived.
 
 ## Combat AI
 
-Shared guard combat now uses the native selector in `ai.c`, enabled by default
-in Debug and Release. Guards choose attacks from distance and line of sight:
-they sprint toward distant targets, favor running fire while advancing, and use
-standing or kneeling fire nearby. Incoming fire can trigger a collision-checked
-sidestep, with a three-second cooldown per guard. Completed idle animations can
-transition into combat; firing, injury and movement animations finish normally.
-The shared attack selector no longer randomly chooses pointing, hops, rolls or
-combat grenades. Weapon accuracy, damage and initial stealth detection retain the
-game's rules.
+Shared guard combat uses the native selector in `ai.c`, enabled by default in
+Debug and Release. At roughly four to twenty metres, armed guards use their
+weapon-specific walking and firing animation while moving across Bond's view.
+Their hips turn into the stride while their torso tracks Bond. A guard commits to
+one direction for about 0.7 to 1.6 seconds, brakes into a reversal, and can
+close the distance or back off as it circles. Walls and other characters
+constrain each stride. At point-blank range guards can plant their feet to
+shoot. Distant guards can advance under fire.
+
+On first sight or after losing contact for over a second, a guard takes
+roughly 0.15 to 0.35 seconds to react before choosing an attack. The original
+weapon raise and firing cadence follow. The spotting roll still uses the
+reduced difficulty-adjusted penalty and the game's vision cone, fog and
+line-of-sight checks.
+
+A guard with one-third health or less finishes its hit reaction and seeks
+cover after a bullet hit or near miss. It checks the far side of solid props
+and nearby floor around walls, then sprints to a reachable spot where the
+obstacle shields the centre and both shoulders of a kneeling guard. It holds
+fire during the sprint and while kneeling. It
+checks again if Bond flanks it or the cover is destroyed.
+
+When Bond is within three metres of a destructible crate, oil drum, gas tank
+or loose explosive, a guard in firing range can aim at the prop. It chooses the
+nearest eligible prop it can see. Shots use the game's weapon and collision
+routines, so a crate can take several hits to explode. Moving away from the
+prop or destroying it ends the guard's attack on it.
 
 Ordinary stationary guards now wander along the map's connected navigation
 points at walking speed. They start after a one-to-three-second pause and rest
@@ -119,10 +137,10 @@ to Bond. Silence generates no alert; footstep sounds remain unchanged.
 
 Shared pursuit follows the last seen or heard position for up to ten simulation
 seconds, using the game's sprint mode and collision/navigation checks. It keeps
-an active route and limits replanning to once per second. Guards can reacquire
+an active route and limits replanning to twice per second. Guards can reacquire
 Bond while investigating instead of finishing the entire route first. The
 persistent combat list uses the same decisions, removing its random stop/start
-loop. Decisions run at most ten times per simulation second, independently of
+loop. Decisions run at most twenty times per simulation second, independently of
 rendering FPS.
 
 Ordinary scientists start attacking when Bond is visible within six metres.
@@ -141,9 +159,20 @@ The wrappers cover `ai` (`0x7f035484`), `ailistFindById` (`0x7f035398`), the
 weapon-noise scan (`0x7f022eec`), prop impacts (`0x7f06441c`), explosion creation
 (`0x7f09c250`), the legacy hearing alert (`0x7f029c00`), target resolution
 (`0x7f032c78`), guard firing (`0x7f02d734`) and bullet damage (`0x7f02727c`).
+The speed-rating wrapper (`0x7f023bc0`) adjusts only the guard spotting call
+at `0x7f029fd4`. Strafing uses the armed walk initializer (`0x7f02587c`).
+The model movement call at `0x7f01fd64` redirects the stride before the
+game checks character collision and updates the floor, model and rooms.
+Cover uses the original line test, floor lookup, volume test and sprint routing.
 The list lookup catches an attack-list transition inside the interpreter,
 preserves its caller's return list and resumes it after the native decision.
 The firing wrapper cancels retaliation bursts whose guard target becomes invalid.
+It also rechecks an explosive target's identity, condition and distance to
+Bond. The scenery selection uses 34 model names from the US cartridge. Loose
+explosive items use the same weapon IDs as the game's bullet-detonation branch.
+For a target without ordinary collision geometry, the firing guard aims at
+the centre of its model bounds. The bullet tests those bounds alongside
+walls, doors and other props, so an obstruction can still take the hit.
 The checked weapon-scan alert call is suppressed for adapted guards: its original
 body copies Bond's current coordinates into the shared last-position fields.
 Mission actors retain that original alert. Sound investigation uses its own
@@ -181,6 +210,15 @@ self-noise suppression, target resolution and burst cancellation. Sound
 investigation, scientist reactions, sneezes, friendly-fire retaliation and
 wandering still need gameplay confirmation, as do combat balance and mission
 progression.
+
+A rendered Dam replay showed a guard firing from its armed walking pose as
+it moved sideways. In controlled encounters, a guard at 25% health sprinted
+and knelt behind a wall and a wooden crate. The game's bullet-line test
+confirmed each obstruction.
+
+In earlier controlled Dam encounters, guards shot a wooden crate 1.6 metres
+from Bond until it exploded and detonated a remote mine two metres from him
+with one bullet. In both cases the guard dropped the target after the explosion.
 
 ## Mouse and keyboard
 

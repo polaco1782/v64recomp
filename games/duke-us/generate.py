@@ -9,6 +9,7 @@ def prepare(rom, profile, output):
     verify_input_evidence(rom, profile)
     verify_adapter_evidence(rom, profile, 'music_adapter')
     verify_adapter_evidence(rom, profile, 'display_adapter')
+    verify_adapter_evidence(rom, profile, 'bot_adapter')
     return rom, profile
 
 
@@ -18,6 +19,7 @@ def write_report(rom, profile, metadata, coverage, output):
     write_json(output / 'input-hooks.json', verify_input_evidence(rom, profile, metadata, coverage))
     verify_adapter_evidence(rom, profile, 'music_adapter', metadata, coverage)
     verify_adapter_evidence(rom, profile, 'display_adapter', metadata, coverage)
+    verify_adapter_evidence(rom, profile, 'bot_adapter', metadata, coverage)
 
 
 def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> None:
@@ -51,3 +53,10 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
     lines.extend([f'#define DUKE_DISPLAY_WEAPON_START UINT32_C(0x{weapon["vram"]:x})',
                   f'#define DUKE_DISPLAY_WEAPON_END UINT32_C(0x{weapon["vram"] + weapon["size"]:x})'])
     (output / 'duke_display_config.h').write_text('\n'.join(lines) + '\n')
+
+    bot = profile['bot_adapter']
+    lines = ['/* Verified DukeBot commands and world state. */']
+    lines.extend(f'#define DUKE_BOT_{b["name"].upper()} UINT32_C(0x{b["value"]:x})' for b in bot['bindings'])
+    lines.extend(f'#define DUKE_BOT_{f["name"].upper()} UINT32_C(0x{f["vram"]:x})'
+                 for f in bot['functions'] if f['name'] in ('cansee', 'clipmove'))
+    (output / 'duke_bot_config.h').write_text('\n'.join(lines) + '\n')

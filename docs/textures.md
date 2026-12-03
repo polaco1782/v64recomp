@@ -1,8 +1,22 @@
 # Desktop texture packs
 
-<a id="gles3-texture-packs-and-editor"></a>
+## RT64 texture packs
+
+Pass a Rice/GLideN64 PNG archive with the same `--texture-pack` option used by GLES3:
+
+```sh
+./build/sm64-us-release/bin/sm64-us --rdp rt64.so --texture-pack "/path/to/SM64 HD.zip"
+```
+
+Use `rt64.dll` on Windows. RT64 matches the ROM's internal title and the textures
+used by each draw, then streams matching PNGs directly from the ZIP. It saves
+discovered mappings beside the archive as `<pack>.zip.rt64.json` for the next
+launch. Debug builds print the ZIP entry and image dimensions as each replacement
+loads. You can also select the archive with `RECOMP_TEXTURE_PACK`.
+
 <a id="gles2-texture-packs-and-editor"></a>
 
+## GLES3 texture packs and editor
 
 HQ2x doubles the width and height of decoded N64 tiles before GLES uploads them.
 It runs once per texture cache miss and blends RGBA edges, including across

@@ -43,6 +43,9 @@ typedef struct RecompRdpCreateInfo {
     size_t rom_header_size;
     /* Optional live accessory control, called on the input owner thread. */
     void (*toggle_rumble)(Runtime *, unsigned port, const RecompRumbleOutput *);
+    /* Optional Rice/GLideN64 ZIP selected by the host, UTF-8. */
+    const char *texture_pack;
+    bool log_texture_loads;
 } RecompRdpCreateInfo;
 
 typedef struct RecompRdpPlugin {

@@ -16,7 +16,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -214,6 +216,24 @@ void *create(const RecompRdpCreateInfo *info) {
             return nullptr;
         }
         s->ready = true;
+        const char *pack = info->size >= offsetof(RecompRdpCreateInfo, texture_pack) + sizeof(info->texture_pack)
+                               ? info->texture_pack
+                               : std::getenv("RECOMP_TEXTURE_PACK");
+        if (pack && *pack) {
+            // Rice filenames use the cartridge header title, including its internal spaces.
+            std::string title;
+            for (unsigned i = 0x20; i < 0x34; ++i)
+                title += static_cast<char>(s->header[i ^ 3]);
+            while (!title.empty() && (title.back() == ' ' || title.back() == '\0'))
+                title.pop_back();
+            const bool log_loads =
+                info->size >= offsetof(RecompRdpCreateInfo, log_texture_loads) + sizeof(info->log_texture_loads) &&
+                info->log_texture_loads;
+            if (!s->app->textureCache->loadTexturePack(std::filesystem::u8path(pack), title, s->size, log_loads)) {
+                std::fprintf(stderr, "RT64 could not load texture pack: %s\n", pack);
+                return nullptr;
+            }
+        }
         s->app->swapChain->setVsyncEnabled(false);
         s->app->presentQueue->presentWaitEnabled = false;
         s->app->appWindow->sdlWindow = s->window;

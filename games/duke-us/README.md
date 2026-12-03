@@ -19,6 +19,52 @@ python3 tools/build.py duke-us --debug
 ./build/duke-us-debug/bin/duke-us --help
 ```
 
+## DukeMatch bots
+
+DukeBots search the reachable map for weapons, ammo for their current gun,
+health and armor. A bot with a starting pistol values a shotgun or chaingun
+more highly than a spare weapon. A badly hurt bot can head for health while
+keeping its aim on an opponent. A well-equipped bot gives chase. If it loses
+sight of its target, it checks for another visible opponent.
+
+Bots plan a route through connected sectors and transporters, with intermediate
+waypoints around corners and islands. They use doors, jump ledges and duck under
+low openings with the game's normal controls. When a bot stops getting closer
+to its waypoint, it temporarily skips that crossing or pickup and tries another
+route. If the opponent and supplies are unreachable, it explores rooms it has
+visited least recently.
+
+Between fights, bots can take a detour to a wall switch, a sprite button or an
+undiscovered secret. They face the control and press Use. Linked switches get
+a cooldown so a second bot does not immediately undo the first one's action.
+Keycard panels require the matching card. Bots open hidden doors along their
+route and earn secret credit by entering the room.
+
+Bots sometimes crouch while moving. A healthy bot with ammunition can also
+stop on dry ground and camp crouched for a few seconds. It leaves early when
+it spots an opponent or takes damage. The Debug console distinguishes camping
+from a navigation stall and reports switch presses and discovered secrets.
+
+Bots line up their pistol, alternate pistol, shotgun and chaingun shots before
+firing in bursts. Higher skill settings keep the trigger down longer. The game
+handles pickups, weapon changes, damage and respawns.
+
+Debug builds print `[dukebot]` lines to the console during DukeMatch. Each line
+identifies the bot. Decision reports show its goal, movement or combat command,
+and current equipment. A separate message marks the waypoint where a bot got stuck.
+
+The US ROM profile verifies the CPU command builder at `0x800b5724`, the
+`findotherplayer` call, the `cansee` and `clipmove` probes, and the inventory and
+map data used by the planner.
+[Duke64-RE bot reference](https://github.com/NBlood/Duke64-RE/blob/7ec429c4ba37245da5a5671a019e911b22ff318c/src/dukebot.c)
+
+In a one-bot Piracy replay, the bot visited 31 sectors in its first 1,700
+updates, up from seven with the previous AI. It collected armor and a first-aid
+kit. In a three-bot Castle Dukenstein replay, two bots picked up and fired
+shotguns and the third picked up and fired a chaingun. A Hollywood Holocaust
+replay confirmed a button changed state. In a separate run with two bot spawns
+placed outside closed secret doors, the game credited both discoveries.
+
 ## Screen borders
 
 Single-player gameplay uses the full 320×240 frame. The cartridge clipped

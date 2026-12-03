@@ -201,6 +201,10 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
 #ifndef __EMSCRIPTEN__
         .texture_editor = texture_editor_enabled,
         .gles_host = &gles_host,
+        .texture_pack = getenv("RECOMP_TEXTURE_PACK"),
+#ifdef RECOMP_DEBUG
+        .log_texture_loads = true,
+#endif
 #endif
     };
     s->gpu = s->rdp->create(&config);
