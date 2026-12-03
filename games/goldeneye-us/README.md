@@ -310,6 +310,8 @@ receive the same native aspect, scaled for the window and the watch's existing
 4:3/16:9 choice. Native top/bottom letterboxing and zoom are retained. GLES presents the completed anamorphic framebuffer at the accepted aspect.
 Menus, watch and excluded cameras retain original presentation. The HUD follows
 the native framebuffer layout, so it stretches horizontally in wide gameplay.
+The Steam Deck RT64 launcher opens at the panel's 1280×800 resolution and
+enables 16:10 gameplay. F7 switches back to 4:3.
 
 ROM fingerprints, call/delay words and field operands pass generation checks.
 Linux Debug/Release and the Debian 12 Steam Deck build pass. A live Dam virtual

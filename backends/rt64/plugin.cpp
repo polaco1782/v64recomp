@@ -1,5 +1,8 @@
 #include "rdp_plugin.h"
 #include "renderer_input.h"
+#include "gbi/rt64_gbi_f3d.h"
+#include "gbi/rt64_gbi_f3dex.h"
+#include "gbi/rt64_gbi_f3dex2.h"
 
 #include "hle/rt64_application.h"
 #include "hle/rt64_present_queue.h"
@@ -22,7 +25,8 @@ constexpr size_t RdramMax = 8u << 20;
 constexpr uint32_t MiDp = 0x20;
 constexpr float StockAspect = 4.0f / 3.0f;
 
-bool active;
+struct Backend;
+Backend *active;
 
 void ignore_interrupts() {} // RT64's MI register here is private, never the guest's.
 
@@ -33,7 +37,7 @@ struct Backend {
     uint8_t *rdram = nullptr;
     size_t size = 0;
     void (*fail)(const char *, uint32_t) = nullptr;
-    std::vector<uint8_t> shadow = std::vector<uint8_t>(RdramMax);
+    std::vector<uint8_t> shadow;
     std::array<uint8_t, 64> header{};
     std::array<uint8_t, 4096> dmem{}, imem{};
     // RT64's native API requires these pointers; no v64recomp registers alias them.
@@ -42,21 +46,32 @@ struct Backend {
     RecompViRegisters vi{};
     uint32_t vi_base = 0;
     uint64_t elapsed = 0;
-    bool wide = true;
+    bool allow_gbi = false, interpolating = false;
+    const RecompGraphicsMicrocode *last_microcode = nullptr;
+    RecompRdpHalfHook half_hook = nullptr;
+    bool wide = true, fill_screen = false;
     float native_aspect = 0.0f, last_present_aspect = 0.0f;
     int last_present_width = 0, last_present_height = 0;
     std::unique_ptr<RT64::Application> app;
 
-    void drain() {
-        app->workloadQueue->waitForWorkloadId(app->state->workloadId);
-        app->presentQueue->waitForPresentId(app->state->presentId);
-        app->workloadQueue->waitForIdle();
-        app->presentQueue->waitForIdle();
+    void prepare_submit() {
+        if (!shadow.empty())
+            std::memcpy(shadow.data(), rdram, size);
+        mi = 0;
+    }
+
+    void finish_submit() {
+        full_sync = (mi & MiDp) != 0;
+        if (full_sync && !shadow.empty())
+            std::memcpy(rdram, shadow.data(), size);
     }
 
     ~Backend() {
         if (ready) {
-            drain();
+            app->workloadQueue->waitForWorkloadId(app->state->workloadId);
+            app->presentQueue->waitForPresentId(app->state->presentId);
+            app->workloadQueue->waitForIdle();
+            app->presentQueue->waitForIdle();
             app->end();
         }
         app.reset();
@@ -76,6 +91,8 @@ void *create(const RecompRdpCreateInfo *info) {
         s->rdram = info->rdram;
         s->size = info->rdram_size;
         s->fail = info->fail;
+        const char *gbi = std::getenv("RECOMP_RT64_GBI");
+        s->allow_gbi = !gbi || std::strcmp(gbi, "0") != 0;
         if (info->size >= offsetof(RecompRdpCreateInfo, toggle_rumble) && info->rom_header) {
             for (size_t i = 0; i < info->rom_header_size && i < s->header.size(); ++i)
                 s->header[i ^ 3] = info->rom_header[i];
@@ -92,8 +109,25 @@ void *create(const RecompRdpCreateInfo *info) {
             return nullptr;
         }
         s->video_initialized = true;
-        s->window = SDL_CreateWindow(info->title ? info->title : "RT64", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                     960, 720, SDL_WINDOW_RESIZABLE);
+        const char *fill = std::getenv("RECOMP_RT64_FILL_SCREEN");
+        s->fill_screen = fill && std::strcmp(fill, "1") == 0;
+        const char *mode_setting = std::getenv("RECOMP_RT64_FULLSCREEN");
+        const bool fullscreen = s->fill_screen || (mode_setting && std::strcmp(mode_setting, "1") == 0);
+        int width = 960, height = 720;
+        if (fullscreen) {
+            // Gamescope can retain the requested Xwayland surface size even for
+            // a fullscreen-desktop window. Start at the actual display mode.
+            SDL_DisplayMode mode{};
+            if (SDL_GetDesktopDisplayMode(0, &mode) != 0 || mode.w <= 0 || mode.h <= 0) {
+                std::fprintf(stderr, "RT64: cannot read fullscreen display mode: %s\n", SDL_GetError());
+                return nullptr;
+            }
+            width = mode.w;
+            height = mode.h;
+        }
+        s->window =
+            SDL_CreateWindow(info->title ? info->title : "RT64", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width,
+                             height, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE);
         SDL_SysWMinfo wm{};
         SDL_VERSION(&wm.version);
         if (!s->window || !SDL_GetWindowWMInfo(s->window, &wm))
@@ -115,7 +149,12 @@ void *create(const RecompRdpCreateInfo *info) {
         const uint32_t thread = 0;
 #endif
         core.HEADER = s->header.data();
-        core.RDRAM = s->shadow.data();
+        // The owner parses commands and completes native color/depth writeback
+        // while the guest is parked. RT64 workers consume queue-owned snapshots.
+        // Its address space is 8 MiB even when the guest has only 4 MiB installed.
+        if (s->size < RdramMax)
+            s->shadow.resize(RdramMax);
+        core.RDRAM = s->shadow.empty() ? s->rdram : s->shadow.data();
         core.DMEM = s->dmem.data();
         core.IMEM = s->imem.data();
         core.MI_INTR_REG = &s->mi;
@@ -181,7 +220,7 @@ void *create(const RecompRdpCreateInfo *info) {
         s->controls = recomp_sdl_input_create(s->window, info);
         if (!s->controls)
             return nullptr;
-        active = true;
+        active = s.get();
         return s.release();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "RT64 initialization failed: %s\n", e.what());
@@ -191,7 +230,7 @@ void *create(const RecompRdpCreateInfo *info) {
 
 void destroy(void *opaque) {
     delete static_cast<Backend *>(opaque);
-    active = false;
+    active = nullptr;
 }
 
 void submit(void *opaque, const uint32_t *words, size_t n, bool) {
@@ -199,24 +238,120 @@ void submit(void *opaque, const uint32_t *words, size_t n, bool) {
     const auto start = Clock::now();
     s.full_sync = false;
     if (n) {
-        // Drain the previous frame before replacing the private RDRAM mirror.
-        s.drain();
-        std::memcpy(s.shadow.data(), s.rdram, s.size);
-        s.mi = 0;
+        s.prepare_submit();
         if (!s.app->processRecompiledRDP(words, n)) {
             s.fail("RT64 rejected a recompiled RDP batch", 0);
             std::abort();
         }
-        s.full_sync = (s.mi & MiDp) != 0;
-        if (s.full_sync) {
-            // RT64's synchronous native writeback already completed at FULL_SYNC.
-            std::memcpy(s.rdram, s.shadow.data(), s.size);
-        }
+        s.finish_submit();
     }
     s.elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
 }
 
 bool ready(void *, bool) {
+    return true;
+}
+
+void set_rdp_half_hook(void *opaque, RecompRdpHalfHook hook) {
+    static_cast<Backend *>(opaque)->half_hook = hook;
+}
+
+void draw_half_packet(RT64::State *state, RT64::DisplayList **dl) {
+    auto& s = *active;
+    const uintptr_t command = reinterpret_cast<uintptr_t>(*dl);
+    const uintptr_t base = reinterpret_cast<uintptr_t>(state->RDRAM);
+    const uintptr_t offset = command - base;
+    if (command < base || offset > s.size - sizeof(**dl)) {
+        s.fail("RT64 half command outside RDRAM", uint32_t(offset));
+        std::abort();
+    }
+    RecompRdpTriangleMesh mesh{};
+    size_t used =
+        s.half_hook(state->RDRAM, s.size, uint32_t(offset), state->rdp->otherMode.textPersp() == G_TP_PERSP, &mesh);
+    if (!used) {
+        RT64::GBI_F3D::rdpHalf1(state, dl);
+        return;
+    }
+    if (used > (s.size - offset) / sizeof(**dl) || mesh.triangles > 4 || mesh.tile > 7 || mesh.levels > 7) {
+        s.fail("RT64 invalid half-command mesh", uint32_t(offset));
+        std::abort();
+    }
+    if (mesh.triangles)
+        state->rdp->drawTris(mesh.triangles, mesh.position, mesh.texcoord, mesh.color, mesh.tile, mesh.levels);
+    *dl += used - 1;
+}
+
+bool valid_ucode_addresses(const Backend& s, uint32_t code, uint32_t data) {
+    // RT64 probes every signature length, including IMEM overlays after the initial DMA.
+    return code <= s.size - 0x2000 && data <= s.size - 0x1000;
+}
+
+void guard_ucode_switch(RT64::GBI *gbi);
+
+void load_ucode(RT64::State *state, RT64::DisplayList **dl) {
+    auto& s = *active;
+    auto *interpreter = state->ext.interpreter;
+    const uint32_t code = (*dl)->w1 & 0xfffff8, data = state->microcode.half1 & 0xfffff8;
+    if (!valid_ucode_addresses(s, code, data)) {
+        s.fail("RT64 nested microcode outside RDRAM", code > s.size - 0x2000 ? code : data);
+        std::abort();
+    }
+    // In-list overlays can replace a program at the same address. Identify its
+    // current bytes before dispatching any commands through the new table.
+    interpreter->UCode.textAddress = UINT32_MAX;
+    RT64::GBI_F3DEX::loadUCode(state, dl);
+    if (!interpreter->hleGBI) {
+        s.fail("RT64 unsupported nested graphics microcode", code);
+        std::abort();
+    }
+    guard_ucode_switch(interpreter->hleGBI);
+}
+
+void guard_ucode_switch(RT64::GBI *gbi) {
+    for (unsigned op : {F3DEX_G_LOAD_UCODE, F3DEX2_G_LOAD_UCODE}) {
+        if (gbi->map[op] == RT64::GBI_F3DEX::loadUCode)
+            gbi->map[op] = load_ucode;
+    }
+}
+
+bool submit_display_list(void *opaque, const RecompGraphicsMicrocode *ucode, uint32_t code, uint32_t data,
+                         uint32_t list, uint32_t bytes) {
+    auto& s = *static_cast<Backend *>(opaque);
+    if (!s.allow_gbi || !valid_ucode_addresses(s, code, data) || ((code | data | list | bytes) & 7) || !list ||
+        list > s.size - 8 || bytes > s.size - list)
+        return false;
+    const auto start = Clock::now();
+    s.prepare_submit();
+    auto *interpreter = s.app->interpreter.get();
+    // A title can load a different program at the same address. The frontend
+    // authenticated the bytes before every call, so invalidate the address cache
+    // when that identity changes.
+    if (s.last_microcode != ucode) {
+        interpreter->UCode.textAddress = UINT32_MAX;
+        s.last_microcode = ucode;
+    }
+    interpreter->loadUCodeGBI(code, data, true);
+    if (!interpreter->hleGBI || interpreter->hleGBI->ucode == RT64::GBIUCode::Unknown)
+        return false;
+    guard_ucode_switch(interpreter->hleGBI);
+    if (!s.interpolating) {
+        s.interpolating = true;
+        s.app->enhancementConfig.presentation.mode = RT64::EnhancementConfiguration::Presentation::Mode::SkipBuffering;
+        s.app->updateEnhancementConfig();
+        std::fprintf(stderr, "RT64: direct display lists for %s (matrix interpolation)\n", ucode->name);
+    }
+    auto& half = interpreter->hleGBI->map[F3D_G_RDPHALF_1];
+    const auto previous_half = half;
+    if (s.half_hook && previous_half == RT64::GBI_F3D::rdpHalf1)
+        half = draw_half_packet;
+    s.app->processDisplayLists(s.app->core.RDRAM, list, 0, true);
+    half = previous_half;
+    s.finish_submit();
+    if (!(s.mi & 1)) {
+        s.fail("RT64 display list did not complete SP", list);
+        std::abort();
+    }
+    s.elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
     return true;
 }
 
@@ -250,8 +385,28 @@ bool present(void *opaque) {
     // No framebuffer dimensions exist until the guest has programmed the VI.
     if (!s.vi.width || !(s.vi.y_scale & 0xfff))
         return false;
-    s.drain();
-    std::memcpy(s.shadow.data(), s.rdram, s.size);
+    const auto vi = s.app->core.decodeVI();
+    if (vi.visible()) {
+        // State::updateScreen snapshots the VI image and can upload the
+        // tracked framebuffer, whose height may exceed the scanout height.
+        const auto extent = vi.fbSize();
+        const uint32_t base = vi.fbAddress();
+        const uint8_t siz = vi.fbSiz();
+        uint64_t count = siz >= 2 ? (uint64_t(extent.x) << (siz - 1)) * extent.y : 0;
+        const auto *fb = s.app->state->framebufferManager.find(base);
+        if (fb && fb->width == extent.x && fb->siz == siz) {
+            const uint64_t upload_bytes = uint64_t(fb->imageRowBytes(fb->width)) * fb->height;
+            count = std::max({count, uint64_t(fb->RAMBytes), upload_bytes});
+        }
+        if (base > RdramMax || count > RdramMax - base) {
+            s.fail("RT64 VI framebuffer outside RDRAM", base);
+            std::abort();
+        }
+        // Four-MiB games use a padded RT64 mirror. Its unused tail has no
+        // corresponding bytes in the guest allocation.
+        if (!s.shadow.empty() && base < s.size)
+            std::memcpy(s.shadow.data() + base, s.rdram + base, std::min(size_t(count), s.size - base));
+    }
     // Keep SDL events in the common input layer rather than installing RT64's filter.
     int width, height;
     SDL_GetWindowSize(s.window, &width, &height);
@@ -260,7 +415,7 @@ bool present(void *opaque) {
     s.last_present_width = width;
     s.last_present_height = height;
     s.last_present_aspect = s.native_aspect;
-    s.app->state->updateScreen(s.app->core.decodeVI(), false, s.native_aspect, refresh);
+    s.app->state->updateScreen(vi, false, s.native_aspect, refresh);
     return false;
 }
 
@@ -322,11 +477,14 @@ bool input(void *opaque, RecompPad *pad) {
         return false;
     const auto *cfg = recomp_sdl_input_config(s.controls);
     s.native_aspect = 0.0f;
-    if (cfg->aspect_update) {
+    if (cfg->aspect_update || s.fill_screen) {
         int width, height;
         SDL_GetWindowSize(s.window, &width, &height);
         const float aspect = s.wide && height > 0 ? std::max(StockAspect, float(width) / height) : StockAspect;
-        if (cfg->aspect_update(cfg->aspect_userdata, aspect) && aspect > StockAspect)
+        const bool wide_view = cfg->aspect_update && cfg->aspect_update(cfg->aspect_userdata, aspect);
+        // Fixed-camera and menu views can decline the guest projection change.
+        // Full-screen fill still presents those authored frames across the panel.
+        if ((wide_view || s.fill_screen) && aspect > StockAspect)
             s.native_aspect = aspect;
     }
     recomp_sdl_input_read(s.controls, false, pad);
@@ -353,7 +511,7 @@ const RecompRdpPlugin api = [] {
     RecompRdpPlugin t{};
     t.abi = RECOMP_RDP_ABI_V1;
     t.size = sizeof(t);
-    t.name = "RT64 (RDP LLE)";
+    t.name = "RT64";
     t.create = create;
     t.destroy = destroy;
     t.submit = submit;
@@ -368,6 +526,8 @@ const RecompRdpPlugin api = [] {
     t.mouse_frame = mouse;
     t.camera_stick = camera;
     t.rumble_output = rumble_output;
+    t.submit_display_list = submit_display_list;
+    t.set_rdp_half_hook = set_rdp_half_hook;
     return t;
 }();
 } // namespace

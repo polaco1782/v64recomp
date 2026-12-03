@@ -19,6 +19,18 @@ typedef struct RecompGraphicsMicrocode {
 
 void recomp_renderer_set_graphics_microcodes(RecompRenderer *, const RecompGraphicsMicrocode *, size_t count);
 
+/* An optional game decoder for triangle packets carried by GBI half commands.
+ * Return the number of eight-byte display-list commands consumed, or zero for
+ * an ordinary half command. The renderer supplies word-swapped guest memory. */
+typedef struct RecompRdpTriangleMesh {
+    float position[48], color[48], texcoord[24];
+    unsigned triangles, tile, levels;
+} RecompRdpTriangleMesh;
+
+typedef size_t (*RecompRdpHalfHook)(const uint8_t *rdram, size_t ram_size, uint32_t physical, bool perspective,
+                                    RecompRdpTriangleMesh *mesh);
+void recomp_renderer_set_rdp_half_hook(RecompRenderer *, RecompRdpHalfHook);
+
 typedef struct RecompFramebufferSize {
     unsigned width, height;
 } RecompFramebufferSize;

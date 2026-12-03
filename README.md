@@ -604,9 +604,11 @@ lighting and clipping.
    the verified ROM, including known code overlays. The generator translates
    its RSP instructions into C11 and the host compiler builds them into the game.
 2. **When the game submits a graphics task**, the runtime matches the task's
-   code and data fingerprints to the profile. The compiled RSP program reads
+   code and data fingerprints to the profile. By default the compiled RSP reads
    the display list and game data from N64 memory and emits commands for the
-   Reality Display Processor (RDP). An unknown microcode stops the task.
+   Reality Display Processor (RDP). The optional RT64 renderer can read a
+   supported display list directly and use its matrices for frame interpolation.
+   Verified tasks outside RT64's decoder coverage use the compiled RSP.
 3. **The GLES3 backend draws those RDP commands.** It decodes triangles and
    rectangles, reads textures and palettes from N64 texture memory, and uses
    shaders for the RDP color combiner. A render thread draws into framebuffers

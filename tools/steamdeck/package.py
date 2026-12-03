@@ -21,15 +21,15 @@ SYSTEM_LIBRARY = re.compile(
 GLIBC_VERSION = re.compile(r"\bGLIBC_(\d+(?:\.\d+)+)\b")
 CXX_VERSION = re.compile(r"\bGLIBCXX_(\d+(?:\.\d+)+)\b")
 ROOT = Path(__file__).resolve().parents[2]
-GAMEPAD_DEFAULTS = {
+LAUNCH_DEFAULTS = {
     "banjo-kazooie-us": {"RECOMP_BANJO_MOUSE": "0"},
     "doom64-us": {"RECOMP_DOOM64_MOUSE": "0"},
     "mm-us": {"RECOMP_MM_MOUSE": "0"},
     "sm64-us": {"RECOMP_SM64_MOUSE": "0"},
     "turok2-us": {"RECOMP_TUROK_MOUSE": "0"},
     "turok3-us": {"RECOMP_TUROK_MOUSE": "0"},
-    "oot-us-v12": {"RECOMP_OOT_MOUSE": "0", "RECOMP_OOT_GAMEPAD_CAMERA": "1"},
-    "goldeneye-us": {"RECOMP_GOLDENEYE_MOUSE": "0", "RECOMP_GOLDENEYE_GAMEPAD": "1"},
+    "oot-us-v12": {"RECOMP_OOT_MOUSE": "0", "RECOMP_OOT_GAMEPAD_CAMERA": "1", "RECOMP_RT64_FILL_SCREEN": "1"},
+    "goldeneye-us": {"RECOMP_GOLDENEYE_MOUSE": "0", "RECOMP_GOLDENEYE_GAMEPAD": "1", "RECOMP_RT64_FULLSCREEN": "1"},
     "duke-us": {"RECOMP_DUKE_MOUSE": "0", "RECOMP_DUKE_GAMEPAD": "1"},
     "turok-us-v12": {"RECOMP_TUROK_MOUSE": "0", "RECOMP_TUROK_GAMEPAD": "1"},
     "quake-us": {"RECOMP_QUAKE_MOUSE": "0", "RECOMP_QUAKE_GAMEPAD": "1"},
@@ -97,9 +97,9 @@ def package(game, build):
     launcher = destination / "launch.sh"
     # Desktop mouse adapters can replace gameplay pad input. Deck launches use
     # native controls, with dedicated camera/aim modes where supported.
-    gamepad_defaults = "".join(
+    launch_defaults = "".join(
         f'export {name}="${{{name}-{value}}}"\n'
-        for name, value in GAMEPAD_DEFAULTS.get(game, {}).items()
+        for name, value in LAUNCH_DEFAULTS.get(game, {}).items()
     )
     rom_argument = "" if embedded_rom else f' --rom "$here/local/{rom}"'
     data_argument = f' --data "$here/local/data/{game}"'
@@ -110,7 +110,7 @@ here=$(cd -- "$(dirname -- "${{BASH_SOURCE[0]}}")" && pwd)
 export LD_LIBRARY_PATH="$here/lib${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"
 export SDL_VIDEODRIVER=x11
 export RECOMP_LIVE_PATCH_DIR="${{RECOMP_LIVE_PATCH_DIR-off}}"
-{gamepad_defaults}cd -- "$here"
+{launch_defaults}cd -- "$here"
 exec "$here/{game}"{rom_argument}{data_argument} \\
     --save "$here/local/{save}" \\
     --crash-dir "$here/local/crashes/{game}" "$@"

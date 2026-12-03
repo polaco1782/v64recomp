@@ -16,6 +16,7 @@ set(RT64_STATIC ON CACHE BOOL "" FORCE)
 set(RT64_SDL_WINDOW_VULKAN OFF CACHE BOOL "" FORCE)
 add_subdirectory("${RECOMP_RT64_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/rt64" EXCLUDE_FROM_ALL)
 target_link_libraries(rt64 SDL2::SDL2)
+include("${CMAKE_CURRENT_LIST_DIR}/RT64Fixes.cmake")
 
 add_library(recomp_rdp_rt64_module MODULE backends/rt64/plugin.cpp)
 target_compile_features(recomp_rdp_rt64_module PRIVATE cxx_std_17)

@@ -1,7 +1,8 @@
 set(RECOMP_ROM "${CMAKE_SOURCE_DIR}/local/goldeneye.us.z64")
 set(RECOMP_SAVE "${CMAKE_SOURCE_DIR}/local/saves/goldeneye-us.eeprom")
-set(RECOMP_GAME_SOURCES input.c audio_dma.c fov.c ai.c)
+set(RECOMP_GAME_SOURCES input.c audio_dma.c fov.c ai.c graphics.c)
 include("${CMAKE_SOURCE_DIR}/cmake/Game.cmake")
+target_link_libraries(${RECOMP_GAME} PRIVATE recomp_rdp)
 
 # The optional speed policy specializes FP helpers through IPO. The default
 # compact CPU policy keeps these helpers shared instead of copying them into

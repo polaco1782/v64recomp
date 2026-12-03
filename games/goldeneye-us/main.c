@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "goldeneye_input.h"
 #include "fov.h"
+#include "graphics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,6 +155,7 @@ int main(int argc, char **argv) {
     renderer = recomp_renderer_create_named(&rt, options.data, "GoldenEye 007");
     recomp_game_require(renderer != NULL, "GoldenEye renderer init failed", 0);
     recomp_renderer_set_fov_hook(renderer, goldeneye_fov_adjust);
+    recomp_renderer_set_rdp_half_hook(renderer, goldeneye_rdp_half);
     recomp_renderer_set_aspect_hook(renderer, goldeneye_aspect_update, &rt);
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)

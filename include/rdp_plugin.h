@@ -85,6 +85,11 @@ typedef struct RecompRdpPlugin {
     /* Optional. Owner-side VI, presentation and input callbacks can use published
      * state while a graphics batch is pending. Other callbacks retain their fences. */
     bool (*can_present_pending)(void *);
+    /* Optional native display-list path for a verified microcode. False declines
+     * before executing the list. True completes SP; full_sync() reports DP. */
+    bool (*submit_display_list)(void *, const RecompGraphicsMicrocode *, uint32_t code, uint32_t data, uint32_t list,
+                                uint32_t list_bytes);
+    void (*set_rdp_half_hook)(void *, RecompRdpHalfHook);
 } RecompRdpPlugin;
 
 typedef const RecompRdpPlugin *(*RecompRdpEntry)(void);

@@ -123,10 +123,12 @@ unset to use native resolution. This variable does not affect GLES or WASM.
 ## Interface
 
 [`include/rdp_plugin.h`](../include/rdp_plugin.h) defines the versioned C table
-returned by `recomp_rdp_plugin_v1`. The runtime owns the RSP program and passes
-raw 32-bit RDP words to the selected backend, whether they came from a
-recompiled microcode or direct DPC DMA. The runtime owns the VI snapshot and
-guest interrupts. For a graphics OSTask it posts SP completion first. A CPU
+returned by `recomp_rdp_plugin_v1`. The runtime checks each graphics OSTask's
+microcode against the game profile. A renderer can accept the task's original
+display list through the optional `submit_display_list` callback. Otherwise
+the runtime executes the generated RSP program and passes its raw 32-bit RDP
+words to the renderer. The runtime owns the VI snapshot and guest interrupts.
+For a graphics OSTask it posts SP completion first. A CPU
 call to `osDpSetNextBuffer` submits an independent command list and leaves
 VI scanout under the game's VI manager. Both paths post DP completion after
 a batch containing FULL_SYNC has written its results to RDRAM.
@@ -152,11 +154,24 @@ direct CMake builds, use `-DRECOMP_BUILD_RT64=ON` and
 from paraLLEl-RDP. No RT64 dependency is fetched for a regular build or for
 WASM. The Linux module uses X11/XWayland and Vulkan.
 
-The fork accepts a bounded batch of raw 32-bit RDP words and dispatches it to
-`Interpreter::processRDPLists`. It never loads HLE RSP microcode or reads a GBI
-display list from a synthetic RDRAM address. In the adapter, a private RT64
-interrupt flag records the completed FULL_SYNC; only v64recomp posts guest
-SP/DP events, after RT64's native framebuffer writeback reaches guest RDRAM.
+RT64 recognizes supported microcodes by their task text and data. Its GBI
+interpreter reads the original display list from guest RDRAM, preserving the
+projection and model matrices used to interpolate consecutive game frames.
+GoldenEye's Fast3D handler also decodes its packed background triangles.
+An OSTask with an unsupported initial microcode or unrecognized bootstrap
+goes through the generated RSP. Games that resume or single-step the halted
+SP also use the generated RSP to preserve its execution state. When a display list requests a microcode
+switch, RT64 checks the new program before continuing. An invalid or
+unsupported switch stops with its RDRAM address, since earlier commands in the
+list may already have written to memory. Direct DPC submissions always use
+RT64's raw RDP interpreter. Set `RECOMP_RT64_GBI=0` to
+use the generated graphics RSP for every task. Both paths publish DP completion
+after FULL_SYNC and native framebuffer writeback. RT64 parses commands on the
+host thread while the guest is parked. Its rendering and presentation workers
+use snapshots owned by their queues. An 8 MiB game supplies RDRAM directly.
+A 4 MiB game uses a padded 8 MiB mirror for RT64's address space and copies
+the installed memory back after FULL_SYNC. VI presentation refreshes only the
+scanout and tracked framebuffer span in that mirror.
 RT64 uses the same SDL WASD, mouse and gamepad code as the other modules.
 It defaults to 4× internal resolution and a 60 Hz presentation target. It
 requests 4× MSAA and uses bilinear texture filtering and resolution-scaled
@@ -168,10 +183,15 @@ another integer from 1 to 8) to change the internal scale.
 Widening the window requests widescreen automatically; F7 toggles it. When a
 game's aspect hook accepts the current view (GoldenEye, Banjo-Kazooie, Ocarina
 of Time and Majora's Mask have hooks), RT64 fits the already-anamorphic guest
-image to a wide viewport. Unsupported scenes and games remain 4:3 instead of
-stretching the picture. Raw LLE triangles cannot restore geometry previously
-clipped by the guest. RT64 diagnostic PPM captures read native VI RDRAM, not
-the enhanced swapchain output.
+image to a wide viewport. Other views use their original 4:3 framing by default.
+GoldenEye's Deck launcher sets `RECOMP_RT64_FULLSCREEN=1` to start at the
+display's native resolution and aspect. Its menus retain their 4:3 framing.
+The Ocarina of Time Deck launcher sets `RECOMP_RT64_FILL_SCREEN=1` to open RT64
+fullscreen and fit those 4:3 frames across the panel as well. F7 switches back
+to 4:3. Set the variable to `0` to start in a resizable window with the original
+framing for menus and fixed-camera scenes. Raw LLE triangles cannot restore
+geometry previously clipped by the guest. RT64 diagnostic PPM captures read
+native VI RDRAM. To inspect the displayed aspect ratio, capture the window.
 
 ## ROM-free smoke test
 

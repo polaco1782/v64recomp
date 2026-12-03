@@ -300,10 +300,10 @@ same native stack, guest state and RAM snapshot once per message/address site
 (up to 32 sites per thread), writing `warning-*.json` and a matching RAM dump.
 The report marks
 `failure.severity` as `warning`; the process keeps running.
-An unrecognized graphics microcode skips its display list and publishes SP/DP
-completion. Unsupported game-specific display-list commands skip that command.
-Visuals from a skipped operation may be missing until the next task.
-Malformed task receipts and memory bounds remain fatal.
+A graphics task whose microcode fails the game profile's identity check stops
+with a crash report. When RT64 lacks a decoder for a verified task, the compiled
+RSP executes it. SP completion follows task execution. DP completion requires
+a FULL_SYNC. Malformed task receipts and memory bounds remain fatal.
 
 The core writes ROM identity, failure details, loaded-section state, guest thread
 registers (GPRs, FPRs, HI/LO and FPU control), task words, native stack frames and

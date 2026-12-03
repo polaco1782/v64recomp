@@ -133,9 +133,13 @@ flowchart TD
     OS --> SP["Submit supported graphics or audio task<br/>One active SP task<br/>Park guest for owner processing"]
     RAM --> SP
     SP --> Kind{"Task type"}
-    Kind -->|Graphics| Video["Run compiled graphics RSP<br/>Emit RDP commands"]
+    Kind -->|Graphics| Route{"RT64 accepts the verified task?"}
+    Route -->|Yes| Direct["RT64 parses the original display list<br/>Retain matrices for interpolation"]
+    Route -->|No| Video["Run compiled graphics RSP<br/>Emit RDP commands"]
     Kind -->|Audio| Audio["Run compiled audio RSP<br/>Write PCM to live RAM"]
-    Video --> GPU["Render thread<br/>Draw RDP commands using GLES3"]
+    Video --> GPU["Renderer draws RDP commands"]
+    Direct --> Merge
+    Direct -->|Native framebuffer writeback after full sync| DP
     Video --> Merge["Queue SP completion"]
     Audio --> Merge
     GPU -->|Collect writes after full sync| DP["Queue DP completion"]
@@ -156,9 +160,10 @@ flowchart TD
     Present -->|Exit| Drain["Drain outstanding work<br/>Finalize enabled captures and statistics<br/>Destroy backends before runtime"]
 ```
 
-The owner runs the compiled graphics and audio RSP on live guest RAM. A graphics task
-hands its RDP commands and input pages to the render thread before SP completion.
-The owner synchronizes framebuffer writes before DP completion. [Threading](threading.md).
+The owner runs the compiled audio RSP on live guest RAM. For graphics, it runs
+the compiled RSP or lets RT64 process a supported display list directly. Both
+graphics paths post SP completion after submission and synchronize native
+framebuffer writes before DP completion. [Threading](threading.md).
 
 Custom paging, overlay loading, relocation and graphics extensions belong to the
 game adapter. Section load state determines which compiled guest addresses are

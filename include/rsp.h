@@ -82,6 +82,7 @@ void recomp_rsp_destroy(RecompRspState *);
 bool recomp_rsp_start(RecompRspState *, const uint32_t task[16]);
 bool recomp_rsp_start_with_status(RecompRspState *, const uint32_t task[16], uint32_t *status);
 bool recomp_rsp_run_task(struct Runtime *, RecompRspState *, const struct RecompTask *);
+bool recomp_rsp_task_boot_matches(const struct Runtime *, const RecompRspProgram *, const struct RecompTask *);
 void recomp_rsp_fault(RecompRspState *, const char *, uint32_t address, uint32_t word);
 uint32_t recomp_rsp_load(RecompRspState *, uint32_t address, unsigned bytes);
 void recomp_rsp_store(RecompRspState *, uint32_t address, uint32_t value, unsigned bytes);

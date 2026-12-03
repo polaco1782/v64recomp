@@ -314,6 +314,17 @@ uint32_t *recomp_task_rsp_status(Runtime *rt, uint64_t token) {
     return &t->sp_status;
 }
 
+bool recomp_task_requires_rsp_execution(const Runtime *rt) {
+    /* A raw SP backend can restart or single-step the halted task's IMEM. */
+    return rt->tasks->backend.raw_sp_write != NULL;
+}
+
+void recomp_task_rsp_break_done(Runtime *rt, uint64_t token) {
+    /* Standard graphics microcodes set TASK_DONE and execute BREAK. The task
+     * completion queue delivers the interrupt and applies the SDK's acknowledgement. */
+    *recomp_task_rsp_status(rt, token) |= SP_TASK_DONE | SP_BROKE | SP_HALT;
+}
+
 uint32_t *recomp_task_begin_rsp(Runtime *rt, uint64_t token, RecompRspState *state) {
     uint32_t *status = recomp_task_rsp_status(rt, token);
     const RecompRspState *rsp = &rt->tasks->rsp;

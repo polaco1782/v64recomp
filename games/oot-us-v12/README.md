@@ -75,6 +75,12 @@ on the left and right at the same vertical zoom. Window ratios above 4:3
 through 21:9 are supported. File select, pause, dialogue and fixed-background
 cameras use 4:3. The HUD shares the expanded framebuffer and can look wider.
 
+The Steam Deck launcher opens RT64 fullscreen. Normal gameplay uses the
+Deck's 16:10 aspect for the world camera. RT64 stretches the original 4:3
+image horizontally in menus, cutscenes and fixed-camera views to fill the
+screen. F7 restores 4:3 for all views. Set `RECOMP_RT64_FILL_SCREEN=0` to
+keep native proportions in those views while retaining widescreen gameplay.
+
 Use keypad `+` / `-` to adjust FOV live, one horizontal degree per keydown;
 holding a key repeats. The minimum is the exact original view (usually 60
 degrees vertically, about 75.2 horizontally at 4:3), and the maximum is 140

@@ -169,6 +169,9 @@
     <None Include="$(RecompRoot)cmake\RT64.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
+    <None Include="$(RecompRoot)cmake\RT64Fixes.cmake">
+      <Filter>Configuration\cmake</Filter>
+    </None>
     <None Include="$(RecompRoot)cmake\Release.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>

@@ -407,6 +407,25 @@ static bool rsp_text_matches(const Runtime *rt, uint32_t address, const RecompRs
     return true;
 }
 
+bool recomp_rsp_task_boot_matches(const Runtime *rt, const RecompRspProgram *program, const RecompTask *task) {
+    if (!program || !program->image_count)
+        return false;
+    const RecompRspCode *boot = &program->images[0];
+    uint32_t address = task->physical_words[2], bytes = task->physical_words[3];
+    if (!bytes || (bytes != boot->count * 4 && bytes != boot->dma_size) || address > rt->rdram_size ||
+        bytes > rt->rdram_size - address)
+        return false;
+    /* Some bootstraps rewrite their entry with a second verified image.
+     * Require a complete boot-sized image before bypassing its execution. */
+    for (size_t i = 0; i < program->image_count; i++) {
+        const RecompRspCode *candidate = &program->images[i];
+        if (candidate->count == boot->count && (bytes == candidate->count * 4 || bytes == candidate->dma_size) &&
+            rsp_text_matches(rt, address, candidate))
+            return true;
+    }
+    return false;
+}
+
 bool recomp_rsp_fixed_task_matches(Runtime *rt, void *opaque, const RecompTask *task) {
     const RecompRspFixedTask *profile = opaque;
     if (memcmp(task->words, profile->descriptor, sizeof(profile->descriptor)))

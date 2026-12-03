@@ -314,6 +314,8 @@ void recomp_task_set_sp_status(Runtime *, uint32_t command);
 /* The synchronous RSP backend carries these bits across task programs. Only
  * the active task's owner may borrow the word during its submit callback. */
 uint32_t *recomp_task_rsp_status(Runtime *, uint64_t token);
+bool recomp_task_requires_rsp_execution(const Runtime *);
+void recomp_task_rsp_break_done(Runtime *, uint64_t token);
 uint32_t *recomp_task_begin_rsp(Runtime *, uint64_t token, struct RecompRspState *);
 void recomp_task_capture_rsp(Runtime *, uint64_t token, const struct RecompRspState *);
 void recomp_tasks_destroy(Runtime *);

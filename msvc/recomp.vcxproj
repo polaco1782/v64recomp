@@ -80,6 +80,7 @@
     <None Include="$(RecompRoot)cmake\PackUPX.cmake" />
     <None Include="$(RecompRoot)cmake\ParallelRDP.cmake" />
     <None Include="$(RecompRoot)cmake\RT64.cmake" />
+    <None Include="$(RecompRoot)cmake\RT64Fixes.cmake" />
     <None Include="$(RecompRoot)cmake\Release.cmake" />
     <None Include="$(RecompRoot)cmake\SeparateDebug.cmake" />
     <None Include="$(RecompRoot)cmake\SoftFloat.cmake" />

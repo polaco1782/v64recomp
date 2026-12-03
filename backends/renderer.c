@@ -265,6 +265,11 @@ static void service_display(RecompRenderer *s) {
     }
 }
 
+void recomp_renderer_set_rdp_half_hook(RecompRenderer *s, RecompRdpHalfHook hook) {
+    if (HAS_RDP_CALLBACK(s->rdp, set_rdp_half_hook))
+        s->rdp->set_rdp_half_hook(s->gpu, hook);
+}
+
 bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     if (task->resumed || task->words[0] != 1)
         recomp_fail("unsupported RSP graphics task", task->guest_address);
@@ -278,28 +283,36 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
         if (!recomp_task_service_add(s->rt, render_service, s))
             recomp_fail("RDP render service initialization failed", task->guest_address);
         s->registered = true;
-        recomp_rsp_init(&s->rsp, s->rt->rdram, s->rt->rdram_size, microcode->rsp);
     }
-    s->rsp.program = microcode->rsp;
     s->raw_vi = false;
     s->graphics_tasks++;
-    if (!recomp_rsp_run_task(s->rt, &s->rsp, task)) {
-        fprintf(stderr, "RSP pc=%03x instruction=%08x after %llu instructions\n", s->rsp.instruction_pc,
-                s->rsp.error_word, (unsigned long long)s->rsp.instructions);
-        recomp_fail(s->rsp.error, s->rsp.error_address);
+    if (!HAS_RDP_CALLBACK(s->rdp, submit_display_list) || recomp_task_requires_rsp_execution(s->rt) ||
+        !recomp_rsp_task_boot_matches(s->rt, microcode->rsp, task) ||
+        !s->rdp->submit_display_list(s->gpu, microcode, words[4], words[6], words[12], words[13])) {
+        if (!s->rsp.program)
+            recomp_rsp_init(&s->rsp, s->rt->rdram, s->rt->rdram_size, microcode->rsp);
+        else
+            s->rsp.program = microcode->rsp;
+        if (!recomp_rsp_run_task(s->rt, &s->rsp, task)) {
+            fprintf(stderr, "RSP pc=%03x instruction=%08x after %llu instructions\n", s->rsp.instruction_pc,
+                    s->rsp.error_word, (unsigned long long)s->rsp.instructions);
+            recomp_fail(s->rsp.error, s->rsp.error_address);
+        }
+        RECOMP_STAT_ADD(s->rt, rsp_instructions, s->rsp.instructions);
+        RECOMP_STAT_ADD(s->rt, rdp_words, s->rsp.rdp_count);
+        s->rdp->submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
+#ifdef RECOMP_DEBUG
+        if (s->graphics_tasks < 4 || !(s->graphics_tasks & 255))
+            fprintf(stderr, "RSP native task=%llu instructions=%llu RDP words=%zu DMA ranges=%zu\n",
+                    (unsigned long long)task->token, (unsigned long long)s->rsp.instructions, s->rsp.rdp_count,
+                    s->rsp.write_count);
+#endif
+    } else {
+        recomp_task_rsp_break_done(s->rt, task->token);
     }
-    RECOMP_STAT_ADD(s->rt, rsp_instructions, s->rsp.instructions);
-    RECOMP_STAT_ADD(s->rt, rdp_words, s->rsp.rdp_count);
-    s->rdp->submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
     s->pending = *task;
     if (!recomp_task_complete(s->rt, task->token, RECOMP_SP_DONE))
         recomp_fail("invalid native RSP completion", task->guest_address);
-#ifdef RECOMP_DEBUG
-    if (s->graphics_tasks < 4 || !(s->graphics_tasks & 255))
-        fprintf(stderr, "RSP native task=%llu instructions=%llu RDP words=%zu DMA ranges=%zu\n",
-                (unsigned long long)task->token, (unsigned long long)s->rsp.instructions, s->rsp.rdp_count,
-                s->rsp.write_count);
-#endif
     return true;
 }
 
