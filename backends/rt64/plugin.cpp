@@ -503,6 +503,10 @@ RecompCameraStick camera(void *opaque) {
     return recomp_sdl_input_camera_stick(static_cast<Backend *>(opaque)->controls);
 }
 
+void set_window_title(void *opaque, const char *title) {
+    SDL_SetWindowTitle(static_cast<Backend *>(opaque)->window, title);
+}
+
 RecompRumbleOutput rumble_output(void *opaque) {
     return recomp_sdl_input_rumble_output(static_cast<Backend *>(opaque)->controls);
 }
@@ -528,6 +532,7 @@ const RecompRdpPlugin api = [] {
     t.rumble_output = rumble_output;
     t.submit_display_list = submit_display_list;
     t.set_rdp_half_hook = set_rdp_half_hook;
+    t.set_window_title = set_window_title;
     return t;
 }();
 } // namespace

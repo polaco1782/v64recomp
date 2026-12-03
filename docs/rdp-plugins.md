@@ -133,6 +133,12 @@ call to `osDpSetNextBuffer` submits an independent command list and leaves
 VI scanout under the game's VI manager. Both paths post DP completion after
 a batch containing FULL_SYNC has written its results to RDRAM.
 
+The game window shows the backend and graphics mode, for example
+`Quake 64 [RT64] HLE`. HLE means the backend accepted the original display
+list. LLE means the runtime executed the graphics RSP or submitted raw RDP
+commands. Backends that support both modes show the first mode when graphics
+work arrives and update the title whenever the path changes.
+
 ## RT64 from the v64recomp fork
 
 The optional RT64 plugin uses the

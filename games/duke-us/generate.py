@@ -8,6 +8,7 @@ def prepare(rom, profile, output):
     verify_fov(rom, profile)
     verify_input_evidence(rom, profile)
     verify_adapter_evidence(rom, profile, 'music_adapter')
+    verify_adapter_evidence(rom, profile, 'display_adapter')
     return rom, profile
 
 
@@ -16,6 +17,7 @@ def write_report(rom, profile, metadata, coverage, output):
     write_json(output / 'fov-hooks.json', verify_fov(rom, profile, metadata, coverage))
     write_json(output / 'input-hooks.json', verify_input_evidence(rom, profile, metadata, coverage))
     verify_adapter_evidence(rom, profile, 'music_adapter', metadata, coverage)
+    verify_adapter_evidence(rom, profile, 'display_adapter', metadata, coverage)
 
 
 def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> None:
@@ -42,3 +44,10 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
     lines.extend(f'#define DUKE_MUSIC_{b["name"].upper()} UINT32_C(0x{b["value"]:x})'
                  for b in profile['music_adapter']['bindings'])
     (output / 'duke_music_config.h').write_text('\n'.join(lines) + '\n')
+    lines = ['/* Verified Duke display operands; generated from profile.toml. */']
+    lines.extend(f'#define DUKE_DISPLAY_{b["name"].upper()} UINT32_C(0x{b["value"]:x})'
+                 for b in profile['display_adapter']['bindings'])
+    weapon = next(d for d in profile['display_adapter']['data'] if d['name'] == 'weapon_drawers')
+    lines.extend([f'#define DUKE_DISPLAY_WEAPON_START UINT32_C(0x{weapon["vram"]:x})',
+                  f'#define DUKE_DISPLAY_WEAPON_END UINT32_C(0x{weapon["vram"] + weapon["size"]:x})'])
+    (output / 'duke_display_config.h').write_text('\n'.join(lines) + '\n')

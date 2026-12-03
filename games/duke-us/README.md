@@ -19,6 +19,14 @@ python3 tools/build.py duke-us --debug
 ./build/duke-us-debug/bin/duke-us --help
 ```
 
+## Screen borders
+
+Single-player gameplay uses the full 320×240 frame. The cartridge clipped
+22 pixels from each side and 16 from the top and bottom. Removing that clip
+reveals more of the scene at the original camera angle. First-person weapons
+meet the bottom edge, and the health and ammo panels sit in the lower corners.
+The main-menu backdrop also fills the frame. Split-screen keeps its original layout.
+
 ## Level music
 
 Desktop builds play the corresponding Duke Nukem 3D track on a loop during each

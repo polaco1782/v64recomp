@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef enum { MODE_UNKNOWN, MODE_LLE, MODE_HLE } GraphicsMode;
+
 struct RecompRenderer {
     Runtime *rt;
     const RecompRdpPlugin *rdp;
@@ -25,6 +27,9 @@ struct RecompRenderer {
     RecompTask pending;
     bool registered;
     bool raw_vi;
+    size_t title_length;
+    GraphicsMode graphics_mode;
+    char window_title[];
 };
 
 static bool rumble_enabled = true;
@@ -152,26 +157,41 @@ static bool authenticate(Runtime *rt, uint32_t physical, uint32_t bytes, const c
 static bool submit_dp_buffer(void *opaque, uint32_t physical, uint32_t bytes);
 static bool submit_dp_words(void *opaque, const uint32_t *words, size_t count);
 
+/* Older v1 modules can end before an optional callback. */
+#define HAS_RDP_CALLBACK(rdp, member)                                                                                  \
+    ((rdp)->size >= offsetof(RecompRdpPlugin, member) + sizeof((rdp)->member) && (rdp)->member)
+
 RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path, const char *title) {
-    RecompRenderer *s = calloc(1, sizeof(*s));
+    const RecompRdpPlugin *rdp = selected_rdp();
+#if !defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES_BUILTIN)
+    if (!rdp) {
+        if (!recomp_renderer_select("gles3" RECOMP_MODULE_SUFFIX))
+            return NULL;
+        rdp = selected_rdp();
+    }
+#endif
+    size_t title_length = strlen(rdp->name);
+    if (title && *title)
+        title_length += strlen(title) + 3; /* space and brackets */
+    RecompRenderer *s = calloc(1, sizeof(*s) + title_length + sizeof(" HLE"));
     if (!s)
         return NULL;
     s->rt = rt;
-    s->rdp = selected_rdp();
-#if !defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES_BUILTIN)
-    if (!s->rdp) {
-        if (!recomp_renderer_select("gles3" RECOMP_MODULE_SUFFIX)) {
-            free(s);
-            return NULL;
-        }
-        s->rdp = selected_rdp();
+    s->rdp = rdp;
+    s->title_length = title_length;
+    if (title && *title)
+        snprintf(s->window_title, title_length + 1, "%s [%s]", title, rdp->name);
+    else
+        memcpy(s->window_title, rdp->name, title_length + 1);
+    if (!HAS_RDP_CALLBACK(rdp, submit_display_list)) {
+        s->graphics_mode = MODE_LLE;
+        memcpy(s->window_title + title_length, " LLE", sizeof(" LLE"));
     }
-#endif
     const RecompRdpCreateInfo config = {
         .size = sizeof(config),
         .rdram = rt->rdram,
         .rdram_size = rt->rdram_size,
-        .title = title,
+        .title = s->window_title,
         .toggle_rumble = rumble_enabled ? recomp_input_toggle_rumble : NULL,
         .data_path = data_path,
         .fail = recomp_fail,
@@ -254,9 +274,14 @@ static void wait_draw(RecompRenderer *s) {
         render_service(s->rt, s, true);
 }
 
-/* Older v1 modules can end before either optional callback. */
-#define HAS_RDP_CALLBACK(rdp, member)                                                                                  \
-    ((rdp)->size >= offsetof(RecompRdpPlugin, member) + sizeof((rdp)->member) && (rdp)->member)
+static void update_graphics_mode(RecompRenderer *s, GraphicsMode mode) {
+    if (s->graphics_mode == mode)
+        return;
+    s->graphics_mode = mode;
+    memcpy(s->window_title + s->title_length, mode == MODE_HLE ? " HLE" : " LLE", sizeof(" HLE"));
+    if (HAS_RDP_CALLBACK(s->rdp, set_window_title))
+        s->rdp->set_window_title(s->gpu, s->window_title);
+}
 
 static void service_display(RecompRenderer *s) {
     if (s->pending.token) {
@@ -301,6 +326,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
         RECOMP_STAT_ADD(s->rt, rsp_instructions, s->rsp.instructions);
         RECOMP_STAT_ADD(s->rt, rdp_words, s->rsp.rdp_count);
         s->rdp->submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
+        update_graphics_mode(s, MODE_LLE);
 #ifdef RECOMP_DEBUG
         if (s->graphics_tasks < 4 || !(s->graphics_tasks & 255))
             fprintf(stderr, "RSP native task=%llu instructions=%llu RDP words=%zu DMA ranges=%zu\n",
@@ -308,6 +334,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
                     s->rsp.write_count);
 #endif
     } else {
+        update_graphics_mode(s, MODE_HLE);
         recomp_task_rsp_break_done(s->rt, task->token);
     }
     s->pending = *task;
@@ -400,6 +427,8 @@ static bool execute_dp_words(RecompRenderer *s, const uint32_t *words, size_t co
     RECOMP_STAT_ADD(s->rt, raw_dp_buffers, 1);
     RECOMP_STAT_ADD(s->rt, rdp_words, count);
     s->rdp->submit(s->gpu, words, count, true);
+    if (count)
+        update_graphics_mode(s, MODE_LLE);
     /* The caller consumes FULLSYNC and the color image on return. */
     uint64_t elapsed, cpu;
     s->rdp->collect(s->gpu, &elapsed, &cpu);

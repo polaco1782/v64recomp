@@ -1,5 +1,11 @@
 # Exact US revision 0 ROM. Ordinary SDK calls use the shared native catalog.
 function_wrappers = [
+  {section = ".main", vram = 0x8006e6b0, size = 0x114, sha256 = "30070a54071cbb30452a4fa6af650c6623cdd25dac8f5be65f33d7231298fd0a", handler = "duke_hud_bounds_hook"},
+  {section = ".main", vram = 0x800724b0, size = 0x200, sha256 = "9cfb9b0a993bdc723fe85fa0861490d997a652bd83ebd5150ef497a32bd0a3a1", handler = "duke_weapon_position_hook"},
+  {section = ".main", vram = 0x800726b0, size = 0x228, sha256 = "cc4c1045b917389a8e543b36ada535a6984d3b71a7b98aea49bf5d69ee76b6d5", handler = "duke_weapon_position_hook"},
+  {section = ".main", vram = 0x8004b890, size = 0x154, sha256 = "3c8204b17e4ffe481fb74bf339a553b8aed269dfc67f46155fb3cb73dfe77411", handler = "duke_display_hook"},
+  {section = ".main", vram = 0x8006693c, size = 0x2a4, sha256 = "0fae217b8327617f5a1dd2effd30d6daaf72a157c88188db83d731352492b53c", handler = "duke_perimeter_hook"},
+  {section = ".main", vram = 0x8005d13c, size = 0x1d04, sha256 = "350c6413a5f39ab1817e68ff3529dcc44868742733a652434de183e1a60c5fea", handler = "duke_sprite_hook"},
   {section = ".main", vram = 0x800a2754, size = 0x6a0, sha256 = "d62a15157194346303344e541126765ed705c353a7326b2f719308516c4daad3", handler = "duke_input_command_hook"},
   {section = ".main", vram = 0x800a34e0, size = 0x320c, sha256 = "d13a7ecdb8fe34d0a88bac3e4932a48e2b41166344cef40e4317fb20e08118b1", handler = "duke_input_process_hook"},
   {section = ".main", vram = 0x8008fb84, size = 0x44, sha256 = "be40e0f6b020275facf190e3ebdb5fc5100b4bb85b1a01ef940172e5f48a5414", handler = "duke_input_movement_hook"},
@@ -227,6 +233,35 @@ final_rom = 0x802aaca0
 0x80000310 = 0x17d6
 0x80000314 = 0x1
 0x80000318 = 0x800000
+
+[display_adapter]
+functions = [
+  {name = "draw_hud", vram = 0x8006ec60, size = 0x2a8, sha256 = "fbaaa58383b246607b28118ecf1b9e56e761dba4359ceb7b74417f6a60a080d0"},
+  {name = "draw_panel_backgrounds", vram = 0x8006ef08, size = 0xfc, sha256 = "759d93082d3023fe9ce6f039e711c70a6ee1a1fdd178c5047e78cbe4200f9c03"},
+  {name = "draw_panel_overlays", vram = 0x8006f004, size = 0x17c, sha256 = "71fe902ff8068992cbbad158787c0762148edb61007a6716d5a99e7feb945985"},
+  {name = "animate_fist", vram = 0x80072a70, size = 0x1a4, sha256 = "f9b6df6b5269d585b0c961f40aeb4c4e7e6871809dcea82144e2481dad699178"},
+  {name = "display", vram = 0x8004b890, size = 0x154, sha256 = "3c8204b17e4ffe481fb74bf339a553b8aed269dfc67f46155fb3cb73dfe77411"},
+  {name = "player_viewport", vram = 0x8005bc30, size = 0x2fc, sha256 = "0861f9b1dda621aea2556fb868929bd7b21acfc400109ae7758a0b7f05860774"},
+  {name = "draw_perimeter", vram = 0x8006693c, size = 0x2a4, sha256 = "0fae217b8327617f5a1dd2effd30d6daaf72a157c88188db83d731352492b53c"},
+  {name = "rotatesprite", vram = 0x8005d13c, size = 0x1d04, sha256 = "350c6413a5f39ab1817e68ff3529dcc44868742733a652434de183e1a60c5fea"},
+  {name = "menus", vram = 0x800b78d0, size = 0x31dc, sha256 = "149c5b183e44afe6464cb161ffcf1f3c6490cc39b7c440164af34524961092ef"},
+]
+data = [
+  {name = "weapon_drawers", vram = 0x80072c14, size = 0x2014, sha256 = "2bb5732e216feda20ce90a1bbc46c68e1958e12c5653779dbadb692594245371"},
+  {name = "main_menu_tile", vram = 0x800ea988, size = 0x1c, sha256 = "5346b462dce5994df65cc284963acec76b11a2412b76e17ada17ee9ba873028a"},
+]
+bindings = [
+  {name = "cursor", kind = "address", value = 0x801c4418, pcs = [0x80066950, 0x80066954], words = [0x3c03801c, 0x24634418]},
+  {name = "players", kind = "address", value = 0x800ff624, pcs = [0x8005bc30, 0x8005bc34], words = [0x3c028010, 0x8442f624]},
+  {name = "state", kind = "address", value = 0x800d36c8, pcs = [0x800b78e4, 0x800b78e8], words = [0x3c0e800d, 0x81ce36c8]},
+  {name = "hud_bounds_return", kind = "return", value = 0x8006ed30, pcs = [0x8006ed28, 0x8006ed2c], words = [0x0c01b9ac, 0xafb60010]},
+  {name = "left_panel_return", kind = "return", value = 0x8006efac, pcs = [0x8006efa4, 0x8006efa8], words = [0x0c01744f, 0x468083a0]},
+  {name = "left_overlay_return", kind = "return", value = 0x8006f080, pcs = [0x8006f078, 0x8006f07c], words = [0x0c01744f, 0x468083a0]},
+  {name = "right_panel_return", kind = "return", value = 0x8006eff4, pcs = [0x8006efec, 0x8006eff0], words = [0x0c01744f, 0x468083a0]},
+  {name = "right_overlay_return", kind = "return", value = 0x8006f0cc, pcs = [0x8006f0c4, 0x8006f0c8], words = [0x0c01744f, 0x468053a0]},
+  {name = "fist_return", kind = "return", value = 0x80072c00, pcs = [0x80072bf8, 0x80072bfc], words = [0x0c01744f, 0x00000000]},
+  {name = "title_return", kind = "return", value = 0x800b7d14, pcs = [0x800b7d0c, 0x800b7d10], words = [0x0c01744f, 0xafa00014]},
+]
 
 [fov_adapter]
 reference = "https://github.com/NBlood/Duke64-RE"

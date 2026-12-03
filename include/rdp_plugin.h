@@ -90,6 +90,8 @@ typedef struct RecompRdpPlugin {
     bool (*submit_display_list)(void *, const RecompGraphicsMicrocode *, uint32_t code, uint32_t data, uint32_t list,
                                 uint32_t list_bytes);
     void (*set_rdp_half_hook)(void *, RecompRdpHalfHook);
+    /* Optional. Update the game window on the owner thread. */
+    void (*set_window_title)(void *, const char *title);
 } RecompRdpPlugin;
 
 typedef const RecompRdpPlugin *(*RecompRdpEntry)(void);

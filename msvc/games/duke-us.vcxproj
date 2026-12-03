@@ -26,6 +26,7 @@
   <ItemGroup>
     <None Include="$(RecompRoot)games\duke-us\CMakeLists.txt" />
     <ClInclude Include="$(RecompRoot)games\duke-us\audio.h" />
+    <ClCompile Include="$(RecompRoot)games\duke-us\display.c" />
     <ClInclude Include="$(RecompRoot)games\duke-us\duke_input.h" />
     <ClCompile Include="$(RecompRoot)games\duke-us\fov.c" />
     <ClInclude Include="$(RecompRoot)games\duke-us\fov.h" />

@@ -7,6 +7,9 @@
     <ClInclude Include="$(RecompRoot)games\duke-us\audio.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClCompile Include="$(RecompRoot)games\duke-us\display.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClInclude Include="$(RecompRoot)games\duke-us\duke_input.h">
       <Filter>Header Files</Filter>
     </ClInclude>
