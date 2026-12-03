@@ -266,14 +266,15 @@ The prepared image SHA-1 is `5b96fe8c03a0f0843af953b4a15644a3aea86b94`.
 | `.debugger` | `0x16000000` | `0x42283d0` | `0x4d58` |
 
 The preparation hook verifies all decoded image hashes. Original ROM offsets
-retain their DMA meaning. Runtime RAM is 4 MiB and both profile and scheduler
+retain their DMA meaning. Runtime RAM is 8 MiB and both profile and scheduler
 use independent FR=1 floating-point registers.
 
 ## Adapter details
 
-`main.c` handles boot TLB, guest services and demand paging. The translated
+`main.c` handles guest services and demand paging. The translated
 polled read routine uses PI_STATUS and the cartridge base at `0x80000308`.
-Boot maps `0x10000000` to physical zero, with an absent odd 4 MiB half. Services
+The boot routine at `0x80005ab0` maps `0x10000000` to physical zero and
+`0x10400000` to physical `0x00400000` with one indexed TLB write. Services
 initialize after BSS clear at `0x10022790`. First `osStartThread` retires the host
 boot context and enters the actual scheduler. Main entry is `0x15007830`.
 

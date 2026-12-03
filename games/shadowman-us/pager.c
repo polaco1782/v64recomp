@@ -27,21 +27,8 @@ bool shadowman_resolve_address(Runtime *rt, uint32_t address, size_t bytes, bool
         return false;
     if (bytes > 0x10000000u - address)
         recomp_fail("Shadow Man virtual span overflows", address);
-    RecompThreadSnapshot threads[32];
-    size_t count = recomp_thread_snapshots(rt, threads, 32);
-    uint32_t object = 0;
-    for (size_t i = 0; i < count; i++)
-        if (threads[i].current)
-            object = threads[i].object;
-    if (!object)
-        recomp_fail("Shadow Man virtual miss outside a guest thread", address);
-    recomp_store(rt, FAULTED_THREAD, object, 4);
-    recomp_store(rt, object + 0x120, write ? 4 : 8, 4); /* Native OS fault ABI, not CPU execution. */
-    recomp_store(rt, object + 0x124, address, 4);
-    recomp_store(rt, object + 0x12, 2, 2);
-    if (!recomp_event_post(rt, 12))
-        recomp_fail("Shadow Man fault event FIFO full", address);
-    recomp_thread_stop(rt, object);
+    /* The ROM handler at 0x00106c5c accepts Mod and TLBL for these assets. */
+    recomp_thread_fault(rt, FAULTED_THREAD, address, write ? 4 : 8);
     /* The original completion routine restarts this thread after osMapTLB.
      * Returning false now lets the shared resolver verify the installed pair. */
     return false;

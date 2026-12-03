@@ -25,9 +25,6 @@ transfers = [
   # The three dispatch arms at 0x24ca40, 0x24ca50 and 0x24ca60 materialize s7.
   {pc = 0x24cb6c, expected_word = 0x02e0f809, kind = "call", targets = [0x24eab0, 0x24c824, 0x24eb68]},
 ]
-fallthroughs = [
-  {section = ".boot", pc = 0x80000408, expected_word = 0x2404001e, target = 0x8000040c, resume_after_native = true, reason = "Resume after the inline SN64 TLB invalidation loop"},
-]
 entry_inventory = "startup-entries.json"
 regions = [
   {name = ".boot", vram = 0x80000400, rom_offset = 0x1000, size = 0x100},
@@ -381,20 +378,12 @@ vm_faulted_thread = 0x8010cb94
 initial_rom_offset = 0x1000
 initial_load_address = 0x80000400
 initial_load_size = 0x100000
-# Reserved until idle starts the first application thread at 0x285cb8.
-boot_object = 0x807ff000
-boot_stack = 0x803fffc0
 counter_hz = 46875000
 thread_tail = 0x8010cb80
 run_queue = 0x8010cb88
 active_queue = 0x8010cb8c
 running_thread = 0x8010cb90
 event_table = 0x80171ac0
-idle_thread = 0x8013d440
-main_thread = 0x8013d680
-main_id = 1
-main_handoff_call = 0x2de2e0
-main_handoff_return = 0x285f68
 vi_clock = 0x8010bc40
 clock_rate = 0x80171b40
 final_rom = 0x80171b50

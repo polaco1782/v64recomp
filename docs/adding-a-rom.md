@@ -123,11 +123,11 @@ offsets then refer to that image, not to compressed cartridge offsets. Keep the
 original normalized cartridge as the runtime ROM and reproduce the game's actual
 loading/paging/overlay behavior in its adapter.
 
-Discovery rejects overlapping load mappings. OOT assigns overlays separate
-analysis addresses and handles runtime relocation in its adapter; simply listing
-multiple overlays at the same address is insufficient. An actual CPU TLB address
-also needs a verified runtime mapping. Masking an arbitrary virtual address into
-RDRAM does not implement paging.
+For overlays that occupy the same guest addresses at different times, declare a
+shared `overlay_group` on the initially unloaded regions. OoT instead assigns
+overlays separate analysis addresses and relocates them at runtime. Preserve
+the section identity when checking SDK routines in either layout. For a CPU TLB
+address, trace the refill or mapping that makes the page accessible.
 
 ## 4. Write the pinned profile and import the ROM
 
@@ -209,12 +209,11 @@ complete port from a report-only run.
 
 ## 6. Resolve native services, callbacks and computed jumps
 
-Ordinary OS/library routines should use the shared
-[native hook catalog](native-hooks.md). It locates candidates using an instruction
-prefix and requires the SHA-256 of the **complete routine body**. Do not copy
-another ROM's addresses or accept a matching prologue as identification.
-
-Before manually naming an SDK routine, run the diagnostic symbol scanner:
+Use the shared libultra catalog for both public calls such as `osRecvMesg`
+and internal helpers such as `__osSiRawStartDma`. Discovery checks the ROM
+for known bodies automatically. To investigate what is still running as
+translated code, scan the prepared image and its matching metadata. Choose a
+new output directory on each run.
 
 ```sh
 .venv/bin/python tools/analyze.py sdk-symbols --game newgame-us \
@@ -222,27 +221,40 @@ Before manually naming an SDK routine, run the diagnostic symbol scanner:
   --output build/newgame-us-report/sdk-symbols
 ```
 
-Read `report.txt` and `report.json`; `symbols.map` is a section-qualified map of
-unambiguous identification candidates. The default scans discovered entries.
-`--scope sections` can locate unvisited helpers but also scans data/unowned
-bytes, which must not become roots merely because a CRC matches. A missing
-registered handler is not proof of a bug: inspect hardware behavior and whether
-a higher-level caller already provides a native boundary. See
-[SDK scanning and confidence](native-hooks.md#identifying-rom-routines-and-reviewing-handler-gaps).
-
-For an unrecognized routine: inspect its entire body and callers, establish the
-ABI and return behavior, check whether the shared runtime already implements it,
-then add the verified compiler/SDK variant to that symbol's `native_signatures`
-in `tools/symbols.json`. Each native record includes `handler`, `body_size`,
-`sha256` and `expected_words`; the containing key supplies the symbol name.
-Use the range hash from `inspect_rom.py --offset ... --size <full-body-size>`;
-the size must come from analysis. A 16-byte callback fingerprint is insufficient
-for a native replacement. Implement missing shared services in `runtime/` with
-declarations in `include/`. Let translated register accesses use the shared CPU
-memory path when it implements the register. Keep game-specific instruction adapters in the game
-directory and their checked sites in the profile. Use the shared catalog for
-verified SDK-owned routines. Verify the complete containing body, address
-producer and each instruction when binding an adapter.
+1. **Find the caller.** In `report.json`, inspect candidate ownership, section,
+   callers and native status. Start with calls from selected translated code.
+   Follow checked indirect transfers, thread entries and callbacks as well as
+   direct calls. For a caller already replaced, inspect the native handler to
+   see which guest helpers it actually invokes. Use `--scope sections` to find
+   an otherwise hidden helper. That scan also covers data and interior labels.
+   Record dormant paths and ambiguous matches separately from live SDK gaps.
+   [Report fields and confidence](native-hooks.md#identifying-rom-routines-and-reviewing-handler-gaps)
+2. **Prove the SDK variant.** Inspect the complete linked routine, including
+   its delay slots, arguments, return values, callees and the globals they use.
+   Small getters and queue wrappers can look identical after relocation while
+   operating on game data. Once ownership and ABI are established, add the
+   variant to the symbol's `native_signatures` in `tools/symbols.json`. Record
+   the prefix (`expected_words`), `body_size`, full-body `sha256` and
+   `handler`. Use the catalog's linked-callee, address-operand or placement
+   checks wherever binding depends on them. Leave uncertain bodies translated.
+   [Catalog and signature examples](native-hooks.md#native-replacements)
+3. **Implement the observable operation.** Reuse or extend `runtime/os/` and
+   expose the shared handler through `include/recomp_os.h`. Trace the effects
+   the guest can observe, including result registers, RAM writes, blocking,
+   DMA direction, busy/error status and completion delivery. Route direct
+   hardware accesses through the shared memory and device implementations.
+   For example, Majora's Mask opens the save image with `recomp_flash_open`.
+   Its original save worker uses shared SDK handlers and the PI/FlashRAM
+   device for erase, write-buffer DMA, page programming and reads. A new
+   FlashRAM game can use the same path. Bind disabled debugger/RDB routines
+   to `recomp_os_skip` with the checked return convention. Keep genuinely
+   game-owned loaders or extensions in the game directory. [FlashRAM behavior](os-emulation.md#flashram-saves)
+4. **Check the generated result.** Remove the superseded per-game hook and its
+   registration because an explicit profile replacement takes precedence at
+   its address. Regenerate, confirm the selected entry is `hooked` in
+   `coverage.json`, and verify the handler in the generation log or generated
+   C. GoldenEye retains an `osRecvMesg` override for its graphics wake on the
+   scheduler thread. Other ports use the shared queue service. [GoldenEye's scheduler](../games/goldeneye-us/README.md#performance-investigation)
 
 Callbacks often enter through pointers in data or through `jalr`, so direct-call
 discovery can miss them. Investigate pointer source, loader and surrounding code
@@ -452,15 +464,19 @@ thread addresses, timing calibration and audio profile are Duke-specific.
    this retains the translator's discovery-issue and unresolved-boundary checks.
 2. Initialize `Runtime` with the generated registry and boot-section states,
    verify/attach the original ROM through `recomp_game_rom`, load the verified
-   initial CPU bytes, and supply the measured boot parameters. Reproduce BSS
-   initialization without erasing thread objects or active runtime state.
+   initial CPU bytes, and supply the measured boot parameters. Preserve the
+   ROM's BSS clear and establish when its scheduler globals are safe to use.
    The ROM helper installs the shared crash reporter. Use `recomp_fail(message,
    address)` or `recomp_game_require(condition, message, address)` for all fatal
    errors in either mode; keep crash serialization and diagnostic capture in
    the core rather than adding a game-specific handler.
 3. Configure clock, scheduler, platform, IO and task services using the measured
-   guest globals. Choose synthetic boot-thread storage outside guest-owned data,
-   stacks and framebuffers, and retire it before the game reuses that RAM.
+   guest globals. Enter a libultra cartridge through
+   `recomp_run_ipl(rt, entry, fpu_fr1)` using the ROM's entry and FPU mode.
+   Its startup code establishes its stack and creates the first real
+   `OSThread`. The first `osStartThread` that makes a thread runnable returns
+   control to the host for dispatch, including at priority zero. The IPL
+   context uses host storage. [Cartridge startup and guest threads](threading.md)
 4. Create the renderer and audio backend. Identify actual task types and microcode
    from submitted tasks. For RSP audio, pin the bootstrap, executable text and overlays in `[audio.rsp].images`
    and bind the generated program in `audio.h`. Supply any required graphics
@@ -468,15 +484,22 @@ thread addresses, timing calibration and audio profile are Duke-specific.
    or skipping it. For Zelda-style JPEG tasks, declare the task descriptor and initialized data
    in `[jpeg]`, reference the checked bootstrap variants and JPEG text in `[jpeg.rsp]`,
    and link `recomp_jpeg`.
+   For an SP-only task with a fixed descriptor, fixed `ucode_data` and no
+   command list, pin the 64-byte descriptor, data and text in `[rsp.fixed_task]`.
+   Name its bootstrap variants from `[graphics.rsp].images`. Ocarina of Time
+   uses `recomp_rsp_fixed_task_matches` to validate the task at load and
+   `recomp_rsp_run_sp_only` to execute its program.
    Declare graphics RSP images and their verified identities in the game profile.
 5. Run the scheduler, input, presentation and deadlines from the app loop.
    Use `recomp_game_input`, `recomp_game_present` and
    `recomp_game_audio_create` from `game.h` so shared Debug replay, captures and
    audio recording work after game-specific input mapping. Keep SDL
    input/window operations and RSP task execution on their owner thread. Drain pending rendering work and destroy backends before runtime teardown.
-   Once the guest clock follows wall time and its priority-zero idle thread has
-   been verified/configured, prefer `recomp_game_pace(rt, deadline)` between
-   presentations so VI/AI/timers and queued RSP completions remain serviced.
+   Once the guest clock follows wall time, use `recomp_game_pace(rt, deadline)`
+   between presentations so VI/AI/timers and queued RSP completions remain
+   serviced. The emitter recognizes an empty branch-to-self or a verified
+   `osYieldThread` loop with NOP delay slots. The scheduler can park a
+   priority-zero thread at those loops while device and memory polls keep running.
    Keep synthetic-clock bootstrap, calibration, busy-poll handling and
    frame-exact diagnostic routes in the adapter when they need different
    behavior. See the game-by-game [pacing policy](profiling.md#frame-pacing-and-stutter).
@@ -494,6 +517,7 @@ in the same file, not runtime APIs or a second runner translation unit:
 
 ```c
 #include "game.h"
+#include "game_config.h"
 #include "generated.h"
 /* Game state and ROM-specific static helpers go here. */
 
@@ -504,7 +528,8 @@ int main(int argc, char **argv) {
         return parsed < 0 ? 2 : 0;
 
     Game game; /* Define only the state this title needs. */
-    game_init(&game, &options); /* Runtime, recomp_game_rom, services, backends, boot. */
+    game_init(&game, &options); /* Runtime, recomp_game_rom, services and backends. */
+    recomp_run_ipl(&game.runtime, BOOT_ENTRY, false); /* Example cartridge with FR=0. */
     uint64_t deadline = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};
@@ -516,7 +541,7 @@ int main(int argc, char **argv) {
 #ifdef RECOMP_DEBUG
         /* Only necessary, title-specific diagnostics; no second loop. */
 #endif
-        deadline += 16666667; /* Replace with this title's verified timing. */
+        deadline = recomp_game_next_deadline(deadline, 16666667); /* Use the title's verified period. */
         recomp_game_pace(&game.runtime, deadline);
     }
     game_destroy(&game); /* Audio, renderer, runtime, owned ROM allocation. */
@@ -524,8 +549,8 @@ int main(int argc, char **argv) {
 }
 ```
 
-Use the title's measured timing and lifecycle; the outline does not supply boot
-addresses, an idle-thread policy or a universal scheduler budget. Create audio
+Use the entry constant emitted by the game's config generator and the FPU mode
+verified in step 4. Use the title's measured timing and scheduler budget. Create audio
 through `recomp_game_audio_create` during initialization. Do not leave empty
 conditional blocks, placeholder types or speculative helpers in the finished port.
 
@@ -761,13 +786,10 @@ Follow the bad value to its writer, rather than changing the final check:
 A historical example from the former snapshot/worker backend is OOT's
 `guest wrote an in-flight task output` at physical
 `0x003ff003`. It fell within the synthetic IPL object at guest `0x803ff000`, which
-overlapped memory reused for a framebuffer. The former merge helper detected
-conflicting writes. A stopped guest thread still had scheduler-synchronized state;
-stopping it did not release the RAM. The fix retires it from `oot_prepare_call`
-at `0x80005f20`, before graphics submission, with a debug guard that it is dead.
-See [the hook](../games/oot-us-v12/main.c) and
-[the common frame loop](../games/oot-us-v12/main.c). This illustrates the chain:
-failure byte → guest alias → object ownership → writer/lifetime → earlier retirement.
+overlapped memory reused for a framebuffer. The scheduler kept writing the
+stopped thread's context into that buffer. OoT now enters through
+`recomp_run_ipl`, which keeps boot registers on the host until the first
+libultra thread starts. See [OoT startup](../games/oot-us-v12/main.c).
 
 For a hang, interrupt GDB with Ctrl-C and inspect **all** threads. If a guest is
 spinning, inspect its PC/RA and the condition it awaits. If guest threads are
@@ -802,8 +824,17 @@ failure trigger in Debug and Release after a fix. A muted run can isolate playba
 issues but cannot validate audio. A successful build, report, headless startup or
 nonzero frame counter alone does not prove rendered gameplay or a complete port.
 
-After changing discovery/emission/runtime behavior, run the focused checks for
-that change and any affected game's reproduction. Run `tools/format.sh`, regenerate the browsable projects with
+For a new SDK binding, compare the shared handler with the original routine on
+the same inputs. Check the guest-visible results relevant to the operation,
+including queue contents and wake order, DMA byte ranges, or save contents
+after reopening. Replay the original trigger. If another title uses the changed
+handler, replay that title's affected path as well. In the handoff, identify the ROM and sections
+audited, the reachable public and internal calls migrated, and any remaining
+dormant or unproven candidates. State whether the evidence covers direct
+calls, checked indirect transfers or an observed execution path.
+
+Run the focused checks for changes to discovery, emission or runtime behavior.
+Run `tools/format.sh`, regenerate the browsable projects with
 `python3 tools/msvc_solution.py`, and check the final diff:
 
 ```sh

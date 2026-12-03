@@ -42,8 +42,8 @@ with `.pak` appended. Save type/capacity and persistence still need acceptance.
 
 ROM `0x1000..0xd7c50` maps to `0x80000400..0x800d7050`. The entry clears
 `0x800d7050..0x80117740`, sets SP to `0x80102ca0`, and enters `0x80000460`.
-Original thread creation and native message/event/DMA services run. The synthetic
-IPL thread is destroyed at mainproc's checked first call, before game allocation.
+The startup routine creates mainproc and transfers control to the shared
+scheduler on its first thread dispatch.
 Checked local switches remain in `profile.toml`; reviewed callbacks retain their
 ROM identity and first-16-byte fingerprints in `startup-entries.json`.
 

@@ -18,15 +18,6 @@ static uint64_t guest_time(void *opaque) {
     return recomp_game_monotonic() - wall_origin;
 }
 
-static void retire_boot(Runtime *rt, uint32_t address) {
-    if (address == 0x8008038c && recomp_thread_id(rt, 0) == 1) {
-        recomp_game_require((uint32_t)mips_reg_ra(recomp_thread_context(rt, 0)) == 0x80080528,
-                            "unexpected Majora's Mask IPL handoff", address);
-        recomp_thread_destroy(rt, 0x807ff000);
-        rt->prepare_call = NULL;
-    }
-}
-
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     if (task->words[0] == 4) {
         recomp_game_require(recomp_jpeg_submit(rt, task), "Majora's Mask JPEG task rejected", task->words[4]);
@@ -52,14 +43,12 @@ int main(int argc, char **argv) {
     mm_init_code(&rt);
     for (size_t i = 0; i < sizeof(mm_boot_parameters) / sizeof(mm_boot_parameters[0]); i++)
         recomp_store32(&rt, mm_boot_parameters[i][0], mm_boot_parameters[i][1]);
-    rt.prepare_call = retire_boot;
     wall_origin = recomp_game_monotonic();
     RecompClockConfig clock = {.ticks_per_second = MM_COUNTER_HZ, .now_ns = guest_time};
     RecompSchedulerConfig scheduler = {.thread_tail = MM_THREAD_TAIL,
                                        .run_queue = MM_RUN_QUEUE,
                                        .active_queue = MM_ACTIVE_QUEUE,
-                                       .running_thread = MM_RUNNING_THREAD,
-                                       .idle_thread = MM_IDLE_OBJECT};
+                                       .running_thread = MM_RUNNING_THREAD};
     RecompPlatformConfig platform = {.vi_period_ticks = MM_COUNTER_HZ / 60,
                                      .vi_clock = MM_VI_CLOCK,
                                      .clock_rate = MM_CLOCK_RATE,
@@ -80,8 +69,7 @@ int main(int argc, char **argv) {
         .output_enabled = true, .playback = !options.mute, .prebuffer_ms = 160, .task_profile = &mm_audio_profile};
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, 0x807ff000, -1, MM_ENTRY, 0, 0x807fd000, 0);
-    recomp_thread_start(&rt, 0x807ff000);
+    recomp_run_ipl(&rt, MM_ENTRY, false);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

@@ -11,23 +11,8 @@
 
 static RecompRenderer *renderer;
 static RecompAudio *audio;
-static bool core_services, idle_configured;
+static bool core_services;
 static uint64_t wall_origin;
-
-void recomp_banjo_ucode_load(Runtime *rt, MipsContext *ctx) {
-    recomp_game_require(recomp_task_stats(rt).submissions == 0, "Banjo IPL3 RSP state requested after task execution",
-                        0x80255c30);
-    /* IPL3 leaves DMEM[0] = 0xffffffff and IMEM[0] = 0x000017d7.
-     * Preserve the game's xor results and normal PI DMA/queue path rather
-     * than bypassing the cartridge's boot microcode load. */
-    recomp_store(rt, 0x80283380, 0, 4);
-    recomp_store(rt, 0x80283384, 0, 4);
-    recomp_store(rt, 0x80283388, 0, 4);
-    mips_reg_a0(ctx) = (int32_t)0x80283280;
-    mips_reg_a1(ctx) = (int32_t)0xb0000b70;
-    mips_reg_a2(ctx) = 0x100;
-    recomp_lookup(rt, 0x802405f0)(rt, ctx);
-}
 
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
@@ -68,14 +53,6 @@ static void services(Runtime *rt, bool core) {
 }
 
 static void prepare_call(Runtime *rt, uint32_t address) {
-    if (address == 0x8023df9c && !idle_configured) {
-        /* initThread_entry starts at priority zero but first creates the PI
-         * manager and main thread. Only after osStartThread dispatches main
-         * (call 0x80240c50) does it reach its endless branch at 0x80240c58.
-         * Keep that initialization and let the host wait instead of spinning. */
-        recomp_scheduler_set_idle_thread(rt, 0x8027ed10);
-        idle_configured = true;
-    }
     if (address == 0x80263c10 && !core_services) {
         /* The original core1 entry has now cleared its BSS. No guest thread
          * exists yet: switch from the boot SDK's globals to the core1 instance. */
@@ -130,25 +107,26 @@ int main(int argc, char **argv) {
                         "Banjo runtime initialization failed", 0);
     wall_origin = 0;
     core_services = false;
-    idle_configured = false;
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     recomp_copy_to_ram(&rt, 0x80000000, rom + BOOT_IPL3_ROM_OFFSET, BOOT_IPL3_COPY_SIZE);
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
-    for (size_t n = 0; n < sizeof(boot_parameters) / sizeof(boot_parameters[0]); n++)
-        recomp_store(&rt, boot_parameters[n][0], boot_parameters[n][1], 4);
     services(&rt, false);
     RecompIOConfig io = {.connected_mask = 1, .eeprom_size = 512, .eeprom_path = options.save};
     RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend),
                         "Banjo IO/task initialization failed", 0);
+    /* CIC-6103 IPL3 fills DMEM and IMEM before it stamps the CIC ID. */
+    for (uint32_t address = 0xa4000000; address < 0xa4002000; address += 4)
+        recomp_store32(&rt, address, UINT32_MAX);
+    for (size_t n = 0; n < sizeof(boot_parameters) / sizeof(boot_parameters[0]); n++)
+        recomp_store(&rt, boot_parameters[n][0], boot_parameters[n][1], 4);
     renderer = recomp_renderer_create_named(&rt, options.data, "Banjo-Kazooie");
     recomp_game_require(renderer != NULL, "Banjo renderer initialization failed", 0);
     banjo_controls_init(&rt, renderer);
     rt.prepare_call = prepare_call;
     rt.canonical_function_address = activate_image;
     wall_origin = recomp_game_monotonic();
-    MipsContext ctx = {0};
-    recomp_lookup(&rt, BOOT_ENTRY)(&rt, &ctx);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     recomp_game_require(core_services, "Banjo boot did not enter core1", 0x8023da20);
     /* Boot replaces the platform services with core1's SDK instance. Attach
      * the AI output sink afterward, before dispatching the initial thread;

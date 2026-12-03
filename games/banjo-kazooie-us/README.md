@@ -92,11 +92,18 @@ clips the sky and scene. The animation setter at `0x8028768c` expects
 mismatch. The profile also supplies the cartridge base and CIC ID 6103 at
 `0x80000310`, which the player model checks when setting its scale.
 
+The IPL3 loops at `0xa400071c` and `0xa4000734` fill both 4 KiB SP banks
+with ones. The store at `0xa4000748` leaves 6103 in the first IMEM word.
+Boot initializes those banks before entering the game. The original routine
+at `0x80255c30` reads them, records the two check results and conditionally
+requests a 256-byte cartridge DMA. The VI worker's Status query at
+`0x8025afe0` also executes its original CPU instructions.
+
 Presentation uses the game's original 30 Hz rate. A 15-second Release comparison
 showed steady 33.3 ms game/display intervals with original-rate presentation;
-automatic 60 Hz interpolation produced uneven display-frame pairs. The adapter
-arms native idle detection only when the main thread starts: the priority-zero
-initial thread must first create the PI manager and main thread. Audio attaches
+automatic 60 Hz interpolation produced uneven display-frame pairs. The
+priority-zero initial thread creates the PI manager and main thread. The
+scheduler parks it when it reaches its empty loop at `0x80240c58`. Audio attaches
 after the boot-to-core1 service handoff so that handoff preserves the AI sink.
 
 ## Discovery evidence

@@ -53,8 +53,7 @@ int main(int argc, char **argv) {
                                        .run_queue = GAME_RUN_QUEUE,
                                        .active_queue = GAME_ACTIVE_QUEUE,
                                        .running_thread = GAME_RUNNING_THREAD,
-                                       .event_table = GAME_EVENT_TABLE,
-                                       .idle_thread = GAME_IDLE_THREAD};
+                                       .event_table = GAME_EVENT_TABLE};
     recomp_game_require(recomp_scheduler_init(&rt, &scheduler), "SM64 scheduler init failed", 0);
     wall_origin = recomp_game_monotonic();
     RecompClockConfig clock = {
@@ -74,9 +73,7 @@ int main(int argc, char **argv) {
     recomp_game_require(audio != NULL, "SM64 audio init failed", 0);
     /* Renderer setup is host work; start the guest wall clock afterwards. */
     wall_origin = recomp_game_monotonic();
-    MipsContext ctx = {0};
-    ctx.gpr[31] = mips_s32(0xf0000000);
-    recomp_lookup(&rt, GAME_ENTRY_POINT)(&rt, &ctx);
+    recomp_run_ipl(&rt, GAME_ENTRY_POINT, false);
     drain(&rt);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {

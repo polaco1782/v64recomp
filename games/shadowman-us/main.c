@@ -13,7 +13,6 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
-static bool application_started;
 
 static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
     if (address == BOOT_SYSTEM_ENTRY)
@@ -25,17 +24,6 @@ static void shadowman_prepare_call(Runtime *rt, uint32_t address) {
             recomp_game_require(recomp_load(rt, address + i, 1) == expected,
                                 "Shadow Man executable page differs from translated ROM", address + i);
         }
-    }
-}
-
-void recomp_shadowman_start_thread(Runtime *rt, MipsContext *ctx) {
-    recomp_os_start_thread(rt, ctx);
-    if (!application_started) {
-        application_started = true;
-        /* IPL has no schedulable thread on hardware. Remove our host-only
-         * transfer thread when the original first thread is dispatched. */
-        recomp_thread_stop(rt, 0);
-        recomp_fail("Shadow Man IPL thread resumed", ctx->pc);
     }
 }
 
@@ -102,8 +90,7 @@ int main(int argc, char **argv) {
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
     wall_origin = recomp_game_monotonic();
-    recomp_thread_create(&rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
-    recomp_thread_start(&rt, 0x803ff000);
+    recomp_run_ipl(&rt, BOOT_ENTRY, scheduler.fpu_fr1);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};
@@ -112,14 +99,6 @@ int main(int argc, char **argv) {
         recomp_game_require(recomp_game_input(&rt, 0, &pad), "controller update failed", 0);
         for (unsigned batch = 0; batch < 32; batch++) {
             if (recomp_scheduler_run(&rt, 32) != RECOMP_RUN_BUDGET)
-                break;
-            RecompThreadSnapshot threads[32];
-            size_t count = recomp_thread_snapshots(&rt, threads, 32);
-            bool work = false;
-            for (size_t i = 0; i < count && i < 32; i++)
-                if (threads[i].state == RECOMP_READY && threads[i].id != 0)
-                    work = true;
-            if (!work)
                 break;
         }
         recomp_game_require(recomp_game_present(renderer), "presentation failed", 0);

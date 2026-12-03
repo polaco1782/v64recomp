@@ -61,7 +61,7 @@ static void drain(Runtime *rt) {
         size_t count = recomp_thread_snapshots(rt, threads, 32);
         bool work = false;
         for (size_t i = 0; i < count; i++) {
-            if (threads[i].state != RECOMP_READY || threads[i].id == BOOT_MAIN_ID)
+            if (threads[i].state != RECOMP_READY || threads[i].idle)
                 continue;
             /* The main game thread spins on osGetTime between frames.
              * Once it yields there, let the host pace presentations and
@@ -147,9 +147,6 @@ int main(int argc, char **argv) {
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .running_thread = BOOT_RUNNING_THREAD,
-                                       /* Original mainproc lowers itself to priority zero and loops at
-         * 0x8004b530 after creating the application threads. */
-                                       .idle_thread = BOOT_MAIN_OBJECT,
                                        .stop_before_entry = 0};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
@@ -180,8 +177,7 @@ int main(int argc, char **argv) {
 #endif
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
-    recomp_thread_start(&rt, 0x803ff000);
+    recomp_run_ipl(&rt, BOOT_ENTRY, scheduler.fpu_fr1);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !window_closed && (!options.frames || frame < options.frames); frame++) {
         RecompPad pad = {.connected = true};

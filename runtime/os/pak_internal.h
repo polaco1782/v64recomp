@@ -36,6 +36,12 @@ struct ControllerPak {
     char *path;
 };
 
+/* The 32 KiB Controller Pak aliases every SRAM bank index to its only bank.
+ * High-bit selector values are reserved for accessory identification. */
+static inline bool pak_memory_selected(const ControllerPak *pak) {
+    return !(pak->bank & 0x80);
+}
+
 static inline unsigned pak_u16(const uint8_t *p) {
     return (unsigned)p[0] * 256 + p[1];
 }

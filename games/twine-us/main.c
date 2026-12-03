@@ -11,21 +11,10 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
-static bool boot_retired;
 
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return recomp_game_monotonic() - wall_origin;
-}
-
-static void prepare_call(Runtime *rt, uint32_t address) {
-    /* mainproc's first call follows osStartThread's preemption of IPL. */
-    if (!boot_retired && address == 0x800a2d90 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
-        const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x800009c0, "unexpected TWINE IPL handoff", address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        boot_retired = true;
-    }
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
@@ -44,12 +33,10 @@ int main(int argc, char **argv) {
     if (parsed)
         return parsed < 0 ? 2 : 0;
     Runtime rt;
-    boot_retired = false;
     recomp_game_require(recomp_runtime_init(&rt, BOOT_RAM_SIZE, recomp_functions, recomp_function_count,
                                             recomp_boot_sections, recomp_section_count),
                         "runtime init failed", 0);
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
-    rt.prepare_call = prepare_call;
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
@@ -58,8 +45,7 @@ int main(int argc, char **argv) {
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .running_thread = BOOT_RUNNING_THREAD,
-                                       .event_table = BOOT_EVENT_TABLE,
-                                       .idle_thread = BOOT_MAIN_OBJECT};
+                                       .event_table = BOOT_EVENT_TABLE};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
                                      .clock_rate = BOOT_CLOCK_RATE,
@@ -82,8 +68,7 @@ int main(int argc, char **argv) {
         .output_enabled = true, .playback = !options.mute, .prebuffer_ms = 160, .task_profile = &twine_audio_profile};
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t deadline = recomp_game_monotonic();
     uint32_t frame = 0;
     for (; !options.frames || frame < options.frames; frame++) {

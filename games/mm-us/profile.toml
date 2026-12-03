@@ -749,7 +749,6 @@ thread_tail = 0x80097e10
 run_queue = 0x80097e18
 active_queue = 0x80097e1c
 running_thread = 0x80097e20
-idle_object = 0x80099520
 vi_clock = 0x80097e58
 clock_rate = 0x80097e50
 counter_hz = 46875000

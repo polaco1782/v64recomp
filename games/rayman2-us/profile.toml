@@ -186,7 +186,6 @@ system_entry = 0x80000450
 main_entry = 0x800004c0
 main_object = 0x800253f8
 main_stack = 0x800250a8
-main_id = 1
 main_priority = 0
 counter_hz = 46875000
 # SDK linked globals: osCreateMesgQueue / osCreateThread / osStartThread.
@@ -197,8 +196,6 @@ running_thread = 0x8001a340
 vi_clock = 0x8001a318
 clock_rate = 0x8001a310
 final_rom = 0x800253f4
-boot_object = 0x803ff000
-boot_stack = 0x803fd000
 
 [bootstrap.parameters]
 0x80000300 = 1

@@ -16,106 +16,133 @@ void recomp_os_virtual_to_physical(Runtime *rt, MipsContext *ctx) {
     mips_reg_v0(ctx) = mips_s32(recomp_virtual_to_physical(rt, mips_reg_a0(ctx)));
 }
 
-// Probe installed guest mappings and return -1 for a miss or invalid page half.
-void recomp_os_probe_tlb(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_v0(ctx) = mips_s32(recomp_probe_tlb(rt, (uint32_t)mips_reg_a0(ctx)));
-}
-
-// TLBR also leaves the selected EntryHi (and hence its ASID) active.
 void recomp_os_get_tlb_hi(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    const RecompPageMapping *mapping = &rt->page_mappings[(uint32_t)mips_reg_a0(ctx) & 31];
-    uint32_t hi = mapping->installed ? mapping->virtual_base | mapping->asid : UINT32_C(0x80000000);
-    recomp_set_tlb_hi(rt, hi);
-    mips_reg_v0(ctx) = mips_s32(hi);
+    rt->tlb_index = (uint32_t)mips_reg_a0(ctx) & UINT32_C(0x8000003f);
+    recomp_tlb_read_indexed(rt);
+    mips_reg_v0(ctx) = mips_s32(rt->tlb_entry_hi);
 }
 
-enum MapTlbAbi { TLB_SDK_ASID, TLB_SN64_FLAGS, TLB_SN64_BOOT };
-
-static void map_tlb(Runtime *rt, MipsContext *ctx, enum MapTlbAbi abi) {
-    uint32_t stack = (uint32_t)mips_reg_sp(ctx), index = (uint32_t)mips_reg_a0(ctx) & 31;
-    uint32_t even = (uint32_t)mips_reg_a3(ctx), odd = recomp_load32(rt, stack + 16);
-    uint32_t arg = recomp_load32(rt, stack + 20);
-    if (abi != TLB_SN64_BOOT && even == UINT32_MAX && odd == UINT32_MAX) {
-        recomp_unmap_page(rt, index);
-        return;
+void recomp_os_probe_tlb(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t address = (uint32_t)mips_reg_a0(ctx), saved_hi = rt->tlb_entry_hi;
+    uint32_t physical = UINT32_MAX;
+    recomp_set_tlb_hi(rt, (address & UINT32_C(0xffffe000)) | (saved_hi & 0xff));
+    recomp_tlb_probe_index(rt);
+    if (!(rt->tlb_index & UINT32_C(0x80000000))) {
+        recomp_tlb_read_indexed(rt);
+        uint32_t page_size = (rt->tlb_page_mask + 0x2000) >> 1;
+        uint32_t lo = rt->tlb_entry_lo[(address & page_size) != 0];
+        if (lo & RECOMP_TLB_VALID) {
+            uint32_t base = (lo & UINT32_C(0x3fffffc0)) << 6;
+            physical = (uint32_t)mips_add32(base, address & (page_size - 1));
+        }
     }
-    unsigned flags = RECOMP_TLB_VALID | RECOMP_TLB_DIRTY;
-    uint32_t hi = (uint32_t)mips_reg_a2(ctx);
-    if (abi != TLB_SDK_ASID)
-        flags = even == UINT32_MAX && odd == UINT32_MAX ? RECOMP_TLB_GLOBAL : arg & 7;
-    else if (arg == UINT32_MAX)
-        flags |= RECOMP_TLB_GLOBAL;
-    else
-        hi |= arg;
-    recomp_map_tlb_pages(rt, index, (uint32_t)mips_reg_a1(ctx), hi, even, odd, flags);
+    recomp_set_tlb_hi(rt, saved_hi);
+    mips_reg_v0(ctx) = mips_s32(physical);
+}
+
+static void stage_tlb_slot(Runtime *rt, const MipsContext *ctx) {
+    rt->tlb_index = (uint32_t)mips_reg_a0(ctx) & UINT32_C(0x8000003f);
+    rt->tlb_page_mask = (uint32_t)mips_reg_a1(ctx) & UINT32_C(0x01ffe000);
+}
+
+static uint32_t tlb_entry_lo(uint64_t physical, uint32_t flags) {
+    return physical == UINT64_MAX ? RECOMP_TLB_GLOBAL : ((uint32_t)physical >> 6) | flags;
 }
 
 void recomp_os_map_tlb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    map_tlb(rt, ctx, TLB_SDK_ASID);
+    uint32_t saved_hi = rt->tlb_entry_hi, sp = (uint32_t)mips_reg_sp(ctx);
+    stage_tlb_slot(rt, ctx);
+    uint32_t asid = recomp_load32(rt, sp + 20);
+    uint32_t flags = 0x1e;
+    if (asid == UINT32_MAX)
+        flags |= RECOMP_TLB_GLOBAL;
+    else
+        mips_reg_a2(ctx) |= mips_s32(asid);
+    recomp_set_tlb_hi(rt, (uint32_t)mips_reg_a2(ctx));
+    rt->tlb_entry_lo[0] = tlb_entry_lo(mips_reg_a3(ctx), flags);
+    /* The SDK reads the odd page from the stack with the new ASID active. */
+    uint64_t odd = mips_s32(recomp_load32(rt, sp + 16));
+    rt->tlb_entry_lo[1] = tlb_entry_lo(odd, flags);
+    if (mips_reg_a3(ctx) == UINT64_MAX && odd == UINT64_MAX)
+        recomp_set_tlb_hi(rt, UINT32_C(0x80000000));
+    recomp_tlb_write_indexed(rt);
+    recomp_set_tlb_hi(rt, saved_hi);
+}
+
+static void stage_invalid_tlb_entry(Runtime *rt) {
+    recomp_set_tlb_hi(rt, UINT32_C(0x80000000));
+    rt->tlb_entry_lo[0] = 0;
+    rt->tlb_entry_lo[1] = 0;
+}
+
+static void unmap_tlb_slot(Runtime *rt, uint32_t index) {
+    uint32_t saved_hi = rt->tlb_entry_hi;
+    rt->tlb_index = index & UINT32_C(0x8000003f);
+    stage_invalid_tlb_entry(rt);
+    recomp_tlb_write_indexed(rt);
+    recomp_set_tlb_hi(rt, saved_hi);
+}
+
+void recomp_os_unmap_tlb(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    unmap_tlb_slot(rt, (uint32_t)mips_reg_a0(ctx));
+}
+
+static void map_sn64_tlb(Runtime *rt, MipsContext *ctx, bool unmap_empty) {
+    uint32_t sp = (uint32_t)mips_reg_sp(ctx);
+    uint64_t even = mips_reg_a3(ctx), odd = mips_s32(recomp_load32(rt, sp + 16));
+    uint32_t flags = 0x18 | (recomp_load32(rt, sp + 20) & 7);
+    /* Only the full mapper branches into its osUnmapTLB suffix for an empty pair. */
+    if (unmap_empty && even == UINT64_MAX && odd == UINT64_MAX) {
+        unmap_tlb_slot(rt, (uint32_t)mips_reg_a0(ctx));
+        return;
+    }
+    uint32_t saved_hi = rt->tlb_entry_hi;
+    stage_tlb_slot(rt, ctx);
+    recomp_set_tlb_hi(rt, (uint32_t)mips_reg_a2(ctx));
+    rt->tlb_entry_lo[0] = tlb_entry_lo(even, flags);
+    rt->tlb_entry_lo[1] = tlb_entry_lo(odd, flags);
+    recomp_tlb_write_indexed(rt);
+    recomp_set_tlb_hi(rt, saved_hi);
+}
+
+void recomp_os_map_tlb_flags_boot(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    map_sn64_tlb(rt, ctx, false);
 }
 
 void recomp_os_map_tlb_flags(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    map_tlb(rt, ctx, TLB_SN64_FLAGS);
+    map_sn64_tlb(rt, ctx, true);
 }
 
-/* The shorter boot mapper installs a tag even when both halves are invalid. */
-void recomp_os_map_tlb_flags_boot(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    map_tlb(rt, ctx, TLB_SN64_BOOT);
-}
-
-/* The inline SN64 loop has no link register. Its branch delay slot
- * decrements a0 once more when the index reaches zero. */
-void recomp_os_unmap_tlb_boot_loop(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t index = (uint32_t)mips_reg_a0(ctx);
-    if (index >= 32)
-        recomp_fail("invalid initial boot TLB index", index);
-    do {
-        recomp_unmap_page(rt, index);
-    } while (index--);
-    mips_reg_a0(ctx) = mips_s32(-1);
+static void unmap_tlb_slots(Runtime *rt, MipsContext *ctx, int highest, int lowest) {
     mips_reg_t0(ctx) = mips_s32(rt->tlb_entry_hi);
-    mips_reg_t1(ctx) = mips_s32(0x80000000);
+    mips_reg_t1(ctx) = (uint32_t)highest;
+    mips_reg_t2(ctx) = mips_s32(UINT32_C(0x80000000));
+    stage_invalid_tlb_entry(rt);
+    for (;;) {
+        rt->tlb_index = (uint32_t)mips_reg_t1(ctx) & UINT32_C(0x8000003f);
+        recomp_tlb_write_indexed(rt);
+        mips_reg_t1(ctx) = mips_s32(mips_reg_t1(ctx) - 1);
+        if (mips_i32(mips_reg_t1(ctx)) < lowest)
+            break;
+        recomp_checkpoint(rt);
+    }
+    recomp_set_tlb_hi(rt, (uint32_t)mips_reg_t0(ctx));
 }
 
-// Invalidate both halves of the selected guest TLB entry.
-void recomp_os_unmap_tlb(Runtime *rt, MipsContext *ctx) {
+void recomp_os_unmap_tlb_except_first(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    recomp_unmap_page(rt, (uint32_t)mips_reg_a0(ctx) & 31);
+    unmap_tlb_slots(rt, ctx, 31, 1);
 }
 
-// Invalidate the inclusive range from a1 down to a0, including the final delay-slot decrement.
-void recomp_os_unmap_tlb_range(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    uint32_t first = (uint32_t)mips_reg_a0(ctx), last = (uint32_t)mips_reg_a1(ctx);
-    if (first > last || last >= 32)
-        recomp_fail("invalid TLB invalidation range", last);
-    mips_reg_t0(ctx) = mips_s32(rt->tlb_entry_hi);
-    mips_reg_t2(ctx) = mips_s32(0x80000000);
-    do {
-        recomp_unmap_page(rt, last);
-    } while (last-- != first);
-    mips_reg_a1(ctx) = mips_s32(first - 1);
-}
-
-// Clear all guest TLB mappings.
-void recomp_os_unmap_tlb_all(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)ctx;
-    recomp_unmap_pages(rt);
-}
-
-// Clear the 31 game mappings while retaining the SDK's reserved RDB slot.
 void recomp_os_unmap_tlb_except_rdb(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    (void)ctx;
-    for (unsigned i = 0; i < 31; i++)
-        recomp_unmap_page(rt, i);
+    unmap_tlb_slots(rt, ctx, 30, 0);
 }
 
 // Copy bytes forward between guest addresses and return the destination.

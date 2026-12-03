@@ -15,13 +15,13 @@ void recomp_os_initialize(Runtime *, MipsContext *);
 void recomp_os_initialize_pi_timing(Runtime *, MipsContext *, RecompFunction init_pi_timing);
 void recomp_os_get_mem_size(Runtime *, MipsContext *);
 
-// CPU status and floating-point control
+// CPU status and interrupt cause
 void recomp_os_get_sr(Runtime *, MipsContext *);
+void recomp_os_get_fpc_csr(Runtime *, MipsContext *);
+void recomp_os_set_fpc_csr(Runtime *, MipsContext *);
 void recomp_os_set_sr(Runtime *, MipsContext *);
 void recomp_os_get_cause(Runtime *, MipsContext *);
 void recomp_os_set_cause(Runtime *, MipsContext *);
-void recomp_os_get_fpc_csr(Runtime *, MipsContext *);
-void recomp_os_set_fpc_csr(Runtime *, MipsContext *);
 
 // Interrupts, threads, queues and events
 void recomp_os_disable_int(Runtime *, MipsContext *);
@@ -35,6 +35,8 @@ void recomp_os_start_thread(Runtime *, MipsContext *);
 void recomp_os_stop_thread(Runtime *, MipsContext *);
 void recomp_os_destroy_thread(Runtime *, MipsContext *);
 void recomp_os_yield_thread(Runtime *, MipsContext *);
+void recomp_os_get_active_queue_at(Runtime *, MipsContext *, uint32_t head);
+void recomp_os_enqueue_thread(Runtime *, MipsContext *);
 void recomp_os_get_thread_pri(Runtime *, MipsContext *);
 void recomp_os_get_thread_id(Runtime *, MipsContext *);
 void recomp_os_set_thread_pri(Runtime *, MipsContext *);
@@ -54,19 +56,18 @@ void recomp_os_create_scheduler_small_frame(Runtime *, MipsContext *, uint32_t m
                                             uint32_t start_return, RecompFunction vi_manager,
                                             RecompFunction start_thread);
 void recomp_os_sc_add_client(Runtime *, MipsContext *, RecompFunction set_mask);
+void recomp_os_sc_get_cmd_queue(Runtime *, MipsContext *);
 void recomp_os_sc_remove_client(Runtime *, MipsContext *, RecompFunction set_mask);
 
 // Address translation, caches and memory operations
 void recomp_os_virtual_to_physical(Runtime *, MipsContext *);
-void recomp_os_probe_tlb(Runtime *, MipsContext *);
 void recomp_os_get_tlb_hi(Runtime *, MipsContext *);
+void recomp_os_probe_tlb(Runtime *, MipsContext *);
 void recomp_os_map_tlb(Runtime *, MipsContext *);
 void recomp_os_map_tlb_flags(Runtime *, MipsContext *);
 void recomp_os_map_tlb_flags_boot(Runtime *, MipsContext *);
-void recomp_os_unmap_tlb_boot_loop(Runtime *, MipsContext *);
 void recomp_os_unmap_tlb(Runtime *, MipsContext *);
-void recomp_os_unmap_tlb_range(Runtime *, MipsContext *);
-void recomp_os_unmap_tlb_all(Runtime *, MipsContext *);
+void recomp_os_unmap_tlb_except_first(Runtime *, MipsContext *);
 void recomp_os_unmap_tlb_except_rdb(Runtime *, MipsContext *);
 void recomp_os_memcpy(Runtime *, MipsContext *);
 void recomp_os_bcopy(Runtime *, MipsContext *);
@@ -110,6 +111,7 @@ void recomp_os_vi_init_ntsc_mpal(Runtime *, MipsContext *, uint32_t contexts, ui
                                  RecompFunction swap);
 void recomp_os_vi_swap_context(Runtime *, MipsContext *, uint32_t);
 void recomp_os_vi_swap_context_offset(Runtime *, MipsContext *, uint32_t, uint32_t);
+void recomp_os_vi_extend_v_start(Runtime *, MipsContext *, uint32_t offset_global);
 void recomp_os_vi_swap_context_gcc(Runtime *, MipsContext *, uint32_t);
 void recomp_os_vi_swap_context_offset_gcc(Runtime *, MipsContext *, uint32_t, uint32_t);
 void recomp_os_create_vi_manager_with_init(Runtime *, MipsContext *, RecompFunction);
@@ -192,11 +194,13 @@ void recomp_os_leo_abnormal_resume_table(Runtime *, MipsContext *, uint32_t, uin
 void recomp_os_pi_get_status(Runtime *, MipsContext *);
 
 // Serial interface, controllers and saves
+void recomp_os_si_device_busy(Runtime *, MipsContext *);
+void recomp_os_si_raw_start_dma(Runtime *, MipsContext *);
 void recomp_os_cont_address_crc(Runtime *, MipsContext *);
 void recomp_os_cont_data_crc(Runtime *, MipsContext *);
-void recomp_os_si_raw_start_dma(Runtime *, MipsContext *);
-void recomp_os_si_device_busy(Runtime *, MipsContext *);
 void recomp_os_pfs_init_pak(Runtime *, MipsContext *);
+void recomp_os_pfs_init_pak_with_checker(Runtime *, MipsContext *, RecompFunction acquire, RecompFunction get_status,
+                                         RecompFunction release, RecompFunction checker);
 void recomp_os_pfs_check_pack_id(Runtime *, MipsContext *);
 void recomp_os_pfs_check_pack_id_select_bank(Runtime *, MipsContext *);
 void recomp_os_pfs_repair_pack_id(Runtime *, MipsContext *);
@@ -263,21 +267,22 @@ void recomp_os_gbpak_get_status(Runtime *, MipsContext *);
 void recomp_os_gbpak_set_bank(Runtime *, MipsContext *);
 void recomp_os_gbpak_read_write(Runtime *, MipsContext *);
 void recomp_os_cont_channel_reset(Runtime *, MipsContext *, uint32_t pif, RecompFunction acquire,
-                                  RecompFunction release);
+                                  RecompFunction release, RecompFunction dma);
 void recomp_os_voice_get_status(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction acquire,
-                                RecompFunction release);
+                                RecompFunction release, RecompFunction dma);
 void recomp_os_voice_set_ad_converter(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                                      RecompFunction acquire, RecompFunction status, RecompFunction release);
+                                      RecompFunction acquire, RecompFunction status, RecompFunction release,
+                                      RecompFunction dma);
 void recomp_os_voice_control_gain(Runtime *, MipsContext *, uint32_t gains, RecompFunction set_converter);
 void recomp_os_voice_data_crc(Runtime *, MipsContext *);
 void recomp_os_voice_read2(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                           RecompFunction acquire, RecompFunction status, RecompFunction release);
+                           RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma);
 void recomp_os_voice_read36(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                            RecompFunction acquire, RecompFunction status, RecompFunction release);
+                            RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma);
 void recomp_os_voice_write4(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                            RecompFunction acquire, RecompFunction status, RecompFunction release);
+                            RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma);
 void recomp_os_voice_write20(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                             RecompFunction acquire, RecompFunction status, RecompFunction release);
+                             RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma);
 void recomp_os_voice_check_result(Runtime *, MipsContext *, RecompFunction status, RecompFunction read2);
 void recomp_os_voice_init(Runtime *, MipsContext *, uint32_t settings, RecompFunction status, RecompFunction reset,
                           RecompFunction set_converter, RecompFunction write4, RecompFunction check_result);
@@ -294,20 +299,18 @@ void recomp_os_voice_stop_read_data(Runtime *, MipsContext *, RecompFunction sta
                                     RecompFunction check_result);
 void recomp_os_voice_get_read_data(Runtime *, MipsContext *, uint32_t initial_status, RecompFunction status,
                                    RecompFunction read2, RecompFunction write4, RecompFunction read36);
-void recomp_os_cont_init(Runtime *, MipsContext *);
-void recomp_os_cont_reset(Runtime *, MipsContext *);
-void recomp_os_cont_start_read(Runtime *, MipsContext *);
-void recomp_os_cont_get_read(Runtime *, MipsContext *);
-void recomp_os_cont_start_query(Runtime *, MipsContext *);
-void recomp_os_cont_get_query(Runtime *, MipsContext *);
-void recomp_os_eeprom_probe(Runtime *, MipsContext *);
-void recomp_os_eeprom_long_read(Runtime *, MipsContext *);
-void recomp_os_eeprom_long_write(Runtime *, MipsContext *);
-void recomp_os_eeprom_read(Runtime *, MipsContext *);
-void recomp_os_eeprom_write(Runtime *, MipsContext *);
-void recomp_os_eeprom_status_4k(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction receive);
-void recomp_os_eeprom_status_dual(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command,
+void recomp_os_eeprom_status_4k(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction dma,
+                                RecompFunction receive);
+void recomp_os_eeprom_status_dual(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction dma,
                                   RecompFunction receive);
+void recomp_os_eeprom_status_checked(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction dma,
+                                     RecompFunction receive);
+void recomp_os_eeprom_status_zero(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction dma,
+                                  RecompFunction receive);
+void recomp_os_eeprom_probe_4k(Runtime *, MipsContext *, RecompFunction acquire, RecompFunction status,
+                               RecompFunction release);
+void recomp_os_eeprom_probe_dual(Runtime *, MipsContext *, RecompFunction acquire, RecompFunction status,
+                                 RecompFunction release);
 void recomp_os_eeprom_pack_read_4k(Runtime *, MipsContext *, uint32_t pif);
 void recomp_os_eeprom_pack_write_4k(Runtime *, MipsContext *, uint32_t pif);
 void recomp_os_eeprom_pack_read_stack_16(Runtime *, MipsContext *, uint32_t pif);
@@ -315,12 +318,32 @@ void recomp_os_eeprom_pack_write_stack_16(Runtime *, MipsContext *, uint32_t pif
 void recomp_os_eeprom_pack_read_stack_24(Runtime *, MipsContext *, uint32_t pif);
 void recomp_os_eeprom_pack_write_stack_24(Runtime *, MipsContext *, uint32_t pif);
 void recomp_os_eeprom_4k_block(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction acquire,
-                               RecompFunction status, RecompFunction pack, RecompFunction release);
+                               RecompFunction status, RecompFunction pack, RecompFunction dma, RecompFunction receive,
+                               RecompFunction release);
 void recomp_os_eeprom_dual_block(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command, RecompFunction acquire,
-                                 RecompFunction status, RecompFunction pack, RecompFunction release);
+                                 RecompFunction status, RecompFunction pack, RecompFunction dma, RecompFunction receive,
+                                 RecompFunction release);
+void recomp_os_eeprom_legacy_dual_read(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command,
+                                       RecompFunction acquire, RecompFunction status, RecompFunction pack,
+                                       RecompFunction dma, RecompFunction receive, RecompFunction release);
+void recomp_os_eeprom_legacy_dual_write(Runtime *, MipsContext *, uint32_t pif, uint32_t last_command,
+                                        RecompFunction acquire, RecompFunction status, RecompFunction pack,
+                                        RecompFunction dma, RecompFunction receive, RecompFunction release);
 void recomp_os_eeprom_sdk_long_read(Runtime *, MipsContext *, RecompFunction transfer);
 void recomp_os_eeprom_sdk_long_write(Runtime *, MipsContext *, uint32_t timer, uint32_t queue, uint32_t message,
-                                     RecompFunction transfer);
+                                     RecompFunction transfer, RecompFunction set_timer, RecompFunction receive);
+void recomp_os_eeprom_long_clocked(Runtime *, MipsContext *, uint32_t timer, uint32_t queue, uint32_t message,
+                                   uint32_t clock_rate, RecompFunction transfer, RecompFunction set_timer,
+                                   RecompFunction receive);
+void recomp_os_eeprom_long_4k(Runtime *, MipsContext *, uint32_t timer, uint32_t queue, uint32_t message,
+                              uint32_t clock_rate, RecompFunction transfer, RecompFunction set_timer,
+                              RecompFunction receive);
+void recomp_os_cont_init(Runtime *, MipsContext *, uint32_t timer_queue, uint32_t timer_message);
+void recomp_os_cont_reset(Runtime *, MipsContext *);
+void recomp_os_cont_start_read(Runtime *, MipsContext *);
+void recomp_os_cont_get_read(Runtime *, MipsContext *);
+void recomp_os_cont_start_query(Runtime *, MipsContext *);
+void recomp_os_cont_get_query(Runtime *, MipsContext *);
 
 // Signal and display processors
 void recomp_os_sp_raw_read_io(Runtime *, MipsContext *);

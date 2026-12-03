@@ -106,8 +106,6 @@ bss_start = 0x8006b3f0
 bss_end = 0x800cf4e0
 system_entry = 0x8004b450
 main_entry = 0x8004b4ac
-# First call made by mainproc after the scheduler grants it execution.
-main_handoff_call = 0x80053460
 main_id = 1
 main_priority = 2
 main_object = 0x8006b5a0

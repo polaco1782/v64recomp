@@ -2,7 +2,8 @@
 from pathlib import Path
 import hashlib, json, struct, zlib
 import re
-from common import RecompError
+from common import RecompError, load_rom
+from emit import emit_tlb_refill_vector
 from input_analysis import verify_input_analysis
 
 
@@ -30,6 +31,7 @@ def startup_data(rom: bytes, boot: dict) -> bytes:
 
 def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> None:
     game, boot = profile['game'], profile['bootstrap']
+    rom, _ = load_rom(game['rom'], game['rom_sha1'], game['rom_size'])
     if (boot['initial_rom_offset'] < 0 or boot['initial_load_size'] <= 0
             or boot['initial_rom_offset'] + boot['initial_load_size'] > game['rom_size']
             or not 0x80000000 <= boot['initial_load_address'] < 0xa0000000
@@ -60,9 +62,18 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
         if item['name'] in ('append', 'schedule', 'execute'):
             lines.append(f'#define GE_SCHED_{item["name"].upper()} UINT32_C(0x{entry["vram"]:x})')
     if 'pager' in profile:
-        lines.append('static const GoldenEyePagerConfig ge_pager_config = {')
-        lines.extend(f'    .{name}=UINT32_C(0x{value:x}),' for name,value in profile['pager'].items())
-        lines.extend(['};', 'static const RecompPlatformConfig ge_platform_config = {'])
+        pager = profile['pager']
+        start, size = pager['vector_rom_offset'], pager['vector_bytes']
+        vector = rom[start:start + size]
+        if len(vector) != size or hashlib.sha256(vector).hexdigest() != pager['vector_sha256']:
+            raise RecompError('GoldenEye TLB refill vector fingerprint mismatch')
+        lines.append(emit_tlb_refill_vector(vector))
+        lines.append('static const RecompCodePager ge_code_pager = {')
+        for field in ('virtual_base', 'virtual_size', 'faulted_thread'):
+            lines.append(f'    .{field} = UINT32_C(0x{pager[field]:x}),')
+        lines.extend(['    .refill = refill_vector, .words = refill_words,',
+                      '    .word_count = sizeof(refill_words) / sizeof(refill_words[0]),', '};'])
+        lines.append('static const RecompPlatformConfig ge_platform_config = {')
         lines.extend(f'    .{name}=UINT32_C(0x{value:x}),' for name,value in profile['platform'].items())
         lines.extend(['    .vi_period_ticks=BOOT_VI_PERIOD_TICKS,', '};'])
         names = profile['runtime'].get('thread_names', [])
@@ -118,7 +129,7 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
     lines = ['/* Verified GoldenEye FOV addresses; generated from profile.toml. */']
     lines.extend(f'#define GE_FOV_{name} UINT32_C(0x{value:x})' for name, value in constants.items())
     (output / 'goldeneye_fov_config.h').write_text('\n'.join(lines) + '\n')
-    ai = verify_ai_analysis(Path(game['rom']).read_bytes(), profile, metadata)
+    ai = verify_ai_analysis(rom, profile, metadata)
     lines = ['/* ROM-checked GoldenEye combat AI ABI; generated from profile.toml. */']
     lines.extend(f'#define GE_AI_{name.upper()} UINT32_C(0x{value:x})' for name, value in ai.items())
     (output / 'goldeneye_ai_config.h').write_text('\n'.join(lines) + '\n')
@@ -294,30 +305,6 @@ def checked_dispatches(rom: bytes, profile: dict) -> None:
         'transfers':[*profile['discovery'].get('transfers',[]),*transfers]}
 
 
-def validate_idle_loop(rom: bytes, profile: dict) -> None:
-    boot=profile['bootstrap'];idle=boot['idle_entry']
-    section=next((s for s in profile['discovery']['regions'] if s['vram']<=idle<s['vram']+s['size']),None)
-    if section is None or idle%4 or idle+12>section['vram']+section['size']:
-        raise RecompError('GoldenEye idle loop outside mapped code')
-    offset=section['rom_offset']+idle-section['vram']
-    words=[int.from_bytes(rom[offset+i*4:offset+i*4+4],'big') for i in range(3)]
-    if words!=boot['idle_words'] or words!=[0xafa40000,0x1000ffff,0]:
-        raise RecompError('GoldenEye idle-loop fingerprint mismatch')
-    # Check the complete osCreateThread argument setup before allowing the
-    # scheduler to park this object instead of executing its empty loop.
-    create=0x70000750
-    region=next((s for s in profile['discovery']['regions']
-                 if s['vram']<=create and create+36<=s['vram']+s['size']),None)
-    if region is None:raise RecompError('GoldenEye idle-thread creation outside mapped code')
-    offset=region['rom_offset']+create-region['vram']
-    expected=[0x3c048006,0x3c067000,0x24c60718,0x2484d490,0x24050001,
-              0x00003825,0xafa20010,0x0c00350c,0xafa00014]
-    if (rom[offset:offset+36]!=b''.join(w.to_bytes(4,'big') for w in expected)
-            or profile['runtime']['idle_thread']!=0x8005d490
-            or idle!=0x70000718 or boot['idle_thread_id']!=1):
-        raise RecompError('GoldenEye idle-thread creation fingerprint mismatch')
-
-
 def validate_inspection(rom: bytes, profile: dict) -> None:
     for name in ('stage','difficulty'):
         inspection=profile['inspection'];reader=inspection[f'{name}_reader']
@@ -335,7 +322,6 @@ def prepare(rom, profile, output):
     verify_ai_analysis(rom, profile)
     verify_input_analysis(rom, profile)
     verify_fov_analysis(rom, profile)
-    validate_idle_loop(rom,profile)
     validate_inspection(rom,profile)
     checked_dispatches(rom,profile)
     return rom, profile

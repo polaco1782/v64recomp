@@ -210,6 +210,13 @@ def _generate(game: str, output: Path, report_only: bool, progress: GenerationPr
                          f'{{{descriptor}}}, jpeg_data, sizeof(jpeg_data), &game_jpeg_rsp_program}};\n')
         manifest += f'set(RECOMP_JPEG_RSP_SOURCE "{program.as_posix()}")\n'
         rsp_sources.append(program)
+    fixed = original_profile.get('rsp', {}).get('fixed_task')
+    if fixed:
+        from rsp_recompile import write_fixed_task
+        progress.stage('Compiling fixed RSP task')
+        program = write_fixed_task(output, fixed, original_profile['graphics']['rsp']['images'], original_rom, images)
+        manifest += f'set(RECOMP_FIXED_RSP_SOURCE "{program.as_posix()}")\n'
+        rsp_sources.append(program)
     (output/'sources.cmake').write_text(manifest)
     progress.stage('Finalizing generated files and cache')
     outputs=[p.name for p in [*report_files,*sources,*rsp_sources,*output.glob('*.h'),output/'sources.cmake',

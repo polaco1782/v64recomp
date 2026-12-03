@@ -44,6 +44,7 @@ void recomp_game_sleep(uint64_t deadline);
 uint64_t recomp_game_next_deadline(uint64_t previous, uint64_t interval);
 /* Run guest work and service VI/AI/task completion while pacing to a host
  * presentation deadline, waking at the earlier of hardware deadlines and 1 ms.
+ * An overdue presentation still services ready guest work for a bounded slice.
  * Configure the game's verified idle thread and enter its wall-clock phase
  * first. Keep synthetic-clock bootstrap and frame-exact diagnostics separate. */
 void recomp_game_pace(Runtime *rt, uint64_t deadline);

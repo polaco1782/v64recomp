@@ -99,9 +99,8 @@ checked 140° projection and bounded pitch. [Retail recompilation reference](htt
   from cartridge address `0xb0101000` to `0x80100400`, polling PI status
   once per word. The translated loop reads through the shared PI status
   and cartridge memory paths, then continues at `0x0020ab50` to clear BSS from
-  `0x80114b60` to `0x80190000` and initializes the OS. The runtime
-  retires the synthetic boot thread when the original main thread first calls
-  the formatter at `0x00285f60`.
+  `0x80114b60` to `0x80190000` and initializes the OS. Starting the first
+  guest thread transfers control from IPL to the shared scheduler.
 - At `0x0022561c` the guest requests a `0x4df50`-byte DMA from ROM
   `0x115760` to `0x80700000`. The map helper verifies these bytes before
   enabling executable dispatch at `0x00400000`. Asset region reservations

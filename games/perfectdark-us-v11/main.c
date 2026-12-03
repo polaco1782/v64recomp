@@ -48,11 +48,6 @@ static void verify(Runtime *rt, uint32_t address, size_t size, const uint8_t exp
     recomp_game_require(valid, "Perfect Dark loaded image fingerprint mismatch", address);
 }
 
-void recomp_pd_boot_tlb(Runtime *rt, MipsContext *ctx) {
-    recomp_map_pages(rt, 0, 0x7fe000, 0x70000000, 0, 0x400000);
-    recomp_lookup(rt, 0x700016cc)(rt, ctx);
-}
-
 void recomp_pd_enter_inflate(Runtime *rt, MipsContext *ctx) {
     if (!rt->section_loaded[2]) {
         verify(rt, PD_INFLATE_ADDRESS, PD_INFLATE_SIZE, pd_inflate_sha256);
@@ -91,11 +86,8 @@ static void initialize_services(Runtime *rt) {
     rt->section_loaded[3] = true;
     RecompClockConfig clock = {
         .ticks_per_second = BOOT_COUNTER_HZ, .now_ns = guest_time, .userdata = game, .timer_sentinel = 0x8009c760};
-    RecompSchedulerConfig scheduler = {.thread_tail = 0x80060930,
-                                       .run_queue = 0x80060938,
-                                       .active_queue = 0x8006093c,
-                                       .running_thread = 0x80060940,
-                                       .idle_thread = 0x8008d4a0};
+    RecompSchedulerConfig scheduler = {
+        .thread_tail = 0x80060930, .run_queue = 0x80060938, .active_queue = 0x8006093c, .running_thread = 0x80060940};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .clock_rate = 0x8005cf60,
                                      .vi_clock = 0x8005cf68,
@@ -136,9 +128,7 @@ static void game_init(Game *game, const RecompGameOptions *options) {
     game->renderer = recomp_renderer_create_named(rt, options->data, "Perfect Dark");
     recomp_game_require(game->renderer != NULL, "Perfect Dark renderer initialization failed", 0);
     perfectdark_controls_init(game->renderer);
-    MipsContext boot = {.fcr31 = 0x01000800};
-    boot.gpr[31] = mips_s32(0xf0000000);
-    recomp_lookup(rt, BOOT_ENTRY)(rt, &boot);
+    recomp_run_ipl(rt, BOOT_ENTRY, false);
     game->next_ns = recomp_game_monotonic();
 }
 

@@ -10,9 +10,7 @@ boundaries = [
   {symbol = "func_80002d64", vram = 0x80002d64, kind = "unsupported_function", reason = "Privileged libultra internal; public OS services use native handlers", expected_words = [0x3c048000, 0xc000b55]},
 ]
 hooks = [
-  {symbol = "CIC6105_RunBootTask", vram = 0x80001640, kind = "replace_function", handler = "recomp_oot_cic_boot_task", expected_words = [0x27bdff60, 0xafbf0014]},
   {symbol = "Overlay_Relocate", vram = 0x800cd130, kind = "replace_function", handler = "recomp_oot_overlay_relocate", expected_words = [0x27bdfe70]},
-  {symbol = "osStartThread", vram = 0x80006240, kind = "replace_function", handler = "recomp_oot_start_thread", expected_words = [0x27bdffd8]},
 ]
 
 [game]
@@ -1010,6 +1008,14 @@ images = [
 [jpeg]
 descriptor = [0x800065c0, 0x160, 0x800e7200, 0x1000, 0x80115420, 0x800]
 data = {image = ".code", offset = 0x103d40, size = 0x60, sha256 = "e961dab96ea15e04f8acf3d8185a1e6e6b66fd9094ee3f22fc3db84ef2503f72"}
+
+[rsp.fixed_task]
+# CIC6105_RunBootTask copies this OSTask from the resident boot segment.
+# The bootstrap reads 0xf80 bytes into IMEM but only the first 0x20 are its text.
+descriptor = {rom_offset = 0x73c0, size = 0x40, sha256 = "3e2720ddce7aa453a1acb9672a0e18287d3904827608440ac44125995ca708b1"}
+data = {rom_offset = 0x7930, size = 8, sha256 = "d43d96c8b865c98526e338fa12f5fab7accd44b385bd27450469d964de01d20d"}
+bootstraps = ["RSP bootstrap", "RSP bootstrap with restart entry"]
+text = {name = "CIC6105 boot task", rom_offset = 0x7320, size = 0x20, dma_size = 0xf80, sha256 = "7fcd958ab7fb481d02bc587abc2da2f2a52f0078a497ff36a9d34b122f05d8ac"}
 
 [jpeg.rsp]
 bootstraps = ["RSP bootstrap", "RSP bootstrap with restart entry"]

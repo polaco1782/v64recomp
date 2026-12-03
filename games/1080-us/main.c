@@ -116,8 +116,7 @@ int main(int argc, char **argv) {
     rt.prepare_call = prepare_call;
     rt.canonical_function_address = activate_module;
     wall_origin = recomp_game_monotonic();
-    MipsContext ctx = {0};
-    recomp_lookup(&rt, BOOT_ENTRY)(&rt, &ctx);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t deadline = recomp_game_monotonic();
     for (unsigned frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

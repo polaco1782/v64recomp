@@ -375,9 +375,18 @@ uint64_t recomp_game_next_deadline(uint64_t previous, uint64_t interval) {
 }
 
 void recomp_game_pace(Runtime *rt, uint64_t deadline) {
-    while (recomp_game_monotonic() < deadline) {
+    uint64_t now = recomp_game_monotonic();
+    if (now >= deadline) {
+        /* A slow presentation can consume the entire frame. Give the guest
+         * one dispatch, then check a 4 ms deadline between further dispatches.
+         * Return as soon as the guest is idle. */
+        if (recomp_scheduler_run(rt, 1) == RECOMP_RUN_BUDGET)
+            recomp_scheduler_run_until(rt, 255, now + UINT64_C(4000000), recomp_game_monotonic);
+        return;
+    }
+    while (now < deadline) {
         RecompRunResult run = recomp_scheduler_run_until(rt, 32, deadline, recomp_game_monotonic);
-        uint64_t now = recomp_game_monotonic();
+        now = recomp_game_monotonic();
         if (now >= deadline)
             break;
         if (run == RECOMP_RUN_BUDGET)
@@ -405,6 +414,7 @@ void recomp_game_pace(Runtime *rt, uint64_t deadline) {
         uint64_t timing = recomp_timing_begin(rt);
         recomp_game_sleep(wake);
         recomp_timing_end(rt, RECOMP_TIMING_SLEEP, timing);
+        now = recomp_game_monotonic();
     }
 }
 

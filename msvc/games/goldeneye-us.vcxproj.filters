@@ -34,12 +34,6 @@
     <ClCompile Include="$(RecompRoot)games\goldeneye-us\main.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="$(RecompRoot)games\goldeneye-us\pager.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)games\goldeneye-us\pager.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <None Include="$(RecompRoot)games\goldeneye-us\profile.toml">
       <Filter>Configuration</Filter>
     </None>

@@ -43,7 +43,7 @@ typedef struct RecompThreadSnapshot {
     uint32_t object;
     int32_t id, priority;
     RecompThreadState state;
-    bool current;
+    bool current, idle;
     MipsContext context;
 } RecompThreadSnapshot;
 
@@ -67,9 +67,8 @@ typedef struct RecompSchedulerConfig {
     unsigned checkpoint_interval;                                  /* Backedges per yield; zero selects 64. */
     uint32_t stop_before_entry; /* Debugger stop before a thread's first instruction. */
     const uint32_t *stop_before_entries;
-    size_t stop_before_count; /* Additional checked demo/debugger boundaries. */
-    bool fpu_fr1;             /* SDK uses 0x230-byte threads with 32 independent 64-bit FPRs. */
-    uint32_t idle_thread;     /* Optional priority-zero idle thread: return to the host instead of spinning. */
+    size_t stop_before_count;             /* Additional checked demo/debugger boundaries. */
+    bool fpu_fr1;                         /* SDK uses 0x230-byte threads with 32 independent 64-bit FPRs. */
     const RecompThreadName *thread_names; /* Optional game-owned table; must outlive the scheduler. */
     size_t thread_name_count;
 } RecompSchedulerConfig;
@@ -79,9 +78,9 @@ typedef struct RecompSchedulerConfig {
  * Destroy backends and drain their queues before destroying the runtime. */
 bool recomp_scheduler_init(Runtime *, const RecompSchedulerConfig *);
 void recomp_scheduler_destroy(Runtime *);
-/* Arm idle detection after a priority-zero thread finishes its startup work.
- * The thread stays runnable in guest RAM; only its host busy loop is skipped. */
-void recomp_scheduler_set_idle_thread(Runtime *, uint32_t object);
+/* Run the cartridge entry until it returns or libultra dispatches its first thread.
+ * The entry sets its own guest stack. fpu_fr1 selects its compiled FPU register mode. */
+void recomp_run_ipl(Runtime *, uint32_t entry, bool fpu_fr1);
 RecompRunResult recomp_scheduler_run(Runtime *, size_t max_resumes);
 /* Service pending hardware and stop before the next guest dispatch once the
  * host deadline is reached. now() and deadline use the same time base. A guest
@@ -93,6 +92,7 @@ void recomp_thread_create(Runtime *, uint32_t object, int32_t id, uint32_t entry
                           int32_t priority);
 void recomp_thread_start(Runtime *, uint32_t object);
 void recomp_thread_stop(Runtime *, uint32_t object); /* Zero selects current. */
+void recomp_thread_fault(Runtime *, uint32_t faulted_thread_global, uint32_t address, uint32_t cause);
 void recomp_thread_destroy(Runtime *, uint32_t object);
 void recomp_thread_yield(Runtime *);
 int32_t recomp_thread_priority(Runtime *, uint32_t object);
@@ -226,11 +226,8 @@ typedef struct RecompIOConfig {
     uint8_t connected_mask;
     uint32_t eeprom_size;    /* 0, 512 or 2048 bytes. */
     const char *eeprom_path; /* NULL keeps an in-memory device. Copied at init. */
-    /* SI completion delay; zero completes at the next scheduler poll. */
+    /* SI completion delay; zero completes at the next SI access or scheduler poll. */
     uint64_t si_transfer_ticks;
-    /* Optional ROM-linked queue created by osContInit itself. */
-    uint32_t cont_init_queue, cont_init_messages;
-    int32_t cont_init_queue_capacity;
     uint8_t pak_mask;         /* One 32 KiB Controller Pak per selected port. */
     const char *pak_paths[4]; /* NULL keeps that Pak in memory. Copied at init. */
 } RecompIOConfig;
@@ -247,6 +244,18 @@ typedef struct RecompIOStats {
 /* Owner-thread input snapshots; adapters submit N64 button masks and stick values. */
 /* Atomically replace the complete on-disk image after a guest save operation. */
 bool recomp_save_image(const char *path, const uint8_t *bytes, size_t size);
+
+enum {
+    RECOMP_SI_DRAM_ADDR = 0x04800000,
+    RECOMP_SI_PIF_RD64B = 0x04800004,
+    RECOMP_SI_PIF_WR64B = 0x04800010,
+    RECOMP_SI_STATUS = 0x04800018,
+    RECOMP_PIF_RAM = 0x1fc007c0
+};
+
+uint32_t recomp_si_read_word(Runtime *, uint32_t bus);
+void recomp_si_write_word(Runtime *, uint32_t bus, uint32_t value);
+void recomp_si_end_boot(Runtime *);
 bool recomp_io_init(Runtime *, const RecompIOConfig *);
 void recomp_io_destroy(Runtime *);
 bool recomp_input_set(Runtime *, unsigned, const RecompPad *);
@@ -299,10 +308,13 @@ typedef struct RecompTaskStats {
 
 bool recomp_tasks_init(Runtime *, const RecompTaskBackend *);
 uint32_t recomp_task_sp_status(Runtime *);
+uint32_t recomp_task_read_sp_word(Runtime *, uint32_t address);
+void recomp_task_write_sp_word(Runtime *, uint32_t address, uint32_t value);
 void recomp_task_set_sp_status(Runtime *, uint32_t command);
 /* The synchronous RSP backend carries these bits across task programs. Only
  * the active task's owner may borrow the word during its submit callback. */
 uint32_t *recomp_task_rsp_status(Runtime *, uint64_t token);
+uint32_t *recomp_task_begin_rsp(Runtime *, uint64_t token, struct RecompRspState *);
 void recomp_task_capture_rsp(Runtime *, uint64_t token, const struct RecompRspState *);
 void recomp_tasks_destroy(Runtime *);
 /* Optional owner services finish deferred backend work before events are emitted.
@@ -325,14 +337,26 @@ bool recomp_task_snapshot(Runtime *, RecompTask *);
 /* SDK mapping arguments use either an ASID or the low EntryLo G/V/D bits. */
 enum { RECOMP_TLB_GLOBAL = 1, RECOMP_TLB_VALID = 2, RECOMP_TLB_DIRTY = 4 };
 
+/* Invalid halves have no physical base. Larger pages ignore low PFN bits. */
+static inline uint32_t recomp_tlb_page_base(const RecompPageMapping *mapping, unsigned half) {
+    uint32_t lo = mapping->entry_lo[half];
+    return lo & RECOMP_TLB_VALID ? ((lo >> 6) << 12) & ~(mapping->page_size - 1) : UINT32_MAX;
+}
+
 uint32_t recomp_probe_tlb(const Runtime *, uint32_t address);
-/* Install a global page pair on a native pager miss and return the replacement slot. */
-unsigned recomp_tlb_refill(Runtime *, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd);
-void recomp_map_tlb_pages(Runtime *, unsigned index, uint32_t mask, uint32_t entry_hi, uint32_t even, uint32_t odd,
-                          unsigned flags);
-void recomp_map_pages(Runtime *, unsigned, uint32_t, uint32_t, uint32_t, uint32_t);
-void recomp_unmap_page(Runtime *, unsigned);
-void recomp_unmap_pages(Runtime *);
+
+/* A ROM-bound 32-bit UTLB refill vector for a pageable code range. */
+typedef struct RecompCodePager {
+    uint32_t virtual_base, virtual_size, faulted_thread;
+    const uint32_t *words;
+    size_t word_count;
+    void (*refill)(Runtime *);
+} RecompCodePager;
+
+void recomp_install_code_pager(Runtime *, const RecompCodePager *);
+uint32_t recomp_tlb_table_word(Runtime *, uint32_t address);
+void recomp_tlb_write_random(Runtime *);
+void recomp_tlb_exception_address(Runtime *, uint32_t address);
 /* Custom pagers take priority over identity and installed virtual mappings. */
 void recomp_set_address_resolver(Runtime *, RecompAddressResolver);
 

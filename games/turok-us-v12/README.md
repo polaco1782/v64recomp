@@ -75,9 +75,9 @@ offsets are never used as cartridge DMA offsets.
 
 Live decoded bytes are fully checked before activating the main section. The
 adapter suppresses scheduler-global publication during IPL decompression.
-The ROM clears BSS at `0x800f9170..0x8013a280`; the synthetic IPL thread is
-destroyed and joined at the verified main-thread handoff before its
-RAM can be reused. The game uses 4 MiB RAM and its original 46.875 MHz counter.
+The ROM clears BSS at `0x800f9170..0x8013a280` and starts the main thread
+through the shared IPL handoff. The game uses 4 MiB RAM and its original
+46.875 MHz counter.
 
 The original RNC2 wrapper calls `0x80000c78`, also the terminal `jr ra` delay slot
 of the preceding function. Shared discovery/metadata validation supports this

@@ -27,13 +27,6 @@ static void poll_controls(Runtime *rt, void *opaque) {
 }
 
 static void oot_prepare_call(Runtime *rt, uint32_t address) {
-    /* mainproc's first call is osCreateViManager. osStartThread preempts IPL,
-     * so its handoff hook may not return until graphics is already running.
-     * Retire the parked IPL thread here, before OOT reuses its OSThread and
-     * stack storage for the framebuffer at 0x803da800..0x80400000. */
-    if (address == 0x80005f20 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID &&
-        (uint32_t)mips_reg_ra(recomp_thread_context(rt, 0)) == 0x80000650)
-        recomp_thread_destroy(rt, 0x803ff000);
     if (address == 0x80003040 && !rt->section_loaded[2] &&
         (uint32_t)mips_reg_ra(recomp_thread_context(rt, 0)) == 0x800adacc) {
         uint8_t *image = malloc(OOT_DD_SIZE), digest[32];
@@ -64,30 +57,17 @@ static void oot_prepare_call(Runtime *rt, uint32_t address) {
     }
 }
 
-void recomp_oot_cic_boot_task(Runtime *rt, MipsContext *ctx) {
-    recomp_store(rt, 0x80008ef8, 0, 4);
-    recomp_store(rt, 0x80008efc, 0, 4);
-    mips_reg_v0(ctx) = 0;
-}
-
-void recomp_oot_start_thread(Runtime *rt, MipsContext *ctx) {
-    recomp_os_start_thread(rt, ctx);
-    /* Fallback if the handoff did not preempt. The normal path retires IPL
-     * from mainproc's first call above; IPL must never resume guest code. */
-    if (recomp_thread_id(rt, 0) == -1)
-        recomp_thread_destroy(rt, 0);
-}
-
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : now_ns;
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
-    (void)rt;
-    (void)opaque;
     if (task->words[0] == 4) {
-        recomp_game_require(recomp_jpeg_submit(rt, task), "OOT JPEG task rejected", task->words[4]);
+        const RecompRspFixedTask *fixed = opaque;
+        bool ok = recomp_rsp_fixed_task_matches(rt, opaque, task) ? recomp_rsp_run_sp_only(rt, task, fixed->program)
+                                                                  : recomp_jpeg_submit(rt, task);
+        recomp_game_require(ok, "OoT RSP task rejected", task->words[4]);
         return recomp_task_complete(rt, task->token, RECOMP_SP_DONE);
     }
     recomp_game_require(task->words[0] == 1 || task->words[0] == 2, "unsupported RSP task type", task->guest_address);
@@ -118,7 +98,6 @@ int main(int argc, char **argv) {
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .running_thread = BOOT_RUNNING_THREAD,
-                                       .idle_thread = BOOT_MAIN_OBJECT,
                                        .stop_before_entry = 0};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
@@ -134,7 +113,11 @@ int main(int argc, char **argv) {
     /* The priority-15 pad thread continuously reads. A 1 ms serial transfer
      * allows priority-10 game code to run between controller reads. */
     RecompIOConfig io = {.connected_mask = 1, .si_transfer_ticks = BOOT_COUNTER_HZ / 1000};
-    RecompTaskBackend backend = {.submit = submit, .additional_task_types = 1u << 4, .raw_sp_dma = recomp_rsp_raw_dma};
+    RecompTaskBackend backend = {.userdata = (void *)&game_fixed_rsp_task,
+                                 .submit = submit,
+                                 .additional_task_types = 1u << 4,
+                                 .validate_custom_data = recomp_rsp_fixed_task_matches,
+                                 .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend),
                         "Ocarina of Time IO/task init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "The Legend of Zelda: Ocarina of Time");
@@ -150,8 +133,7 @@ int main(int argc, char **argv) {
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
     wall_origin = recomp_game_monotonic();
-    recomp_thread_create(&rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
-    recomp_thread_start(&rt, 0x803ff000);
+    recomp_run_ipl(&rt, BOOT_ENTRY, scheduler.fpu_fr1);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !window_closed && (!options.frames || frame < options.frames); frame++) {
         RecompPad pad = {.connected = true};
@@ -160,14 +142,6 @@ int main(int argc, char **argv) {
         recomp_game_require(recomp_game_input(&rt, 0, &pad), "controller update failed", 0);
         for (unsigned batch = 0; batch < 32; batch++) {
             if (recomp_scheduler_run(&rt, 32) != RECOMP_RUN_BUDGET)
-                break;
-            RecompThreadSnapshot threads[32];
-            size_t count = recomp_thread_snapshots(&rt, threads, 32);
-            bool work = false;
-            for (size_t i = 0; i < count && i < 32; i++)
-                if (threads[i].state == RECOMP_READY && threads[i].id != BOOT_MAIN_ID)
-                    work = true;
-            if (!work)
                 break;
         }
         recomp_game_require(recomp_game_present(renderer), "presentation failed", 0);

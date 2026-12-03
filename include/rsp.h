@@ -35,6 +35,18 @@ typedef struct RecompRspProgram {
     void (*step)(RecompRspState *);
 } RecompRspProgram;
 
+/* A ROM-defined task with a fixed OSTask and ucode_data, and no command list.
+ * The program contains its bootstrap variants followed by its task text. */
+typedef struct RecompRspFixedTask {
+    uint32_t descriptor[16];
+    const uint8_t *data;
+    const RecompRspProgram *program;
+} RecompRspFixedTask;
+
+extern const RecompRspFixedTask game_fixed_rsp_task;
+bool recomp_rsp_fixed_task_matches(struct Runtime *, void *profile, const struct RecompTask *);
+bool recomp_rsp_run_sp_only(struct Runtime *, const struct RecompTask *, const RecompRspProgram *);
+
 typedef struct RecompRspWrite {
     uint32_t address, bytes;
 } RecompRspWrite;

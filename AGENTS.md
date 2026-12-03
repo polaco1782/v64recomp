@@ -66,8 +66,9 @@ games/<game>/
   `RECOMP_DEBUG` for Debug. Do not add per-mode source lists or list `main.c`
   again. Build output directories and CMake presets still separate the modes.
 - Keep generated sources in the selected `build/` directory and private ROMs
-  and saves in `local/`. Put cross-game services in `runtime/`, `include/`,
-  `backends/`, or `tools/` only when their behavior is shared between games.
+  and saves in `local/`. Put shared services in `runtime/`, `include/`,
+  `backends/`, or `tools/`. A verified SDK or hardware behavior belongs there
+  even when the new game is its first caller.
 - Use the shared GLES renderer and the graphics RSP program generated for the game.
 - Use `recomp_fail(message, address)` or
   `recomp_game_require(condition, message, address)` for fatal failures in every
@@ -82,3 +83,30 @@ temporary checks/tests and superseded helpers after validating the change.
 Run `tools/format.sh`, regenerate the browsable projects with
 `python3 tools/msvc_solution.py`, and verify both build configurations.
 Preserve this structure even when using an older port or external project as a reference.
+
+## Porting libultra and N64 hardware
+
+- Start a retail port at its verified cartridge entry with `recomp_run_ipl`.
+  Let the ROM establish its stack and create its first `OSThread`. The shared
+  `osStartThread` handles the handoff, including a priority-zero first thread.
+- Audit the public `os*` calls and private SDK helpers reached by the game.
+  Use `tools/analyze.py sdk-symbols` with the prepared ROM and generated metadata.
+  Follow direct calls, checked indirect targets and any callbacks that the native
+  service invokes. A call inside an already replaced ROM body can be dormant.
+- Reuse the handler in `runtime/os/` when its ABI and behavior match. Implement
+  any missing SDK behavior there. Bind the verified ROM variant in
+  `tools/symbols.json` after checking ownership of the complete body and the
+  linked globals, callees and return convention on which the handler depends.
+  Leave ambiguous matches on the ordinary translation path.
+- Make SDK and raw device accesses observe the same state. Preserve guest
+  memory writes, blocking, wakeups, DMA completion order and failure returns.
+  Use `recomp_os_skip` for verified disabled RDB/RMON operations with the
+  caller-visible return value. Keep title-specific behavior narrow. GoldenEye's
+  graphics wake belongs to its scheduler and is the reason for its receive hook.
+- Remove any superseded game hook and its profile registration before
+  regenerating. Verify the selected handler in the generated code, compare
+  its observable effects with the original ROM, and replay the operation.
+  For a shared change, also exercise another affected title when available.
+
+See the [SDK recognition guide](docs/native-hooks.md) and the
+[shared OS behavior](docs/os-emulation.md) for the matching rules and device contracts.

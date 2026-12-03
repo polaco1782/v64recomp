@@ -321,7 +321,6 @@ bss_end = 0x80367460
 counter_hz = 0x2cb4178
 timer_sentinel = 0x803670f0
 vi_period_ticks = 0xbebc2
-idle_thread = 0x8033a730
 main_thread = 0x8033a8e0
 
 [bootstrap.parameters]

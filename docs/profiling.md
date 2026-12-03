@@ -113,9 +113,9 @@ ordinary play with tracing and sampling disabled.
 Frame loops that sleep a whole presentation interval can delay guest VI/AI and
 task servicing even when rendering is cheap. `recomp_game_pace(rt, deadline)`
 runs useful guest work and polls services between display ticks, waking at the
-earlier of a VI/AI/timer deadline or 1 ms when the guest is waiting. Set the
-scheduler's `idle_thread` only after verifying that the corresponding priority-zero ROM
-thread does no useful work. The guest clock must follow wall time before using
+earlier of a VI/AI/timer deadline or 1 ms when the guest is waiting. The
+scheduler recognizes idle threads when they execute a verified empty or
+yield-only loop at priority zero. The guest clock must follow wall time before using
 this helper; retain plain sleeping during synthetic-clock bootstrap or
 frame-exact diagnostic runs.
 
@@ -126,7 +126,7 @@ frame-exact diagnostic runs.
 | Perfect Dark, Conker, GoldenEye | Shared helper after the first-graphics wall-clock handoff; synthetic bootstrap retained |
 | Duke Nukem 64 | Retains calibration-aware draining and detection of the game's clock-poll loop |
 | Super Mario 64 | Uses queue-aware draining and the same presentation loop in both builds |
-| Shadow Man | Retains its existing loop pending verification of an idle-thread object; a default scheduler drain could otherwise spin on its idle thread |
+| Shadow Man | Runs bounded scheduler batches before each presentation and sleeps until its next deadline |
 
 The additional game migrations were checked by compilation/static review;
 gameplay validation is left to the user. They do not establish a measured
@@ -134,8 +134,7 @@ performance gain for those games. Keep game-specific startup calibration,
 input mapping and presentation deadline policies in `main.c` or its independent
 adapters. Use the shared game layer for replay and optional captures.
 
-GoldenEye configures its ROM-verified priority-zero idle object so the helper
-can wait without dispatching the empty idle loop. Once its clock follows wall
+GoldenEye's priority-zero idle thread parks at its ROM's empty loop. Once its clock follows wall
 time, the app runs a small scheduler batch before presentation and services
 the remaining guest work within the pacing deadline. Synthetic-clock startup
 uses a separate drain capped at 4096 scheduler resumes.
@@ -275,7 +274,7 @@ scheduling, services audio/graphics completion, updates input, presents and wait
 for the next frame. Guest threads are stackful fibers on that same OS thread,
 so CPU profiles attribute their execution to `goldeneye-us`. The profile's
 entry-address labels (`n64-main`, `n64-idle`, `n64-scheduler`, `n64-sound` and
-`n64-controller`) identify logical guest threads in diagnostics, with
+`n64-fault`) identify logical guest threads in diagnostics, with
 `n64-<guest ID>` as the fallback. Older captures with separate guest pthreads
 retain their original native thread names. The owner runs compiled graphics and audio RSP programs. GLES consumes RDP commands
 on its render thread and SDL consumes the queued PCM.

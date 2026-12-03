@@ -244,6 +244,13 @@ void recomp_os_vi_swap_context(Runtime *rt, MipsContext *ctx, uint32_t next_glob
     apply_vi_context(rt, next_global, 0, false);
 }
 
+// Set the signed scanline extension consumed by the next VI context swap.
+void recomp_os_vi_extend_v_start(Runtime *rt, MipsContext *ctx, uint32_t offset_global) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_at(ctx) = mips_s32((offset_global + 0x8000u) & 0xffff0000u);
+    recomp_store32(rt, offset_global, mips_reg_a0(ctx));
+}
+
 // Swap VI contexts and apply the guest's vertical start offset to scanout.
 void recomp_os_vi_swap_context_offset(Runtime *rt, MipsContext *ctx, uint32_t next_global, uint32_t offset_global) {
     RECOMP_TRACE_OS(rt, ctx);

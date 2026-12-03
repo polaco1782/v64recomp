@@ -99,9 +99,9 @@ typedef struct RecompFunctionEntry {
 
 /* Page pairs installed through libultra. An invalid half has physical address UINT32_MAX. */
 typedef struct RecompPageMapping {
-    uint32_t virtual_base, page_size, physical[2];
+    uint32_t virtual_base, page_size, entry_lo[2];
     uint8_t asid;
-    bool installed, global, writable;
+    bool installed, global;
 } RecompPageMapping;
 
 typedef struct RecompCodeRegion {
@@ -134,6 +134,7 @@ struct Runtime {
      * guest context or yield. Invoke checkpoint only after flushing GPRs. */
     bool (*checkpoint_due)(Runtime *, bool force_yield);
     void (*checkpoint)(Runtime *);
+    void (*idle_checkpoint)(Runtime *, int32_t yield_section);
     RecompTiming *timing; /* Optional shared timing report; serialized access. */
     RecompClock *clock;
     RecompPlatform *platform;
@@ -166,14 +167,20 @@ struct Runtime {
     size_t function_lookup_mask;
     RecompAddressResolver resolve_address;
     void (*prepare_call)(Runtime *, uint32_t);
-    void *address_userdata;
+
+    union {
+        void *address_userdata; /* Private state for the installed address resolver. */
+        const struct RecompCodePager *code_pager;
+    };
+
     /* Optional game loader: map relocated entries to their compiled addresses. */
     uint32_t (*canonical_function_address)(Runtime *, uint32_t);
     uint32_t (*relocated_address)(Runtime *, uint32_t section, uint32_t address);
-    bool interrupts_disabled;           /* Native OS critical section; serialized guest scheduling. */
-    uint32_t interrupt_mask;            /* Logical SDK CPU/RCP interrupt mask. */
-    uint32_t software_interrupts;       /* Pending CPU software interrupts in Cause bit positions. */
-    uint32_t tlb_entry_hi, tlb_context; /* Word view of the active 32-bit guest address space. */
+    bool interrupts_disabled;                          /* Native OS critical section; serialized guest scheduling. */
+    uint32_t interrupt_mask;                           /* Logical SDK CPU/RCP interrupt mask. */
+    uint32_t software_interrupts;                      /* Pending CPU software interrupts in Cause bit positions. */
+    uint32_t tlb_entry_hi, tlb_context, tlb_bad_vaddr; /* Word view of the active 32-bit guest address space. */
+    uint32_t tlb_index, tlb_page_mask, tlb_entry_lo[2];
     uint8_t tlb_wired, tlb_next_refill;
     RecompPageMapping page_mappings[32];
     void (*page_mapping_changed)(Runtime *, unsigned index);
@@ -196,6 +203,14 @@ struct Runtime {
 #define RECOMP_INSTRUCTION(rt, ctx, addr) ((void)0)
 #endif
 
+uint32_t recomp_cpu_read_count(Runtime *);
+uint32_t recomp_cpu_read_status(const Runtime *, const MipsContext *);
+uint32_t recomp_cpu_read_compare(Runtime *);
+void recomp_cpu_write_count(Runtime *, uint32_t value);
+void recomp_cpu_write_compare(Runtime *, uint32_t value);
+void recomp_tlb_probe_index(Runtime *);
+void recomp_tlb_write_indexed(Runtime *);
+void recomp_tlb_read_indexed(Runtime *);
 void recomp_set_tlb_hi(Runtime *, uint32_t entry_hi);
 void recomp_set_tlb_context(Runtime *, uint32_t context);
 void recomp_set_tlb_wired(Runtime *, uint32_t wired);
@@ -534,6 +549,15 @@ static inline void recomp_checkpoint(Runtime *rt) {
 
 static inline void recomp_yield_checkpoint(Runtime *rt) {
     if (recomp_checkpoint_due(rt, true))
+        rt->checkpoint(rt);
+}
+
+/* A negative section identifies an empty branch. A yield-only loop can
+ * park while its SDK callee remains loaded. */
+static inline void recomp_idle_checkpoint(Runtime *rt, int32_t yield_section) {
+    if (rt->idle_checkpoint)
+        rt->idle_checkpoint(rt, yield_section);
+    else
         rt->checkpoint(rt);
 }
 

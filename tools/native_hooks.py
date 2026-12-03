@@ -9,14 +9,77 @@ from symbol_database import load_database, matches_rom_location, native_signatur
 
 
 @lru_cache(maxsize=1)
+def database():
+    return load_database()
+
+
+@lru_cache(maxsize=1)
 def catalog() -> tuple[dict, ...]:
-    return native_signatures(load_database())
+    return native_signatures(database())
+
+
+@lru_cache(maxsize=1)
+def translated_entry_catalog():
+    return [(symbol, record) for symbol, entry in database()['symbols'].items()
+            for record in entry.get('entry_signatures', [])]
+
+
+def checked_body_words(rom, section, address, record, rom_sha1):
+    offset = address - section['vram']
+    size = record['body_size']
+    if (address & 3 or not 0 <= offset <= section['size'] - size
+            or not matches_rom_location(record, rom_sha1, section['name'], address)):
+        return None
+    start = section['rom_offset'] + offset
+    body = rom[start:start + size]
+    if hashlib.sha256(body).hexdigest() != record['sha256']:
+        return None
+    words = [int.from_bytes(body[i:i + 4], 'big') for i in range(0, size, 4)]
+    return words if matches_placement(record, words, address, rom, section) else None
+
+
+def matches_translated_entry(rom, section, address, record, rom_sha1):
+    words = checked_body_words(rom, section, address, record, rom_sha1)
+    if words is None:
+        return False
+    if 'jal_callees' not in record:
+        return True
+    targets = jump_targets(words, address, 3)
+    if len(targets) != len(record['jal_callees']):
+        return False
+    symbols = database()['symbols']
+    for target, callee in zip(targets, record['jal_callees']):
+        entry = symbols[callee]
+        if not any(checked_body_words(rom, section, target, r, rom_sha1) is not None
+                   for field in ('entry_signatures', 'native_signatures') for r in entry.get(field, [])):
+            return False
+    return True
+
+
+def translated_entries(rom, sections, rom_sha1):
+    """Seed callable SDK bodies for normal control-flow discovery and translation."""
+    found = {}
+    for symbol, record in translated_entry_catalog():
+        prefix = b''.join(w.to_bytes(4, 'big') for w in record['expected_words'])
+        for section in sections:
+            start = section['rom_offset']
+            end = start + section['size']
+            pos = rom.find(prefix, start, end)
+            while pos != -1:
+                address = section['vram'] + pos - start
+                if matches_translated_entry(rom, section, address, record, rom_sha1):
+                    key = section['id'], address
+                    if key in found:
+                        raise RecompError(f'ambiguous translated entry at {address:#010x}')
+                    found[key] = symbol
+                pos = rom.find(prefix, pos + 1, end)
+    return found
 
 
 @lru_cache(maxsize=1)
 def inline_load_catalog() -> dict:
     by_size = {}
-    for symbol, entry in load_database()['symbols'].items():
+    for symbol, entry in database()['symbols'].items():
         for signature in [*entry.get('inline_load_signatures', []), *entry.get('constant_word_accesses', [])]:
             by_size.setdefault(signature['body_size'], {}).setdefault(signature['sha256'], []).append(
                 dict(signature, symbol=symbol))
@@ -204,6 +267,13 @@ def resolve_native_hooks(rom: bytes, profile: dict) -> list[dict]:
             if key in custom_handlers or key in wrapped:
                 return False
             region = regions[key[0]]
+            if 'symbol' in required:
+                # A native caller uses this exact translated SDK entry. Apply its
+                # placement guards here too before seeding a guest callback.
+                entry = database()['symbols'].get(required['symbol'], {})
+                return any(r['body_size'] == required['body_size'] and r['sha256'] == required['sha256']
+                           and matches_translated_entry(rom, region, address, r, rom_sha1)
+                           for r in entry.get('entry_signatures', []))
             offset = address - region['vram']
             size = required['body_size']
             start = region['rom_offset'] + offset

@@ -162,7 +162,7 @@ bool recomp_joybus_controller(Runtime *rt, RecompIO *s, unsigned port, unsigned 
     valid = valid && pak;
     if (!write) {
         memset(out, 0, PAK_BLOCK_SIZE);
-        if (valid && address < PAK_SIZE && !pak->bank) {
+        if (valid && address < PAK_SIZE && pak_memory_selected(pak)) {
             memcpy(out, pak->bytes + address, PAK_BLOCK_SIZE);
             s->stats.pak_reads++;
         }
@@ -173,7 +173,7 @@ bool recomp_joybus_controller(Runtime *rt, RecompIO *s, unsigned port, unsigned 
         /* A single-bank Controller Pak accepts bank zero. */
         if (!in[3])
             pak->bank = 0;
-    } else if (valid && address < PAK_SIZE && !pak->bank)
+    } else if (valid && address < PAK_SIZE && pak_memory_selected(pak))
         valid = recomp_pak_save_blocks(s, pak, address, in + 3, 1);
     out[0] = pak_data_crc(in + 3) ^ (valid ? 0 : 0xff);
     return true;
@@ -333,7 +333,7 @@ void recomp_os_motor_access(Runtime *rt, MipsContext *ctx) {
 }
 
 // On first use, initialize controller polling and report connected ports and accessory status.
-void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
+void recomp_os_cont_init(Runtime *rt, MipsContext *ctx, uint32_t timer_queue, uint32_t timer_message) {
     RECOMP_TRACE_OS(rt, ctx);
     RecompIO *s = io(rt);
     if (s->initialized) {
@@ -355,8 +355,7 @@ void recomp_os_cont_init(Runtime *rt, MipsContext *ctx) {
     }
     recomp_store(rt, pattern, mask, 1);
     s->initialized = true;
-    if (s->cont_init_queue)
-        recomp_queue_create(rt, s->cont_init_queue, s->cont_init_messages, s->cont_init_queue_capacity);
+    recomp_queue_create(rt, timer_queue, timer_message, 1);
     /* SDK initialization consumes its own SI notifications; none are left for the caller. */
     mips_reg_v0(ctx) = 0;
 }

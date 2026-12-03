@@ -14,7 +14,7 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
-static bool boot_retired, program_verified;
+static bool program_verified;
 static bool running = true;
 
 static void poll_command_input(Runtime *rt, void *opaque) {
@@ -54,12 +54,6 @@ static void prepare_call(Runtime *rt, uint32_t address) {
         rt->interrupts_disabled = true;
     if (address == 0x800005dc)
         activate_program(rt);
-    if (!boot_retired && address == 0x80001d30 && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
-        const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x8000133c, "unexpected IPL handoff", address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        boot_retired = true;
-    }
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
@@ -96,8 +90,7 @@ int main(int argc, char **argv) {
     RecompSchedulerConfig scheduler = {.thread_tail = BOOT_THREAD_TAIL,
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
-                                       .running_thread = BOOT_RUNNING_THREAD,
-                                       .idle_thread = BOOT_IDLE_THREAD};
+                                       .running_thread = BOOT_RUNNING_THREAD};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = 0,
                                      .clock_rate = BOOT_CLOCK_RATE,
@@ -118,8 +111,7 @@ int main(int argc, char **argv) {
         .output_enabled = true, .playback = !options.mute, .prebuffer_ms = 160, .task_profile = &turok_audio_profile};
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t next_present = recomp_game_monotonic();
     uint32_t frame = 0;
     for (; !options.frames || frame < options.frames; frame++) {

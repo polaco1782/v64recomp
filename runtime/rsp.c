@@ -356,7 +356,7 @@ bool recomp_rsp_start(RecompRspState *s, const uint32_t task[16]) {
     return recomp_rsp_start_with_status(s, task, &status);
 }
 
-bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], uint32_t *status) {
+static bool run_task(RecompRspState *s, const uint32_t task[16], uint32_t *status) {
     s->halted = false;
     s->interrupt_pending = false;
     s->error = NULL;
@@ -366,7 +366,6 @@ bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], ui
     memset(s->gpr, 0, sizeof(s->gpr));
     memset(s->cp0, 0, sizeof(s->cp0));
     s->cp0[4] = *status;
-    memset(s->dmem, 0, sizeof(s->dmem));
     memset(s->native, 255, sizeof(s->native));
     memset(s->blocks, 0, sizeof(s->blocks));
     s->cp0[11] = 0x80; /* Synchronous command sink is ready and never busy. */
@@ -387,11 +386,56 @@ bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], ui
     return !s->error && s->halted;
 }
 
+bool recomp_rsp_start_with_status(RecompRspState *s, const uint32_t task[16], uint32_t *status) {
+    memset(s->dmem, 0, sizeof(s->dmem));
+    return run_task(s, task, status);
+}
+
 bool recomp_rsp_run_task(Runtime *rt, RecompRspState *s, const RecompTask *task) {
-    if (!recomp_rsp_start_with_status(s, task->physical_words, recomp_task_rsp_status(rt, task->token)))
+    if (!run_task(s, task->physical_words, recomp_task_begin_rsp(rt, task->token, s)))
         return false;
     recomp_task_capture_rsp(rt, task->token, s);
     return true;
+}
+
+static bool rsp_text_matches(const Runtime *rt, uint32_t address, const RecompRspCode *text) {
+    if ((address & 7) || address > rt->rdram_size || text->count > (rt->rdram_size - address) / 4)
+        return false;
+    for (size_t i = 0; i < text->count; i++)
+        if (recomp_ram_load32(rt->rdram, address + (uint32_t)i * 4) != text->words[i])
+            return false;
+    return true;
+}
+
+bool recomp_rsp_fixed_task_matches(Runtime *rt, void *opaque, const RecompTask *task) {
+    const RecompRspFixedTask *profile = opaque;
+    if (memcmp(task->words, profile->descriptor, sizeof(profile->descriptor)))
+        return false;
+    const RecompRspProgram *program = profile->program;
+    size_t text = program->image_count - 1;
+    if (!rsp_text_matches(rt, task->physical_words[4], &program->images[text]))
+        return false;
+    uint32_t data = task->physical_words[6], bytes = task->words[7];
+    if (data > rt->rdram_size || bytes > rt->rdram_size - data)
+        return false;
+    for (uint32_t i = 0; i < bytes; i++)
+        if (recomp_ram_load8(rt->rdram, data + i) != profile->data[i])
+            return false;
+    for (size_t i = 0; i < text; i++)
+        if (rsp_text_matches(rt, task->physical_words[2], &program->images[i]))
+            return true;
+    return false;
+}
+
+bool recomp_rsp_run_sp_only(Runtime *rt, const RecompTask *task, const RecompRspProgram *program) {
+    RecompRspState rsp;
+    recomp_rsp_init(&rsp, rt->rdram, rt->rdram_size, program);
+    if (!recomp_rsp_run_task(rt, &rsp, task))
+        recomp_fail(rsp.error ? rsp.error : "RSP task did not halt", rsp.error ? rsp.error_address : rsp.pc);
+    RECOMP_STAT_ADD(rt, rsp_instructions, rsp.instructions);
+    bool completed = (rsp.cp0[4] & RECOMP_RSP_STATUS_TASKDONE) && !rsp.rdp_count;
+    recomp_rsp_destroy(&rsp);
+    return completed;
 }
 
 void recomp_rsp_destroy(RecompRspState *s) {

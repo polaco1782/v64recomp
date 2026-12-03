@@ -35,8 +35,6 @@
     <ClCompile Include="$(RecompRoot)games\goldeneye-us\input.c" />
     <None Include="$(RecompRoot)games\goldeneye-us\input_analysis.py" />
     <ClCompile Include="$(RecompRoot)games\goldeneye-us\main.c" />
-    <ClCompile Include="$(RecompRoot)games\goldeneye-us\pager.c" />
-    <ClInclude Include="$(RecompRoot)games\goldeneye-us\pager.h" />
     <None Include="$(RecompRoot)games\goldeneye-us\profile.toml" />
     <None Include="$(RecompRoot)games\goldeneye-us\startup-entries.json" />
     <ClCompile Include="$(RecompBuildDir)\generated\goldeneye-us\cpu-*.c" />

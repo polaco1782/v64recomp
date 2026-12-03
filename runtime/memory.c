@@ -512,7 +512,7 @@ static const RecompPageMapping *find_mapping(const Runtime *rt, uint32_t address
 
 static uint32_t mapped_address(const RecompPageMapping *m, uint32_t address) {
     uint32_t offset = address - m->virtual_base;
-    uint32_t half = m->physical[offset >= m->page_size];
+    uint32_t half = recomp_tlb_page_base(m, offset >= m->page_size);
     return half == UINT32_MAX ? UINT32_MAX : half + (offset & (m->page_size - 1));
 }
 
@@ -542,7 +542,7 @@ static uint32_t ram_chunk(Runtime *rt, uint32_t address, size_t *bytes, bool wri
             physical = mapped_address(m, address);
             if (physical == UINT32_MAX)
                 recomp_fail("invalid native page", address);
-            if (write && !dma && !m->writable)
+            if (write && !dma && !(m->entry_lo[(address - m->virtual_base) >= m->page_size] & RECOMP_TLB_DIRTY))
                 recomp_fail("write to read-only native page", address);
         } else if (tagged)
             recomp_fail("no native page for current ASID", address);
@@ -594,7 +594,7 @@ uint32_t recomp_physical_address(Runtime *rt, uint32_t address, size_t bytes) {
 /* Rebuild only pages covered by a changed mapping. Invalid halves, overlaps
  * and partial backing pages stay on the checked translation path. */
 static void refresh_ram_pages(Runtime *rt, uint32_t base, uint32_t bytes) {
-    if (!rt->ram_pages)
+    if (!rt->ram_pages || recomp_direct_address(base))
         return;
     uint32_t count = bytes >> RECOMP_RAM_PAGE_SHIFT;
     uint8_t **pages = rt->ram_pages + (base >> RECOMP_RAM_PAGE_SHIFT);
@@ -608,7 +608,10 @@ static void refresh_ram_pages(Runtime *rt, uint32_t base, uint32_t bytes) {
         const RecompPageMapping *m = find_mapping(rt, address, &tagged, true);
         /* Scalar loads and stores share the fast page table. Read-only entries
          * take the checked path so writes cannot bypass the dirty bit. */
-        uint32_t physical = m && m->writable ? mapped_address(m, address) : tagged ? UINT32_MAX : address;
+        uint32_t physical = m && (m->entry_lo[(address - m->virtual_base) >= m->page_size] & RECOMP_TLB_DIRTY)
+                                ? mapped_address(m, address)
+                            : tagged ? UINT32_MAX
+                                     : address;
         pages[i] = (uint64_t)physical + RECOMP_RAM_PAGE_SIZE <= rt->rdram_size ? rt->rdram + physical : NULL;
     }
 }
@@ -652,32 +655,36 @@ void recomp_set_tlb_hi(Runtime *rt, uint32_t entry_hi) {
     }
 }
 
-void recomp_map_tlb_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd,
-                          unsigned flags) {
-    const uint32_t masks[] = {0, 0x6000, 0x1e000, 0x7e000, 0x1fe000, 0x7fe000, 0x1ffe000};
-    bool valid = false;
-    for (unsigned i = 0; i < sizeof(masks) / sizeof(masks[0]); i++)
-        if (mask == masks[i])
-            valid = true;
-    if (index >= 32 || !valid)
-        recomp_fail("invalid native page mapping", address);
-    uint32_t size = (mask + 0x2000) / 2;
+static uint32_t tlb_page_size(uint32_t mask) {
+    switch (mask) {
+        case 0:
+        case 0x6000:
+        case 0x1e000:
+        case 0x7e000:
+        case 0x1fe000:
+        case 0x7fe000:
+        case 0x1ffe000:
+            return (mask + 0x2000) / 2;
+        default:
+            recomp_fail("invalid TLB page mask", mask);
+    }
+}
+
+static void install_tlb_entry(Runtime *rt, unsigned index, uint32_t size, uint32_t address, uint32_t lo0,
+                              uint32_t lo1) {
     uint32_t base = address & ~(2 * size - 1);
-    if (base >= 0x80000000 && base < 0xc0000000)
-        recomp_fail("mapping direct RAM alias", address);
-    if (!(flags & RECOMP_TLB_VALID))
-        even = odd = UINT32_MAX;
-    if ((even != UINT32_MAX && (even % size || even >= rt->rdram_size)) ||
-        (odd != UINT32_MAX && (odd % size || odd >= rt->rdram_size)))
-        recomp_fail("invalid native physical page", address);
+    bool global = (lo0 & lo1 & RECOMP_TLB_GLOBAL) != 0;
+    if (!global) {
+        lo0 &= ~RECOMP_TLB_GLOBAL;
+        lo1 &= ~RECOMP_TLB_GLOBAL;
+    }
     RecompPageMapping old = rt->page_mappings[index];
     rt->page_mappings[index] = (RecompPageMapping){.virtual_base = base,
                                                    .page_size = size,
-                                                   .physical = {even, odd},
+                                                   .entry_lo = {lo0, lo1},
                                                    .asid = (uint8_t)address,
                                                    .installed = true,
-                                                   .global = (flags & RECOMP_TLB_GLOBAL) != 0,
-                                                   .writable = (flags & RECOMP_TLB_DIRTY) != 0};
+                                                   .global = global};
     if (!rt->resolve_address) {
         if (old.installed && (old.virtual_base != base || old.page_size != size))
             refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
@@ -687,34 +694,99 @@ void recomp_map_tlb_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t a
         rt->page_mapping_changed(rt, index);
 }
 
-void recomp_map_pages(Runtime *rt, unsigned index, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd) {
-    recomp_map_tlb_pages(rt, index, mask, address, even, odd, RECOMP_TLB_GLOBAL | RECOMP_TLB_VALID | RECOMP_TLB_DIRTY);
+void recomp_tlb_probe_index(Runtime *rt) {
+    bool tagged;
+    const RecompPageMapping *m = find_mapping(rt, rt->tlb_entry_hi & UINT32_C(0xffffe000), &tagged, false);
+    rt->tlb_index = m ? (uint32_t)(m - rt->page_mappings) : UINT32_C(0x80000000);
 }
 
-unsigned recomp_tlb_refill(Runtime *rt, uint32_t mask, uint32_t address, uint32_t even, uint32_t odd) {
-    rt->tlb_context = (rt->tlb_context & UINT32_C(0xff800000)) | ((address >> 9) & UINT32_C(0x007ffff0));
-    recomp_set_tlb_hi(rt, (address & UINT32_C(0xffffe000)) | (rt->tlb_entry_hi & 0xff));
-    /* Native pagers select once per refill, cycling through the unwired entries. */
+void recomp_tlb_write_indexed(Runtime *rt) {
+    install_tlb_entry(rt, rt->tlb_index & 31, tlb_page_size(rt->tlb_page_mask), rt->tlb_entry_hi, rt->tlb_entry_lo[0],
+                      rt->tlb_entry_lo[1]);
+}
+
+void recomp_tlb_read_indexed(Runtime *rt) {
+    const RecompPageMapping *m = &rt->page_mappings[rt->tlb_index & 31];
+    rt->tlb_page_mask = m->installed ? (2 * m->page_size - 1) & UINT32_C(0x01ffe000) : 0;
+    rt->tlb_entry_lo[0] = m->entry_lo[0];
+    rt->tlb_entry_lo[1] = m->entry_lo[1];
+    recomp_set_tlb_hi(rt, m->installed ? m->virtual_base | m->asid : UINT32_C(0x80000000));
+}
+
+void recomp_tlb_write_random(Runtime *rt) {
+    /* Replacement advances per TLBWR across the unwired slots. */
     unsigned slot = rt->tlb_next_refill;
     rt->tlb_next_refill = slot == (rt->tlb_wired & 31) ? 31 : slot - 1;
-    recomp_map_pages(rt, slot, mask, rt->tlb_entry_hi, even, odd);
-    return slot;
+    install_tlb_entry(rt, slot, tlb_page_size(rt->tlb_page_mask), rt->tlb_entry_hi, rt->tlb_entry_lo[0],
+                      rt->tlb_entry_lo[1]);
 }
 
-void recomp_unmap_page(Runtime *rt, unsigned index) {
-    if (index >= 32)
-        recomp_fail("invalid native TLB index", index);
-    RecompPageMapping old = rt->page_mappings[index];
-    rt->page_mappings[index] = (RecompPageMapping){0};
-    if (old.installed && !rt->resolve_address)
-        refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
-    if (rt->page_mapping_changed)
-        rt->page_mapping_changed(rt, index);
+uint32_t recomp_tlb_table_word(Runtime *rt, uint32_t address) {
+    if ((address & 3) || !recomp_direct_address(address))
+        recomp_fail("invalid direct-mapped refill table address", address);
+    uint32_t physical = recomp_physical_address(rt, address & UINT32_C(0x1fffffff), 4);
+    return recomp_ram_load32(rt->rdram, physical);
 }
 
-void recomp_unmap_pages(Runtime *rt) {
-    for (unsigned i = 0; i < 32; i++)
-        recomp_unmap_page(rt, i);
+void recomp_tlb_exception_address(Runtime *rt, uint32_t address) {
+    rt->tlb_bad_vaddr = address;
+    rt->tlb_context = (rt->tlb_context & UINT32_C(0xff800000)) | ((address >> 9) & UINT32_C(0x007ffff0));
+    recomp_set_tlb_hi(rt, (address & UINT32_C(0xffffe000)) | (rt->tlb_entry_hi & 0xff));
+}
+
+static void prepare_paged_code(Runtime *rt, uint32_t address) {
+    const RecompCodePager *pager = rt->code_pager;
+    if (address - pager->virtual_base >= pager->virtual_size)
+        return;
+    for (;;) {
+        bool tagged;
+        const RecompPageMapping *m = find_mapping(rt, address, &tagged, false);
+        if (m) {
+            uint32_t physical = mapped_address(m, address);
+            if (physical != UINT32_MAX) {
+                if (physical >= rt->rdram_size)
+                    recomp_fail("paged code address outside RDRAM", address);
+                return;
+            }
+        }
+        if (m) {
+            /* The VPN already matched an invalid half. libultra delivers TLBL
+             * to the guest worker, which removes the tag and fills the page. */
+            recomp_thread_fault(rt, pager->faulted_thread, address, 8);
+        } else {
+            recomp_tlb_exception_address(rt, address);
+            for (size_t i = 0; i < pager->word_count; i++) {
+                if (recomp_ram_load32(rt->rdram, (uint32_t)i * 4) != pager->words[i])
+                    recomp_fail("installed UTLB refill vector differs from translated code",
+                                0x80000000u + (uint32_t)i * 4);
+            }
+            pager->refill(rt);
+        }
+    }
+}
+
+static bool resolve_paged_code(Runtime *rt, uint32_t address, size_t bytes, bool write, uint32_t *physical) {
+    (void)bytes;
+    (void)physical;
+    if (write && address - rt->code_pager->virtual_base < rt->code_pager->virtual_size)
+        recomp_fail("write to paged ROM code", address);
+    prepare_paged_code(rt, address);
+    return false;
+}
+
+void recomp_install_code_pager(Runtime *rt, const RecompCodePager *pager) {
+    if (rt->resolve_address || rt->prepare_call || !pager || !pager->refill || !pager->words || !pager->word_count ||
+        pager->word_count > 32 || rt->rdram_size < pager->word_count * 4 || !pager->virtual_size ||
+        (uint64_t)pager->virtual_base + pager->virtual_size > UINT64_C(0x80000000) || !pager->faulted_thread)
+        recomp_fail("invalid UTLB code pager configuration", 0);
+    rt->code_pager = pager;
+    recomp_set_address_resolver(rt, resolve_paged_code);
+    rt->prepare_call = prepare_paged_code;
+}
+
+static bool si_word_address(uint32_t bus) {
+    return (bus >= RECOMP_SI_DRAM_ADDR && bus <= RECOMP_SI_STATUS) ||
+           (bus >= RECOMP_PIF_RAM && bus < RECOMP_PIF_RAM + 64);
 }
 
 static bool cartridge_read(const Runtime *rt, uint32_t address) {
@@ -753,7 +825,12 @@ uint64_t recomp_load_slow(Runtime *rt, uint32_t address, unsigned bytes) {
         fail_ram("unaligned load", address, bytes);
 #endif
     if (bytes == 4 && recomp_direct_address(address)) {
-        switch (address & UINT32_C(0x1fffffff)) {
+        uint32_t bus = address & UINT32_C(0x1fffffff);
+        if (si_word_address(bus))
+            return recomp_si_read_word(rt, bus);
+        if (bus >= 0x04000000 && bus < 0x04002000)
+            return recomp_task_read_sp_word(rt, bus);
+        switch (bus) {
             case 0x04040010: /* SP_STATUS */
                 return recomp_task_sp_status(rt);
             case 0x04500004: /* AI_LEN */
@@ -787,7 +864,16 @@ void recomp_store_slow(Runtime *rt, uint32_t address, uint64_t value, unsigned b
         fail_ram("unaligned store", address, bytes);
 #endif
     if (bytes == 4 && recomp_direct_address(address)) {
-        switch (address & UINT32_C(0x1fffffff)) {
+        uint32_t bus = address & UINT32_C(0x1fffffff);
+        if (si_word_address(bus)) {
+            recomp_si_write_word(rt, bus, (uint32_t)value);
+            return;
+        }
+        if (bus >= 0x04000000 && bus < 0x04002000) {
+            recomp_task_write_sp_word(rt, bus, (uint32_t)value);
+            return;
+        }
+        switch (bus) {
             case 0x04040010:
                 recomp_task_set_sp_status(rt, (uint32_t)value);
                 return;

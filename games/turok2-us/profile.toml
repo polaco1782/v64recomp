@@ -21,7 +21,6 @@ code_sections = [".boot", ".engine", ".resident", ".virtual"]
 boot_sections = [".boot", ".engine", ".resident"]
 
 [discovery]
-fallthroughs = [{section = ".boot", pc = 0x80000408, expected_word = 0x2404001e, target = 0x8000040c, resume_after_native = true, reason = "Resume after the inline SN64 TLB invalidation loop"}]
 transfers = [{section = ".boot", pc = 0x8000047c, expected_word = 0x0080f809, kind = "call", restrict_targets = true, targets = [0x0028d380]}]
 allow_registered_indirect_calls = true
 entry_inventory = "startup-entries.json"
@@ -262,18 +261,11 @@ vm_faulted_thread = 0x800b8924
 initial_rom_offset = 0x1000
 initial_load_address = 0x80000400
 initial_load_size = 0x100000
-boot_object = 0x807ff000
-boot_stack = 0x807fd000
 counter_hz = 46875000
 thread_tail = 0x800b8910
 run_queue = 0x800b8918
 active_queue = 0x800b891c
 running_thread = 0x800b8920
-idle_thread = 0x800f6840
-main_thread = 0x800f6a70
-main_id = 1
-main_handoff_call = 0x29e3e0
-main_handoff_return = 0x288890
 vi_clock = 0x800b8900
 clock_rate = 0x80122990
 virtual_rom_offset = 0x14a000

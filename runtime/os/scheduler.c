@@ -14,6 +14,7 @@
 #include "runtime_debug.h"
 #include "timing.h"
 #include <fenv.h>
+#include <setjmp.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -23,10 +24,15 @@
 typedef struct NativeQueue NativeQueue;
 
 typedef struct NativeThread {
-    struct NativeThread *next;
+    struct NativeThread *next, *next_fault;
+    uint32_t faulted_thread_global;
     Runtime *runtime;
     mco_coro *fiber;
     bool running;
+
+    bool idle_loop;
+    int32_t idle_yield_section;
+
     fenv_t host_fenv;
     uintptr_t trace_ceiling;
     char name[16];
@@ -58,7 +64,7 @@ enum { PENDING_EVENTS = 256 };
 
 struct RecompScheduler {
     RecompSchedulerConfig config;
-    NativeThread *threads, *current;
+    NativeThread *threads, *current, *faulted;
     /* Reused by loop checkpoints while runnable state is unchanged. Access
      * stays on the scheduler's owner thread. */
     int32_t ready_priority;
@@ -84,6 +90,16 @@ struct RecompScheduler {
 };
 
 static _Thread_local NativeThread *guest_thread;
+
+/* The cartridge entry runs on the owner before libultra dispatches any
+ * OSThread. Some loaders initialize their scheduler during this call. */
+typedef struct {
+    Runtime *runtime;
+    MipsContext *context;
+    jmp_buf dispatch;
+} Ipl;
+
+static _Thread_local Ipl *ipl;
 /* A TLS address identifies the host thread without involving the OS scheduler. */
 static _Thread_local char owner_identity;
 
@@ -171,6 +187,14 @@ static void destroy_fiber(NativeThread *t) {
     t->fiber = NULL;
 }
 
+static bool host_idle(const NativeThread *t) {
+    if (!t || t->priority != 0 || !t->idle_loop)
+        return false;
+    int32_t section = t->idle_yield_section;
+    return section < 0 || (!t->runtime->prepare_call && (size_t)section < t->runtime->section_count &&
+                           t->runtime->section_loaded[section]);
+}
+
 size_t recomp_thread_snapshots(Runtime *rt, RecompThreadSnapshot *out, size_t capacity) {
     if (!rt->scheduler || !out)
         return 0;
@@ -181,6 +205,7 @@ size_t recomp_thread_snapshots(Runtime *rt, RecompThreadSnapshot *out, size_t ca
                                               .priority = t->priority,
                                               .state = t->state,
                                               .current = t == rt->scheduler->current,
+                                              .idle = host_idle(t),
                                               .context = t->context};
     return count;
 }
@@ -228,15 +253,12 @@ static NativeThread *best(RecompScheduler *s, RecompThreadState state, NativeQue
     return result;
 }
 
-static bool host_idle(RecompScheduler *s, const NativeThread *t) {
-    return t && s->config.idle_thread && t->object == s->config.idle_thread && t->priority == 0;
-}
-
-void recomp_scheduler_set_idle_thread(Runtime *rt, uint32_t object) {
-    NativeThread *t = thread(rt, object);
-    if (!object || t->priority != 0 || t->state == RECOMP_DEAD)
-        recomp_fail("idle thread must be a live priority-zero thread", object);
-    scheduler(rt)->config.idle_thread = object;
+static NativeThread *next_runnable(RecompScheduler *s) {
+    NativeThread *first = best(s, RECOMP_READY, NULL, NULL);
+    NativeThread *t = first;
+    while (host_idle(t))
+        t = best(s, RECOMP_READY, NULL, t);
+    return t ? t : first;
 }
 
 static void save_context_checked(Runtime *rt, NativeThread *t) {
@@ -322,9 +344,63 @@ static void sync_list(Runtime *rt, RecompThreadState state, NativeQueue *q, uint
     }
 }
 
+enum { OS_EVENT_FAULT = 12, OS_FLAG_FAULT = 2 };
+
+static void post_fault(Runtime *rt, NativeThread *t) {
+    recomp_store32(rt, t->faulted_thread_global, t->object);
+    if (!recomp_event_post(rt, OS_EVENT_FAULT))
+        recomp_fail("OS fault event FIFO full", t->object);
+}
+
+static void unlink_fault(RecompScheduler *s, NativeThread *t) {
+    if (!t->faulted_thread_global)
+        return;
+    NativeThread **link = &s->faulted;
+    while (*link != t)
+        link = &(*link)->next_fault;
+    *link = t->next_fault;
+    t->next_fault = NULL;
+    t->faulted_thread_global = 0;
+    if (link == &s->faulted && s->faulted)
+        post_fault(t->runtime, s->faulted);
+}
+
+static void ready(RecompScheduler *s, NativeThread *t) {
+    RECOMP_LOG_SAMPLED("thread", "ready id=%" PRId32 " thread=0x%08" PRIx32 " priority=%" PRId32, t->id, t->object,
+                       t->priority);
+    if (t->wait_queue)
+        t->wait_queue->wait_lists_dirty = true;
+    s->ready_priority_valid = false;
+    unlink_fault(s, t);
+    t->state = RECOMP_READY;
+    t->wait_queue = NULL;
+    t->order = ticket(s);
+}
+
+static void sync_faults(Runtime *rt, RecompScheduler *s) {
+    NativeThread *t = s->faulted;
+    if (!t)
+        return;
+    /* A guest fault handler can either call osStartThread or directly insert
+     * the thread into __osRunQueue with __osEnqueueThread. Observe that insert
+     * before mirroring native thread and queue state back into guest RAM. */
+    if (t->state == RECOMP_STOPPED && s->config.run_queue && recomp_load32(rt, t->object + 8) == s->config.run_queue &&
+        !recomp_load16(rt, t->object + 0x12)) {
+        uint32_t link = recomp_load32(rt, s->config.run_queue);
+        for (NativeThread *limit = s->threads; limit && link && link != s->config.thread_tail; limit = limit->next) {
+            if (link == t->object) {
+                ready(s, t);
+                break;
+            }
+            link = recomp_load32(rt, link);
+        }
+    }
+}
+
 static void sync_guest(Runtime *rt) {
     uint64_t timing = recomp_timing_begin(rt);
     RecompScheduler *s = scheduler(rt);
+    sync_faults(rt, s);
     NativeThread *active = NULL, *previous = NULL;
     for (NativeThread *t = s->threads; t; t = t->next) {
         if (t->state == RECOMP_DEAD)
@@ -371,17 +447,6 @@ static void sync_guest(Runtime *rt) {
     recomp_timing_end(rt, RECOMP_TIMING_CONTEXT_SYNC, timing);
 }
 
-static void ready(RecompScheduler *s, NativeThread *t) {
-    RECOMP_LOG_SAMPLED("thread", "ready id=%" PRId32 " thread=0x%08" PRIx32 " priority=%" PRId32, t->id, t->object,
-                       t->priority);
-    if (t->wait_queue)
-        t->wait_queue->wait_lists_dirty = true;
-    s->ready_priority_valid = false;
-    t->state = RECOMP_READY;
-    t->wait_queue = NULL;
-    t->order = ticket(s);
-}
-
 static void suspend(Runtime *rt, RecompThreadState state) {
     RecompScheduler *s = scheduler(rt);
     NativeThread *t = thread(rt, 0);
@@ -426,6 +491,7 @@ static void wake(Runtime *rt, NativeQueue *q, RecompThreadState state) {
 
 static void retire(NativeThread *t) {
     RECOMP_LOG("thread", "retired id=%" PRId32 " thread=0x%08" PRIx32, t->id, t->object);
+    unlink_fault(scheduler(t->runtime), t);
     scheduler(t->runtime)->ready_priority_valid = false;
     t->state = RECOMP_DEAD;
     if (t->wait_queue)
@@ -555,6 +621,14 @@ static void checkpoint(Runtime *rt) {
         suspend(rt, RECOMP_READY);
 }
 
+static void idle_checkpoint(Runtime *rt, int32_t yield_section) {
+    if (guest_thread) {
+        guest_thread->idle_loop = true;
+        guest_thread->idle_yield_section = yield_section;
+    }
+    checkpoint(rt);
+}
+
 bool recomp_scheduler_init(Runtime *rt, const RecompSchedulerConfig *config) {
     if (rt->scheduler || !config || !config->thread_tail || config->thread_tail % 4)
         return false;
@@ -571,11 +645,6 @@ bool recomp_scheduler_init(Runtime *rt, const RecompSchedulerConfig *config) {
     if (config->stop_before_count && !config->stop_before_entries)
         return false;
     recomp_ram_address(rt, config->thread_tail, 8);
-    if (config->idle_thread) {
-        if (config->idle_thread % 4)
-            return false;
-        recomp_ram_address(rt, config->idle_thread, config->fpu_fr1 ? 0x230 : RECOMP_THREAD_BYTES);
-    }
     uint32_t globals[] = {config->run_queue, config->active_queue, config->running_thread, config->event_table};
     for (unsigned i = 0; i < sizeof(globals) / sizeof(globals[0]); i++) {
         if (globals[i] % 4)
@@ -593,6 +662,7 @@ bool recomp_scheduler_init(Runtime *rt, const RecompSchedulerConfig *config) {
     rt->destroy_scheduler = recomp_scheduler_destroy;
     rt->checkpoint_due = checkpoint_due;
     rt->checkpoint = checkpoint;
+    rt->idle_checkpoint = idle_checkpoint;
     recomp_store(rt, config->thread_tail, 0, 4);
     recomp_store(rt, config->thread_tail + 4, UINT32_MAX, 4);
     if (config->event_table)
@@ -626,6 +696,7 @@ void recomp_scheduler_destroy(Runtime *rt) {
     rt->destroy_scheduler = NULL;
     rt->checkpoint_due = NULL;
     rt->checkpoint = NULL;
+    rt->idle_checkpoint = NULL;
 }
 
 static RecompRunResult run(Runtime *rt, size_t max_resumes, uint64_t deadline, uint64_t (*now)(void)) {
@@ -641,13 +712,14 @@ static RecompRunResult run(Runtime *rt, size_t max_resumes, uint64_t deadline, u
         poll(rt);
         if (now && now() >= deadline)
             break;
-        NativeThread *t = best(s, RECOMP_READY, NULL, NULL);
+        NativeThread *t = next_runnable(s);
         /* Poll first so timers and backend receipts can wake real work even
          * when the only runnable guest was the idle thread on entry. */
-        if (!t || host_idle(s, t))
+        if (!t || host_idle(t))
             break;
         s->current = t;
         s->ready_priority_valid = false;
+        t->idle_loop = false;
         t->state = RECOMP_RUNNING;
         RECOMP_LOG_SAMPLED("thread",
                            "dispatch id=%" PRId32 " thread=0x%08" PRIx32 " priority=%" PRId32 " pc=0x%08" PRIx32, t->id,
@@ -697,10 +769,10 @@ static RecompRunResult run(Runtime *rt, size_t max_resumes, uint64_t deadline, u
             destroy_fiber(t);
         sync_guest(rt);
     }
-    NativeThread *next = best(s, RECOMP_READY, NULL, NULL);
+    NativeThread *next = next_runnable(s);
     recomp_timing_poll(rt);
     if (next)
-        return host_idle(s, next) ? RECOMP_RUN_WAITING : RECOMP_RUN_BUDGET;
+        return host_idle(next) ? RECOMP_RUN_WAITING : RECOMP_RUN_BUDGET;
     bool stopped = false;
     for (NativeThread *t = s->threads; t; t = t->next) {
         if (t->state == RECOMP_WAIT_SEND || t->state == RECOMP_WAIT_RECV)
@@ -717,6 +789,29 @@ RecompRunResult recomp_scheduler_run(Runtime *rt, size_t max_resumes) {
 
 RecompRunResult recomp_scheduler_run_until(Runtime *rt, size_t max_resumes, uint64_t deadline, uint64_t (*now)(void)) {
     return run(rt, max_resumes, deadline, now);
+}
+
+void recomp_run_ipl(Runtime *rt, uint32_t entry, bool fpu_fr1) {
+    if (ipl || guest_thread)
+        recomp_fail("nested cartridge boot", entry);
+    MipsContext ctx = {.pc = entry, .fcr31 = 0x01000800, .fpu_fr1 = fpu_fr1, .cpu_cu0 = true};
+    ctx.gpr[31] = mips_s32(UINT32_C(0xf0000000));
+    Ipl boot = {.runtime = rt, .context = &ctx};
+    fenv_t owner_fenv;
+    if (fegetenv(&owner_fenv))
+        recomp_fail("cannot save boot floating-point environment", entry);
+    bool owner_disabled = rt->interrupts_disabled;
+    uint32_t owner_mask = rt->interrupt_mask;
+    rt->interrupt_mask &= ~UINT32_C(0xff00);
+    rt->interrupts_disabled = false;
+    ipl = &boot;
+    if (!setjmp(boot.dispatch))
+        recomp_lookup(rt, entry)(rt, &ctx);
+    ipl = NULL;
+    rt->interrupt_mask = owner_mask;
+    rt->interrupts_disabled = owner_disabled;
+    if (fesetenv(&owner_fenv))
+        recomp_fail("cannot restore boot floating-point environment", entry);
 }
 
 void recomp_thread_create(Runtime *rt, uint32_t object, int32_t id, uint32_t entry, uint32_t argument, uint32_t stack,
@@ -807,7 +902,32 @@ void recomp_thread_start(Runtime *rt, uint32_t object) {
         ready(s, t);
     }
     sync_guest(rt);
+    /* With no __osRunningThread, the SDK dispatches directly. There is no
+     * IPL thread to enqueue, including when the first thread has priority 0. */
+    if (ipl && ipl->runtime == rt && !s->current && t->state == RECOMP_READY)
+        longjmp(ipl->dispatch, 1);
     preempt(rt);
+}
+
+void recomp_thread_fault(Runtime *rt, uint32_t faulted_thread_global, uint32_t address, uint32_t cause) {
+    RecompScheduler *s = scheduler(rt);
+    NativeThread *t = guest_thread;
+    if (!t || t != s->current || !s->events[OS_EVENT_FAULT].queue)
+        recomp_fail("guest memory fault without an active thread or fault handler", address);
+    recomp_tlb_exception_address(rt, address);
+    recomp_store32(rt, t->object + 0x120, cause);
+    recomp_store32(rt, t->object + 0x124, address);
+    recomp_store16(rt, t->object + 0x12, OS_FLAG_FAULT);
+    t->faulted_thread_global = faulted_thread_global;
+    /* libultra exposes a single __osFaultedThread. Keep later faults pending
+     * while the handler blocks, for example waiting for PI DMA completion. */
+    NativeThread **link = &s->faulted;
+    while (*link)
+        link = &(*link)->next_fault;
+    *link = t;
+    if (s->faulted == t)
+        post_fault(rt, t);
+    suspend(rt, RECOMP_STOPPED);
 }
 
 void recomp_thread_stop(Runtime *rt, uint32_t object) {
@@ -857,6 +977,8 @@ RecompThreadState recomp_thread_state(Runtime *rt, uint32_t object) {
 }
 
 const MipsContext *recomp_thread_context(Runtime *rt, uint32_t object) {
+    if (!object && !guest_thread && ipl && ipl->runtime == rt)
+        return ipl->context;
     return &thread(rt, object)->context;
 }
 
@@ -1056,7 +1178,7 @@ bool recomp_scheduler_interrupt_enabled(Runtime *rt, uint32_t mask) {
     RecompScheduler *s = rt->scheduler;
     if (!s || s->current)
         return true;
-    NativeThread *next = best(s, RECOMP_READY, NULL, NULL);
+    NativeThread *next = next_runnable(s);
     return !next || (!next->interrupts_disabled && (next->interrupt_mask & mask) == mask);
 }
 

@@ -21,9 +21,7 @@ static void interrupt_checkpoint(Runtime *rt) {
         rt->checkpoint(rt);
 }
 
-// Read the SDK's CPU Status fields from the active native guest context.
-void recomp_os_get_sr(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
+uint32_t recomp_cpu_read_status(const Runtime *rt, const MipsContext *ctx) {
     uint32_t status = CPU_STATUS_CU1 | (rt->interrupt_mask & CPU_STATUS_IM);
     if (ctx->cpu_cu0)
         status |= CPU_STATUS_CU0;
@@ -31,7 +29,27 @@ void recomp_os_get_sr(Runtime *rt, MipsContext *ctx) {
         status |= CPU_STATUS_FR;
     if (!rt->interrupts_disabled)
         status |= CPU_STATUS_IE;
-    mips_reg_v0(ctx) = mips_s32(status);
+    return status;
+}
+
+void recomp_os_get_sr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(recomp_cpu_read_status(rt, ctx));
+}
+
+// Return the current guest floating-point control and status flags.
+void recomp_os_get_fpc_csr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    mips_reg_v0(ctx) = mips_s32(ctx->fcr31);
+}
+
+// Return the previous guest FCR31 and apply the requested new control flags.
+void recomp_os_set_fpc_csr(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    mips_reg_v0(ctx) = mips_s32(ctx->fcr31);
+    mips_fp_set_control(ctx, (uint32_t)mips_reg_a0(ctx));
 }
 
 // Apply a kernel-mode Status write to the scheduler's CPU interrupt bits.
@@ -67,21 +85,6 @@ void recomp_os_set_cause(Runtime *rt, MipsContext *ctx) {
     rt->software_interrupts = (uint32_t)mips_reg_a0(ctx) & (RECOMP_CAUSE_SW1 | RECOMP_CAUSE_SW2);
     if (rt->software_interrupts & rt->interrupt_mask)
         recomp_yield_checkpoint(rt);
-}
-
-// Return the current guest floating-point control and status flags.
-void recomp_os_get_fpc_csr(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)rt;
-    mips_reg_v0(ctx) = mips_s32(ctx->fcr31);
-}
-
-// Return the previous guest FCR31 and apply the requested new control flags.
-void recomp_os_set_fpc_csr(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    (void)rt;
-    mips_reg_v0(ctx) = mips_s32(ctx->fcr31);
-    mips_fp_set_control(ctx, (uint32_t)mips_reg_a0(ctx));
 }
 
 // Disable guest interrupts and return the previous enable bit.
@@ -186,6 +189,35 @@ void recomp_os_yield_thread(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
     (void)ctx;
     recomp_thread_yield(rt);
+}
+
+// Read the head of the SDK active list mirrored in guest memory by the scheduler.
+void recomp_os_get_active_queue_at(Runtime *rt, MipsContext *ctx, uint32_t head) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(recomp_load32(rt, head));
+}
+
+// Link a thread after existing entries of equal priority, including when a fault handler resumes it.
+void recomp_os_enqueue_thread(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t queue = mips_reg_a0(ctx), thread = mips_reg_a1(ctx);
+    int64_t priority = mips_i32(recomp_load32(rt, thread + 4));
+    uint64_t link = mips_reg_a0(ctx);
+    uint32_t next = recomp_load32(rt, queue);
+    int64_t next_priority = mips_i32(recomp_load32(rt, next + 4));
+    while (next_priority >= priority) {
+        link = mips_s32(next);
+        next = recomp_load32(rt, next);
+        next_priority = mips_i32(recomp_load32(rt, next + 4));
+    }
+    recomp_store32(rt, thread, next);
+    recomp_store32(rt, (uint32_t)link, thread);
+    recomp_store32(rt, thread + 8, queue);
+    mips_reg_at(ctx) = 1;
+    mips_reg_t6(ctx) = (uint64_t)next_priority;
+    mips_reg_t7(ctx) = (uint64_t)priority;
+    mips_reg_t8(ctx) = mips_s32(next);
+    mips_reg_t9(ctx) = link;
 }
 
 // Return the scheduling priority of the selected thread, or of the caller for a null thread pointer.
@@ -346,6 +378,13 @@ void recomp_os_create_scheduler_small_frame(Runtime *rt, MipsContext *ctx, uint3
                                             RecompFunction start_thread) {
     RECOMP_TRACE_OS(rt, ctx);
     create_scheduler(rt, ctx, modes, worker, start_return, vi_manager, start_thread, 0x28);
+}
+
+// Return the embedded command queue used to submit graphics and audio tasks.
+void recomp_os_sc_get_cmd_queue(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    (void)rt;
+    mips_reg_v0(ctx) = mips_s32((uint32_t)mips_reg_a0(ctx) + SCHED_COMMAND_QUEUE);
 }
 
 // Register a scheduler client while its event interrupts are masked.

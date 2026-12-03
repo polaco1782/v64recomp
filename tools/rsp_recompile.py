@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 from common import RecompError
@@ -178,6 +179,27 @@ def write_rsp_program(output: Path, stem: str, entries: list[dict], rom: bytes,
     sources = [(e['name'], checked_span(e['name'], e, rom, images, 65536)) for e in entries]
     dma_sizes = [e.get('dma_size', 0) for e in entries]
     return emit_program(output, sources, stem=stem, dma_sizes=dma_sizes)
+
+
+def write_fixed_task(output: Path, spec: dict, bootstraps: list[dict], rom: bytes,
+                     images: dict[str, bytes] | None) -> Path:
+    raw = checked_span('fixed OSTask', spec['descriptor'], rom, images, 64)
+    if len(raw) != 64:
+        raise RecompError('fixed RSP task requires a complete OSTask')
+    words = struct.unpack('>16I', raw)
+    data = checked_span('fixed task data', spec['data'], rom, images, 4096)
+    if (not 3 <= words[0] < 32 or words[1] or any(words[8:]) or words[7] != len(data)
+            or words[5] != spec['text']['size'] or not spec['bootstraps']):
+        raise RecompError('invalid fixed RSP task descriptor')
+    by_name = {entry['name']: entry for entry in bootstraps}
+    entries = [dict(by_name[name], dma_size=words[3]) for name in spec['bootstraps']]
+    program = write_rsp_program(output, 'game_fixed_rsp', [*entries, spec['text']], rom, images)
+    with program.open('a') as stream:
+        stream.write('static const uint8_t task_data[] = {' + ','.join(map(str, data)) + '};\n')
+        descriptor = ', '.join(hex(word) for word in words)
+        stream.write('const RecompRspFixedTask game_fixed_rsp_task = {'
+                     f'{{{descriptor}}}, task_data, &game_fixed_rsp_program}};\n')
+    return program
 
 
 def emit_program(output: Path, images: list[tuple[str, bytes]], *, stem: str = 'game_rsp',

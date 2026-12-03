@@ -26,7 +26,7 @@ Choose the closest existing port by loading model and runtime requirements:
 - `games/quake-us/`: a relatively simple initial ROM-to-RAM mapping.
 - `games/oot-us-v12/`: compressed images, DMA, overlays, relocations, and callback analysis.
 - `games/perfectdark-us-v11/`: compressed Rare images and custom virtual-address mapping.
-- `games/goldeneye-us/` and `games/shadowman-us/`: custom paging/TLB behavior.
+- `games/goldeneye-us/` and `games/shadowman-us/`: ROM paging and refill code using shared TLB state.
 
 Use these as implementation references. Derive addresses, fingerprints, RAM size,
 microcode, scheduler globals, save type, and timing from the new ROM. Existing
@@ -66,9 +66,9 @@ build dependencies, and do not fetch ROMs or extracted game assets.
    guest virtual addresses, load sizes, code/data boundaries, and 4/8 MiB RAM use.
    A region may contain data and RSP microcode as well as CPU instructions.
 4. Describe discovery regions, boot/code sections, roots, bootstrap parameters,
-   BSS range, thread objects/stacks/priorities, and OS globals. Check every range
-   against actual RDRAM and its aliases. Reserve synthetic boot thread memory so
-   it does not overlap loaded data, stacks, heaps, framebuffer, or task buffers.
+   BSS range, and the original thread objects, stacks, priorities and scheduler
+   globals. Verify their RDRAM ranges and aliases. Trace where the entry sets
+   the stack and where `osStartThread` first makes an `OSThread` runnable.
 5. Model compressed code and overlays before discovering them. Implement
    deterministic image preparation and fingerprint the resulting analysis image
    using the existing loader conventions. Preserve the original ROM identity for
@@ -95,7 +95,8 @@ or thin `run.c`/`run.h` launchers. Keep any retained replay inputs beside the co
 Create the files the port needs:
 
 - `profile.toml`: exact ROM identity, load map, bootstrap configuration, checked
-  discovery roots/transfers, hooks and policy. Use one complete profile per game.
+  discovery roots/transfers and game-specific hooks. Shared libultra bindings
+  come from the catalog. Use one complete profile per game.
 - `startup-entries.json`: ROM-bound partial function-entry inventory when needed.
 - `generate.py`: configuration emission and optional preparation/metadata
   hooks, following `tools/generate_game.py`'s current interface.
@@ -186,7 +187,7 @@ offset, instruction bytes, and evidence for the proposed classification.
 | Unresolved `jalr` callback | Trace pointer-table reads, registration code, relocations, and address materialization. Verify candidate function entries and seed discovery. Dynamic registered-call policy still requires a valid loaded target. |
 | Computed `jr` or switch dispatch | Find the index/bounds calculation and table, including the delay slot. Verify table size, bytes, every destination, and whether destinations are local labels or separate functions. Add checked jump-table/transfer metadata. |
 | Overlapping functions or nonsense instructions | Revisit code/data classification, function ownership, shared tails, delay slots, section overlap, decompression, and relocations. Do not grow a code region merely to absorb the error. |
-| Privileged instruction, hardware access, or unknown SDK routine | Determine whether this is an OS/device boundary, a game-specific pager, or real CPU code. Use the shared native catalog/runtime or a checked game adapter as appropriate. |
+| Privileged instruction, hardware access, or unknown SDK routine | Trace the active caller. Bind a verified SDK service through the catalog, implement device behavior in the shared runtime, and keep game-specific paging policy in the loader or ROM code. |
 
 For callback discovery, use `tools/analyze.py callbacks` and
 `tools/analyze.py candidates`, which share the scans in
@@ -284,39 +285,72 @@ the original issue disappeared and no new ownership conflict appeared. A partial
 inventory stays `complete = false`. A complete code inventory must classify all
 configured bytes, with checked coverage and fingerprints.
 
-## 4. Resolve native services without hiding missing behavior
+## 4. Bind libultra and its internals to the shared runtime
 
 For camera/FOV changes, use [Finding and changing field of view](docs/field-of-view.md).
 It documents candidate discovery, guest ABI/data-flow checks, CPU visibility,
 ROM-bound wrappers and focused validation, including the Duke investigation.
 
-Reuse `tools/symbols.json` for ordinary SDK OS/library functions. Only its
-`native_signatures` authorize native replacements; imported `sdk_signatures`
-and their library caller/callee indexes are identification evidence. Recognition
-requires a complete ROM-body SHA-256; prefix resemblance or a name match is
-insufficient. For a new compiler/SDK variant, establish its boundaries and
-behavior, then add a verified fingerprint using the shared handler. Implement a
-missing common service in the shared runtime. Reserve explicit game hooks for
-custom startup, hardware, loaders, or other game-specific behavior.
+Run the SDK scan on the prepared image and the metadata from step 3. It
+resolves existing shared bindings and reports candidates for missing ones.
 
-For an unidentified SDK routine or hardware-register failure, use
-`tools/analyze.py sdk-symbols --game <game> --metadata <matching-symbols.json>
---output <new-build-directory>` before manually reconstructing its name. Read
-`report.txt` / `report.json` for confidence, native-handler coverage, caller
-evidence and direct hardware-access candidates. The default scans discovered
-entries; `--scope sections` also searches unvisited helpers and mixed data/code.
-Use `--section` for overlays and repeat `--symbol` to narrow an investigation.
-CRC matches and the diagnostic `symbols.map` do not authorize roots, renaming or
-native replacements. Distinguish an absent registered handler from an unbound
-variant of an existing handler. Calls inside a replaced native body describe
-the original ROM; inspect the active higher-level boundary before implementing
-low-level helpers. See [the scanner reference](docs/native-hooks.md#identifying-rom-routines-and-reviewing-handler-gaps).
+```sh
+.venv/bin/python tools/analyze.py sdk-symbols --game <game> \
+  --metadata build/<game>-report/symbols.json --missing-only \
+  --output build/<game>-sdk-review
+```
 
-Honor the guest ABI: register widths/sign extension, arguments and return values,
-stack layout, guest byte order, OS structures, queue semantics, priorities,
-blocking behavior, timing, and completion events. Use guest memory helpers.
-Retain loaded-section checks and `recomp_prepare_direct_call` for direct native
-dispatch; dynamic or ambiguous destinations retain checked `recomp_lookup`.
+1. Follow calls from selected translated functions to both public `os*` entries
+   and private helpers such as `__osSiRawStartDma`. A game can call either
+   directly. Inspect the caller PC, section and checked indirect targets in
+   `report.json`. A replaced caller's ROM instructions describe its former call
+   graph. Check whether the native handler calls back into the guest and whether
+   the helper has another live caller. Use `--scope sections` to investigate
+   undiscovered helpers. Use `--section` to inspect each overlay that shares an
+   address, then trace the loader and caller to establish which overlay executes.
+   Record dormant code and ambiguous matches separately from confirmed migration work.
+2. Reuse `tools/symbols.json` for every verified reachable SDK service. For a
+   new variant, verify its whole body including delay slots, its calling
+   convention, linked calls and the guest globals it reads or writes. Add its
+   size, prefix and complete-body SHA-256 under the symbol's `native_signatures`.
+   Use `jal_callees` where correctness depends on the linked targets. Use
+   `address_offsets` for linked globals the handler needs and `rom_locations`
+   when identical bodies have different owners. Imported `sdk_signatures`,
+   relocation-masked CRCs and `symbols.map` supply leads. Keep uncertain code
+   translated while investigating its ownership. Direct native calls retain
+   loaded-section checks and `recomp_prepare_direct_call`. Ambiguous addresses
+   still go through runtime lookup.
+3. Reuse or implement the handler in `runtime/os/` and declare its guest-call
+   interface in `include/recomp_os.h`. Preserve o32 arguments and results,
+   guest memory writes, error returns, blocking, wakeups and completion order.
+   Route SDK calls and direct register or DMA accesses to the same device state.
+   For example, FlashRAM write-buffer DMA stages the bytes and page programming
+   commits them. Compare the save bytes before and after the program command
+   and check the DMA completion message.
+4. For a proven cache no-op or disabled RDB/RMON service, use the checked
+   `recomp_os_skip` binding and supply `skip_return` when the caller consumes
+   a result. Check each return convention against the ROM. Keep genuinely
+   game-owned loaders or explicitly requested behavior in game code. GoldenEye's
+   `osRecvMesg` override serves its private graphics wake on the ROM scheduler
+   thread. New ports use shared message queues.
+5. After editing the catalog, run the organizer and its read-only check.
+
+   ```sh
+   .venv/bin/python tools/merge_symbol_database.py
+   .venv/bin/python tools/merge_symbol_database.py --check
+   ```
+
+   Remove a superseded game hook and its profile registration before
+   regenerating. Explicit profile hooks take precedence at their address.
+   Verify the expected section and entry are `hooked` in `coverage.json` and
+   check the handler name in the generation log or generated C. Check the
+   callers again, including parent bindings whose callee guards depended on
+   the former translated body. Compare the new binding with the original ROM
+   on the affected path, including error cases, persisted bytes or completion
+   messages as applicable. Replay the original trigger in both builds.
+
+See the [SDK scan and binding statuses](docs/native-hooks.md#identifying-rom-routines-and-reviewing-handler-gaps)
+and the [runtime service contracts](docs/os-emulation.md).
 
 Do not stub unknown functions to return success, ignore task errors, relax
 fingerprints, or disable worker conflict checks to make boot proceed. Explicit
@@ -441,11 +475,13 @@ does not resolve the failure.
 
 Pay particular attention to these runtime boundaries:
 
-- A synthetic IPL thread must not return into a boot `BREAK` or remain owned by
-  the scheduler after its guest memory is reused. Stopping it may still allow
-  saved-state synchronization. At a verified handoff, destroy/join it through the
-  runtime thread lifecycle before that memory becomes framebuffer/task data.
-  Derive the handoff from this game; do not copy another ROM's return address.
+- For a retail cartridge, start its actual entry with
+  `recomp_run_ipl(&rt, entry, fpu_fr1)` using the ROM's FPU mode. Boot runs
+  on the host owner until the ROM starts its first runnable thread, including
+  priority zero. Verify the next scheduler dispatch enters that thread. The
+  runtime needs no synthetic guest thread or stack, per-game `osStartThread`
+  hook, or configured idle-thread PC. The scheduler can park priority-zero
+  threads at verified empty or yield-only loops. Polling loops keep executing.
 - For `guest wrote an in-flight task output`, map the conflicting physical byte
   to guest aliases, thread objects/stacks, buffers, and task outputs. Fix the
   lifetime or scheduling error while retaining `recomp_worker_merge` checks.

@@ -74,7 +74,7 @@ require complete-body catalog fingerprints, including aliases of duplicated
 SDK bodies in the ROM.
 
 The Expansion Pak path loads ROM `0x14a000..0x186ae0` to `0x80780000` and maps
-a pair of 256 KiB pages at `0x00400000`. The native map boundary verifies all
+a pair of 256 KiB pages at `0x00400000`. The mapping-change callback verifies all
 `0x3cae0` copied bytes before activating the compiled `.virtual` section. The
 code bank remains loaded by the original guest loader.
 
@@ -82,9 +82,8 @@ Data reservations beginning at `0x00480000` are paged by the original VM manager
 and reader. The C11 pager delivers a checked fault to those guest threads and
 requires an installed mapping before retrying. It does not manufacture missing
 pages. Startup has exercised page reads, DMA, mapping and caller restart.
-Synthetic bootstrap storage occupies the reserved Expansion Pak code-bank tail;
-the real main thread retires the boot continuation at its verified first SDK
-call (`0x29e3e0`, return `0x288890`) before heap allocation.
+The shared IPL handoff transfers control to the scheduler when the cartridge
+starts its first thread.
 
 `profile.toml` owns verified switch tables, the eighteen engine modes and all
 mapping/hook configuration. `startup-entries.json` records ROM-bound callback

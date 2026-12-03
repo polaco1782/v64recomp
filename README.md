@@ -581,8 +581,13 @@ inventories, translates MIPS instructions into C11, and compiles the generated
 code into a native executable. Game logic runs as compiled host code while the
 ROM supplies its original assets and data.
 
-The shared runtime handles thread scheduling, message queues, timers, input,
-saves and task completion. Verified OS and library routines call native handlers.
+N64 games link Nintendo's OS library, libultra, into the ROM. During the build,
+the recompiler identifies verified public calls and internal SDK helpers and
+binds their original guest addresses to shared native handlers. For example,
+Majora's Mask still runs its own save code. Its FlashRAM calls use the runtime
+to erase a sector, transfer a page buffer and program the save chip. The game
+receives the completion messages it expects. [OS emulation and native calls](docs/os-emulation.md).
+
 Supported audio tasks run their own compiled RSP programs, and SDL plays the PCM output.
 
 ### From a display list to a frame

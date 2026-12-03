@@ -26,12 +26,5 @@ bool recomp_jpeg_submit(Runtime *rt, const RecompTask *task) {
         if (!physical_range(rt, recomp_ram_load32(rt->rdram, header + 12 + i * 4), 128))
             return false;
 
-    RecompRspState rsp;
-    recomp_rsp_init(&rsp, rt->rdram, rt->rdram_size, profile->program);
-    if (!recomp_rsp_run_task(rt, &rsp, task))
-        recomp_fail(rsp.error, rsp.error_address);
-    RECOMP_STAT_ADD(rt, rsp_instructions, rsp.instructions);
-    bool completed = (rsp.cp0[4] & RECOMP_RSP_STATUS_TASKDONE) && !rsp.rdp_count;
-    recomp_rsp_destroy(&rsp);
-    return completed;
+    return recomp_rsp_run_sp_only(rt, task, profile->program);
 }

@@ -50,8 +50,7 @@ from ROM `0xeb300..0xf6d70` to `0x801c0d80..0x801cc7f0`.
 The shared PI service activates that section only after the whole checked load
 completes. ROM offsets are retained for asset and audio sample DMA.
 
-A synthetic IPL thread uses `0x807ff000` temporarily and is destroyed on
-mainproc's first SDK call, before game allocation can reuse its storage.
+The cartridge startup runs through the shared IPL handoff and starts mainproc.
 Both configurations share the parent-folder runtime adapter and use the core
 failure reporter.
 

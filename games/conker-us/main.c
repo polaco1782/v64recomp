@@ -1,5 +1,4 @@
 #include "game.h"
-#include <setjmp.h>
 #include "generated.h"
 #include "audio.h"
 #include "hash.h"
@@ -17,8 +16,6 @@ typedef struct Game {
     uint8_t *rom;
     uint64_t now_ns, wall_origin, next_ns;
     bool reached_graphics;
-    jmp_buf boot_return;
-    bool booting;
 } Game;
 
 enum { GAME_BASE = 0x15000000, PAGE_BYTES = 0x1000, CODE_PAGES = 507, MANAGEMENT = 0x80043b40 };
@@ -142,22 +139,6 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     }
 }
 
-void recomp_conker_start_thread(Runtime *rt, MipsContext *ctx) {
-    Game *game = (Game *)rt;
-    if (game->booting)
-        recomp_game_require((uint32_t)mips_reg_a0(ctx) == 0x800318b0, "Conker unexpected boot thread",
-                            (uint32_t)mips_reg_a0(ctx));
-    recomp_os_start_thread(rt, ctx);
-    if (game->booting)
-        longjmp(game->boot_return, 1);
-}
-
-void recomp_conker_boot_tlb(Runtime *rt, MipsContext *ctx) {
-    /* The cartridge's 4 MiB odd half is absent with the base 4 MiB memory model. */
-    recomp_map_pages(rt, 0, 0x7fe000, 0x10000000, 0, UINT32_MAX);
-    recomp_lookup(rt, 0x10001050)(rt, ctx);
-}
-
 static uint64_t guest_time(void *opaque) {
     Game *game = opaque;
     return game->now_ns + (game->wall_origin ? recomp_game_monotonic() - game->wall_origin : 0);
@@ -183,7 +164,6 @@ static void initialize_services(Runtime *rt) {
                                        .run_queue = 0x8002bdf8,
                                        .active_queue = 0x8002bdfc,
                                        .running_thread = 0x8002be00,
-                                       .idle_thread = 0x800318b0,
                                        .fpu_fr1 = true};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .clock_rate = 0x8002bd10,
@@ -202,12 +182,7 @@ static void initialize_services(Runtime *rt) {
     game->audio = recomp_game_audio_create(rt, &audio);
     recomp_game_require(game->audio != NULL, "Conker audio initialization failed", 0);
     /* Save setup at 0x1501c5d4 requires the probe's 16 Kbit device result (2). */
-    RecompIOConfig io = {.connected_mask = 1,
-                         .eeprom_size = 2048,
-                         .eeprom_path = game->options.save,
-                         .cont_init_queue = 0x80042a78,
-                         .cont_init_messages = 0x80042a90,
-                         .cont_init_queue_capacity = 1};
+    RecompIOConfig io = {.connected_mask = 1, .eeprom_size = 2048, .eeprom_path = game->options.save};
     RecompTaskBackend backend = {.userdata = game, .submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(rt, &io) && recomp_tasks_init(rt, &backend),
                         "Conker IO/tasks initialization failed", 0);
@@ -237,17 +212,7 @@ static void game_init(Game *game, const RecompGameOptions *options) {
         recomp_renderer_keyboard_c_buttons(game->renderer, true);
         recomp_renderer_mouse_mode(game->renderer, true, true);
     }
-    /* The cartridge enters boot with Status 0x34000001. */
-    MipsContext boot = {.fcr31 = 0x01000800, .fpu_fr1 = true, .cpu_cu0 = true};
-    boot.gpr[31] = mips_s32(0xf0000000);
-    const uint32_t cpu_mask_bits = 0xff00;
-    uint32_t owner_cpu_mask = rt->interrupt_mask & cpu_mask_bits;
-    rt->interrupt_mask &= ~cpu_mask_bits;
-    game->booting = true;
-    if (!setjmp(game->boot_return))
-        recomp_lookup(rt, BOOT_ENTRY)(rt, &boot);
-    game->booting = false;
-    rt->interrupt_mask = (rt->interrupt_mask & ~cpu_mask_bits) | owner_cpu_mask;
+    recomp_run_ipl(rt, BOOT_ENTRY, true);
     game->next_ns = recomp_game_monotonic();
 }
 

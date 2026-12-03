@@ -7,16 +7,6 @@
 
 static RecompRenderer *renderer;
 static RecompAudio *audio;
-static bool boot_retired;
-
-static void prepare_call(Runtime *rt, uint32_t address) {
-    if (!boot_retired && address == BOOT_MAIN_FIRST_CALL && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
-        const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)mips_reg_ra(ctx) == BOOT_MAIN_FIRST_RETURN, "unexpected IPL handoff", address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        boot_retired = true;
-    }
-}
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
@@ -40,7 +30,6 @@ int main(int argc, char **argv) {
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
-    rt.prepare_call = prepare_call;
     static const RecompBootLoad loads[] = {
         {.section = 1, .vram = BOOT_MAIN_LOAD_ADDRESS, .rom_offset = BOOT_MAIN_ROM_OFFSET, .size = BOOT_MAIN_TEXT_SIZE},
         {.section = 2,
@@ -64,12 +53,7 @@ int main(int argc, char **argv) {
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &scheduler) &&
                             recomp_platform_init(&rt, &platform),
                         "Donald Duck services init failed", 0);
-    RecompIOConfig io = {.connected_mask = 1,
-                         .pak_mask = 1,
-                         .pak_paths = {options.save},
-                         .cont_init_queue = BOOT_CONT_INIT_QUEUE,
-                         .cont_init_messages = BOOT_CONT_INIT_MESSAGE,
-                         .cont_init_queue_capacity = 1};
+    RecompIOConfig io = {.connected_mask = 1, .pak_mask = 1, .pak_paths = {options.save}};
     RecompTaskBackend tasks = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &tasks), "IO/task init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Disney's Donald Duck: Goin' Quackers");
@@ -77,8 +61,7 @@ int main(int argc, char **argv) {
     RecompAudioConfig ac = {.output_enabled = true, .playback = !options.mute, .task_profile = &audio_profile};
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t deadline = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

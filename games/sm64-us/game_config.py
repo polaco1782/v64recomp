@@ -8,7 +8,7 @@ def write_game_config(profile: dict,metadata: dict,output: Path,extra_symbols=()
     constants={'GAME_ENTRY_POINT':metadata['entry_vram'],'GAME_RAM_SIZE':game['ram_size'],
                'GAME_ROM_SIZE':game['rom_size']}
     constants.update({f'GAME_{name.upper()}':boot[name] for name in
-        ('counter_hz','timer_sentinel','vi_period_ticks','idle_thread','main_thread')})
+        ('counter_hz','timer_sentinel','vi_period_ticks','main_thread')})
     constants.update({f'GAME_{name.upper()}':metadata['symbols'][name] for name in
         ('gDmaIoMesg','gDmaMesgQueue','gIntrMesgQueue',*extra_symbols)})
     constants.update({f'GAME_{name.upper()}':value for name,value in profile['runtime'].items()})

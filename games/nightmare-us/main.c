@@ -15,31 +15,10 @@ static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
 
-void recomp_nightmare_start_thread(Runtime *rt, MipsContext *ctx) {
-    /* mainproc starts gameproc here, before it can submit graphics. The IPL
-     * osStartThread call is still parked after preemption; retire it before
-     * graphics reuses its OSThread/stack storage near the top of 4 MiB RAM.
-     * A stopped thread would remain in sync_guest and corrupt that storage. */
-    if (recomp_thread_id(rt, 0) == BOOT_MAIN_ID && (uint32_t)mips_reg_ra(ctx) == 0x8006ec04)
-        recomp_thread_destroy(rt, 0x803ff000);
-    recomp_os_start_thread(rt, ctx);
-    /* Fallback if IPL's handoff did not preempt. It must never return. */
-    if (recomp_thread_id(rt, 0) == -1)
-        recomp_thread_destroy(rt, 0);
-}
-
 static void drain(Runtime *rt) {
     for (unsigned batch = 0; batch < 128; batch++) {
         RecompRunResult run = recomp_scheduler_run(rt, 8);
         if (run != RECOMP_RUN_BUDGET)
-            break;
-        RecompThreadSnapshot threads[32];
-        size_t count = recomp_thread_snapshots(rt, threads, 32);
-        bool work = false;
-        for (size_t i = 0; i < count; i++)
-            if (threads[i].state == RECOMP_READY && threads[i].id != BOOT_MAIN_ID)
-                work = true;
-        if (!work)
             break;
     }
 }
@@ -75,8 +54,7 @@ int main(int argc, char **argv) {
     RecompSchedulerConfig scheduler = {.thread_tail = BOOT_THREAD_TAIL,
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
-                                       .running_thread = BOOT_RUNNING_THREAD,
-                                       .idle_thread = BOOT_MAIN_OBJECT};
+                                       .running_thread = BOOT_RUNNING_THREAD};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
                                      .clock_rate = BOOT_CLOCK_RATE,
@@ -105,8 +83,7 @@ int main(int argc, char **argv) {
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
     wall_origin = recomp_game_monotonic();
-    recomp_thread_create(&rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
-    recomp_thread_start(&rt, 0x803ff000);
+    recomp_run_ipl(&rt, BOOT_ENTRY, scheduler.fpu_fr1);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

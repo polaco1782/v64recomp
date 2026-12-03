@@ -23,15 +23,16 @@ them from the fingerprinted, decompressed startup data before discovery checks
 their transfer instructions and code targets.
 
 Guest fibers use the profile's entry-based diagnostic names: `n64-main`, `n64-idle`,
-`n64-scheduler`, `n64-sound` and `n64-controller`. `n64-sound` runs translated
+`n64-scheduler`, `n64-sound` and `n64-fault`. `n64-sound` runs translated
 sound code; native DSP synthesis runs synchronously on the main stack. See
 [CPU profiling](../../docs/profiling.md) for thread counters and function samples.
 
 After the first graphics task, the common frame loop services VI/AI deadlines and worker
-completions between presentations through `recomp_game_pace`. Generation checks
-the empty idle loop and its `osCreateThread` argument setup before registering
-the idle object with the scheduler. Synthetic-clock bootstrap keeps its bounded
-drain.
+completions between presentations through `recomp_game_pace`. The shared
+scheduler parks the priority-zero thread when it reaches the empty branch
+at `0x7000071c`. During cartridge boot the ROM sets its stack
+to `0x803ab410`. The shared IPL runner hands control to thread 3 when the ROM
+first calls `osStartThread` at `0x700006d4`.
 
 See [build/run options](../../README.md), [debugging](../../docs/debugging.md),
 and [support status](../../docs/status.md).
@@ -327,8 +328,14 @@ new update but two graphics tasks were still outstanding. A completed display
 list waited a median 15.4 ms for the RSP to start it.
 
 Submitting a graphics task now wakes the ROM's scheduler to drain its command
-queue between retraces. The scheduler chooses the next task using its original
-audio priority and SP/DP availability checks. The two-task limit and completion
+queue between retraces. In the ROM, `__scMain` waits on the interrupt queue.
+Only its retrace handler drains the command queue, before it notifies the
+graphics producer. SP and DP completions can start tasks already on the
+scheduler's lists. The `osRecvMesg` override handles the extra wake at the
+interrupt-queue receive in `__scMain`. Keeping the wake on the priority-30
+scheduler ensures it records the active SP/DP tasks after starting the SP and
+before handling another completion. The scheduler chooses the next task using
+its original audio priority and SP/DP availability checks. The two-task limit and completion
 messages still protect the game's display-list buffers. The shared RSP vector
 operations and GLES texture block loads also take less CPU time.
 

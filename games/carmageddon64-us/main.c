@@ -8,23 +8,6 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 
-void recomp_carmageddon_ipl_complete(Runtime *rt, MipsContext *ctx) {
-    /* osInitialize has finished. The wrapper repeats the PIF acknowledgement
-     * before SI queues exist and returns with the final SI busy check clear. */
-    recomp_game_require(rt->platform_initialized && recomp_thread_id(rt, 0) == -1, "unexpected IPL acknowledgement",
-                        ctx->pc);
-    mips_reg_v0(ctx) = 0;
-}
-
-static void prepare_call(Runtime *rt, uint32_t address) {
-    if (address == 0x8008cde4 && recomp_thread_id(rt, 0) == 0x66) {
-        recomp_game_require((uint32_t)mips_reg_ra(recomp_thread_context(rt, 0)) == 0x8008ce78, "unexpected IPL handoff",
-                            address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        rt->prepare_call = NULL;
-    }
-}
-
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -47,13 +30,11 @@ int main(int argc, char **argv) {
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
-    rt.prepare_call = prepare_call;
     RecompClockConfig clock = {.ticks_per_second = BOOT_COUNTER_HZ};
     RecompSchedulerConfig scheduler = {.thread_tail = BOOT_THREAD_TAIL,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .run_queue = BOOT_RUN_QUEUE,
-                                       .running_thread = BOOT_RUNNING_THREAD,
-                                       .idle_thread = BOOT_IDLE_THREAD};
+                                       .running_thread = BOOT_RUNNING_THREAD};
     RecompPlatformConfig platform = {.vi_period_ticks = BOOT_COUNTER_HZ / 60,
                                      .vi_clock = BOOT_VI_CLOCK,
                                      .clock_rate = BOOT_CLOCK_RATE,
@@ -66,12 +47,7 @@ int main(int argc, char **argv) {
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &scheduler) &&
                             recomp_platform_init(&rt, &platform),
                         "Carmageddon 64 services init failed", 0);
-    RecompIOConfig io = {.connected_mask = 1,
-                         .pak_mask = 1,
-                         .pak_paths = {options.save},
-                         .cont_init_queue = 0x80228920,
-                         .cont_init_messages = 0x80228938,
-                         .cont_init_queue_capacity = 1};
+    RecompIOConfig io = {.connected_mask = 1, .pak_mask = 1, .pak_paths = {options.save}};
     RecompTaskBackend tasks = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &tasks), "IO/task init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Carmageddon 64");
@@ -79,8 +55,7 @@ int main(int argc, char **argv) {
     RecompAudioConfig ac = {.output_enabled = true, .playback = !options.mute, .task_profile = &audio_profile};
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t deadline = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

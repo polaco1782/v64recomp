@@ -57,7 +57,6 @@ int main(int argc, char **argv) {
                                        .run_queue = 0x800706c8,
                                        .active_queue = 0x800706cc,
                                        .running_thread = 0x800706d0,
-                                       .idle_thread = BOOT_MAIN_OBJECT,
                                        .stop_before_entry = 0};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = 0x8006f848,
@@ -84,8 +83,7 @@ int main(int argc, char **argv) {
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
     wall_origin = recomp_game_monotonic();
-    recomp_thread_create(&rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
-    recomp_thread_start(&rt, 0x803ff000);
+    recomp_run_ipl(&rt, BOOT_ENTRY, scheduler.fpu_fr1);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !window_closed && (!options.frames || frame < options.frames); frame++) {
         RecompPad pad = {.connected = true};
@@ -94,14 +92,6 @@ int main(int argc, char **argv) {
         recomp_game_require(recomp_game_input(&rt, 0, &pad), "controller update failed", 0);
         for (unsigned batch = 0; batch < 32; batch++) {
             if (recomp_scheduler_run(&rt, 32) != RECOMP_RUN_BUDGET)
-                break;
-            RecompThreadSnapshot threads[32];
-            size_t count = recomp_thread_snapshots(&rt, threads, 32);
-            bool work = false;
-            for (size_t i = 0; i < count && i < 32; i++)
-                if (threads[i].state == RECOMP_READY && threads[i].id != BOOT_MAIN_ID)
-                    work = true;
-            if (!work)
                 break;
         }
         recomp_game_require(recomp_game_present(renderer), "presentation failed", 0);

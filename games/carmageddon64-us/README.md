@@ -24,8 +24,9 @@ and the arrow keys for the analog stick. Player one's Controller Pak uses
 ## Cartridge implementation
 
 The original entry at `0x80001000` clears BSS from `0x800a5180` up to
-`0x8022bf00` in 4 MiB RDRAM. After `osInitialize`, a native override at
-`0x80015e54` acknowledges IPL completion before SI queues are created.
+`0x8022bf00` in 4 MiB RDRAM. After `osInitialize`, the original routine at
+`0x80015e54` waits for SI to become idle, reads the final PIF RAM word and
+writes it back with bit 3 set before the game creates its SI queues.
 Thread 102 takes over from the IPL and starts
 thread 103, which enters the game at `0x80015db0`. The profile describes
 the resident image, local switches, ten front-end screen handlers and 45 Mus
@@ -45,7 +46,7 @@ KSEG-tagged cartridge offsets, including those used to load race assets.
 
 ```sh
 python3 tools/build.py carmageddon64-us --debug
-./build/carmageddon64-us-debug/bin/carmageddon64-us --frames 3200 \
+./build/carmageddon64-us-debug/bin/carmageddon64-us --frames 4100 \
     --input games/carmageddon64-us/quick-start.txt --capture-every 120 \
     --save build/carmageddon64-us-debug/replay.mpk
 ```
@@ -54,7 +55,12 @@ Use an unused save filename to reproduce the Controller Pak prompt. The replay
 skips the publisher screens, moves down to **Quick Start**, confirms
 the Controller Pak prompt and briefing, then accelerates and steers in the city.
 
-On Linux GLES, Debug and Release both completed 3,200 presentations. Debug
+With the original SI boot routine enabled, the 4,100-presentation Debug replay
+reached the city race on two fresh Controller Paks. The final run recorded
+1,349,920 stereo frames at 22,047 Hz. Its execution trace shows the original
+PIF read and write helpers returning to the boot routine.
+
+In earlier Linux GLES runs, Debug and Release both completed 3,200 presentations. Debug
 recorded 1,083,456 stereo frames at 22,047 Hz, including nonzero samples during
 the race. The final one-second status sample counted 4,549 RSP task submissions
 and 3,107 controller reads. Release accepted the same route through the shared

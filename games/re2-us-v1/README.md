@@ -90,10 +90,9 @@ At runtime the original translated inflater runs after native raw PI DMA;
 it is not replaced with a preloaded analysis image. Before activating `.main`,
 the adapter checks the entire decoded RAM image against its compiled SHA-256.
 The loader then clears main BSS `0x80136d90..0x8015b030`, and `0x8004d344`
-creates thread 7 at `0x8004d190`. Both the synthetic boot thread and thread 7
-have priority zero. The checked `osStartThread` adapter stops IPL after starting
-thread 7; the first actual call from thread 7 destroys/joins IPL before its high
-RDRAM storage can become a framebuffer.
+creates priority-zero thread 7 at `0x8004d190`. The shared `osStartThread`
+dispatches it from IPL. Boot registers stay on the host, leaving high RDRAM
+available for the framebuffer.
 
 SDK replacements use complete-body fingerprints in `tools/symbols.json`.
 Checked callback roots and switch tables remain partial; their presence does

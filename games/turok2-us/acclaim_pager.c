@@ -8,10 +8,11 @@ void acclaim_check_executable_mapping(Runtime *rt, unsigned index) {
     if (index == 0)
         rt->section_loaded[BOOT_VIRTUAL_SECTION] = false;
     if (!m->installed || m->virtual_base != BOOT_VIRTUAL_ADDRESS ||
-        (!m->global && m->asid != (uint8_t)rt->tlb_entry_hi) || m->physical[0] == UINT32_MAX)
+        (!m->global && m->asid != (uint8_t)rt->tlb_entry_hi) || recomp_tlb_page_base(m, 0) == UINT32_MAX)
         return;
     if (index != 0 || m->page_size != BOOT_VIRTUAL_PAGE_SIZE ||
-        m->physical[0] != (BOOT_VIRTUAL_LOAD_ADDRESS & 0x1fffffff) || m->physical[1] != BOOT_VIRTUAL_ODD_PHYSICAL)
+        recomp_tlb_page_base(m, 0) != (BOOT_VIRTUAL_LOAD_ADDRESS & 0x1fffffff) ||
+        recomp_tlb_page_base(m, 1) != BOOT_VIRTUAL_ODD_PHYSICAL)
         recomp_fail("Acclaim executable bank mapping mismatch", m->virtual_base);
     for (uint32_t i = 0; i < BOOT_VIRTUAL_LOAD_SIZE; i++)
         if (recomp_load8(rt, BOOT_VIRTUAL_LOAD_ADDRESS + i) != rt->rom[BOOT_VIRTUAL_ROM_OFFSET + i])
@@ -40,21 +41,7 @@ bool acclaim_resolve_address(Runtime *rt, uint32_t address, size_t bytes, bool w
         recomp_fail("Acclaim address outside reserved virtual memory", address);
     if (bytes > 0x10000000u - address)
         recomp_fail("Acclaim virtual span overflows", address);
-    RecompThreadSnapshot threads[32];
-    size_t count = recomp_thread_snapshots(rt, threads, 32);
-    uint32_t object = 0;
-    for (size_t i = 0; i < count && i < 32; i++)
-        if (threads[i].current)
-            object = threads[i].object;
-    if (!object)
-        recomp_fail("Acclaim virtual miss outside a guest thread", address);
-    recomp_store(rt, BOOT_VM_FAULTED_THREAD, object, 4);
-    recomp_store(rt, object + 0x120, write ? 12 : 8, 4);
-    recomp_store(rt, object + 0x124, address, 4);
-    recomp_store(rt, object + 0x12, 2, 2);
-    if (!recomp_event_post(rt, 12))
-        recomp_fail("Acclaim fault event FIFO full", address);
-    recomp_thread_stop(rt, object);
+    recomp_thread_fault(rt, BOOT_VM_FAULTED_THREAD, address, write ? 12 : 8);
     if (recomp_probe_tlb(rt, address) == UINT32_MAX)
         recomp_fail("Acclaim pager resumed without mapping the faulting address", address);
     /* Let the shared runtime translate the address using the new mapping. */

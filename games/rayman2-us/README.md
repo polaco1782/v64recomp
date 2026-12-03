@@ -111,10 +111,9 @@ maps the data containing checked tables. The original asset loader uses
 `0x800ca140` as an eight-byte scratch buffer. Including that buffer in runtime
 code tracking incorrectly unloaded the main section after a legitimate asset DMA.
 
-Synthetic boot-thread storage is retired at mainproc's first call to
-`0x80002690`, before the game's heap initialization can reuse upper RDRAM.
-The original main thread has priority zero but continues game work when a flag
-is set, so it is not configured as a permanently idle thread.
+The shared IPL handoff starts mainproc with the cartridge's own thread object.
+The original main thread polls a flag at priority zero. The scheduler keeps
+running that loop so the thread can resume game work when the flag is set.
 
 ## Checked discovery
 

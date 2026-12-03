@@ -123,6 +123,7 @@ static void initialize(Runtime *rt, MipsContext *ctx, RecompFunction init_pi_tim
         init_pi_timing(rt, ctx);
     p->initialized = true;
     rt->platform_initialized = true;
+    recomp_si_end_boot(rt);
     uint32_t tv = (uint32_t)recomp_load(rt, UINT32_C(0x80000300), 4);
     p->ai.clock = recomp_vi_clock_for_tv(tv);
     if (p->config.vi_clock)

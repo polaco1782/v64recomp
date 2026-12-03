@@ -13,10 +13,42 @@
     },
     {
       "vram": 2150769520,
-      "size": 384,
+      "size": 112,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "1f9ba70e1f2c16b8cb9c8819c08df97c99d77d0311ebf7bec3ecfca8441b4a2a",
+      "sha256": "eccd3c6540345de5d95d73bf1eeb69e761a292b87ed17fef42815855bb3bac80",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150769632,
+      "size": 180,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "16d5c2d13e74eb08ce688fedc60a028b364541b52c37cbd9b45f8743705047e4",
+      "reason": "Translated libultra osMapTLB"
+    },
+    {
+      "vram": 2150769812,
+      "size": 12,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150769824,
+      "size": 68,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "7fa4b4a0cf423034cf3a4c9d888781edd4ee755a263607b407beca17d13cf322",
+      "reason": "Translated libultra osUnmapTLBAll"
+    },
+    {
+      "vram": 2150769892,
+      "size": 12,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {
@@ -45,10 +77,26 @@
     },
     {
       "vram": 2150775392,
-      "size": 1680,
+      "size": 1568,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "90c40a58928c697ff53c4efcab0f2a973404b9d393497598bb102cebc7c2d4d9",
+      "sha256": "5d84c2a921026b7a9d1e60d5a810a3e40689030387d9c63a32cecf7fcf322fae",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150776960,
+      "size": 108,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "d6e586d11e0dac0f556f458f273efaf9a8bfa530fc7d439ab8528c22c560d025",
+      "reason": "Translated libultra osEepromProbe"
+    },
+    {
+      "vram": 2150777068,
+      "size": 4,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {
@@ -77,10 +125,42 @@
     },
     {
       "vram": 2150778384,
-      "size": 768,
+      "size": 128,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "e96d8493fa60c4dd01be27c92038f3aeedb15cab386df68295468cc1b20dea8d",
+      "sha256": "cf9ac7a3378e8d2013f33517eebd339955e401c76380ec29ca56152a34f0040d",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150778512,
+      "size": 316,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "e0ca12083ea114cbf78c76cccad16af6b1ca8fa2a807455a70179489ab17bab9",
+      "reason": "Translated libultra osEepromLongRead"
+    },
+    {
+      "vram": 2150778828,
+      "size": 4,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150778832,
+      "size": 316,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "d9a7565b2763f821d9048ec63e9d7428f521ccdb80de7ec798cc613e95124cac",
+      "reason": "Translated libultra osEepromLongWrite"
+    },
+    {
+      "vram": 2150779148,
+      "size": 4,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {
@@ -125,10 +205,26 @@
     },
     {
       "vram": 2150784288,
-      "size": 1344,
+      "size": 836,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "f342edbeaa6a7cb5ffc3fec12ff7b489cd66d816f6c23e6b7678e789be878271",
+      "sha256": "cddadcc1e729bbda2b4f3e8192cc035803a6dd3329c18790a8f19a710a01df80",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150785124,
+      "size": 116,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "ceeddff7aaebeb84b624d0b0991ac4804b1d246fc84e83d658afed2da7b2df03",
+      "reason": "Translated libultra __osSetTimerIntr"
+    },
+    {
+      "vram": 2150785240,
+      "size": 392,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "8f45a3f15189bb0ea1028c307b1931bff9c16d17abb9261b597258b4acdd9ebd",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {
@@ -141,10 +237,154 @@
     },
     {
       "vram": 2150790288,
-      "size": 8128,
+      "size": 3920,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "e70f491defb91841566c9236abd7b04da8631f64b3cf2c92843c80d5e4a88511",
+      "sha256": "dac8d3a40e77d5c80c0f65f7614cb1126e18061600022d87a2717e83bc16725d",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150794208,
+      "size": 12,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "923a8ad5844532bc55f28624d13567c9795c3f893ebf07353f29b4ea1df8bc84",
+      "reason": "Translated libultra osGetCount"
+    },
+    {
+      "vram": 2150794220,
+      "size": 820,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "13f3b2321b2a038ae77a33acc49dce728965a3dd82e58d412b5e158dc060a6c8",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150795040,
+      "size": 12,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "2ea7fc1f266eee7e59be3d8ffee2aebda5c74a4e6765e268c725a9a6a9f50ddf",
+      "reason": "Translated libultra __osGetSR"
+    },
+    {
+      "vram": 2150795052,
+      "size": 4,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150795056,
+      "size": 16,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "1b1c2a5e117a433a988d960120310c5634987537358a5b13b49fddcee5d2dac4",
+      "reason": "Translated libultra __osSetFpcCsr"
+    },
+    {
+      "vram": 2150795072,
+      "size": 352,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "507197d396274e108d9d7d7aa62197aeff5be4a03dd5eeeef350eb2f533b51c5",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150795424,
+      "size": 80,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "0f19493978d42ae24f1e9288fe0196bfbaa5a05cd09dd85d575146648af204cc",
+      "reason": "Translated libultra SI access queue routine"
+    },
+    {
+      "vram": 2150795504,
+      "size": 68,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "2baf88d20beb6416ec82e0a2864731195074e9b89fc601c873360ff24f655b39",
+      "reason": "Translated libultra SI access queue routine"
+    },
+    {
+      "vram": 2150795572,
+      "size": 44,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "d36dd3c6f6e7780bbc949d832e00b081fe7bfa187365d99ffb6d453c67ccaac1",
+      "reason": "Translated libultra SI access queue routine"
+    },
+    {
+      "vram": 2150795616,
+      "size": 172,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "3b46d1251ff5c36d420f16463e627358411395f362cbb6e7f808101aea2504d4",
+      "reason": "Translated libultra __osSiRawStartDma"
+    },
+    {
+      "vram": 2150795788,
+      "size": 228,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "93d22e7b4af7098554fa608f7a83281a9d05e00575de3dbd3ee84f6b2e6d9cc3",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150796016,
+      "size": 432,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "ac230c8f6e4f1a13e61c64bf351b2a53e9a93e4777706d8fc85c1c2457aaf0c7",
+      "reason": "Translated libultra EEPROM block, status or packet routine"
+    },
+    {
+      "vram": 2150796448,
+      "size": 268,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "a22447b056944dbeb95b6433411ce5a758aaf219050d5c0ee9ec15a01884e035",
+      "reason": "Translated libultra EEPROM block, status or packet routine"
+    },
+    {
+      "vram": 2150796716,
+      "size": 548,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "2451e84a2a68a3a1aac284e04d09673ff74ee546106df95143df7fe77a3214f9",
+      "reason": "Translated libultra EEPROM block, status or packet routine"
+    },
+    {
+      "vram": 2150797264,
+      "size": 384,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "13d33effcc2ad4e069c5601289e1cbefe95d1b9a8e2ee70fc78d59e26fa8049c",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150797648,
+      "size": 496,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "00cadffce4bfa7f17395ce7b14047adc26fcdaf10d9ce13781ab6ddfd8070e81",
+      "reason": "Translated libultra EEPROM block, status or packet routine"
+    },
+    {
+      "vram": 2150798144,
+      "size": 260,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "9fa293e54eb4b42131d8ce261d1e787ab0bfce6474c5b44f58981efb7de8b4a2",
+      "reason": "Translated libultra EEPROM block, status or packet routine"
+    },
+    {
+      "vram": 2150798404,
+      "size": 12,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "15ec7bf0b50732b49f8228e07d24365338f9e3ab994b00af08e5a3bffe55fd8b",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {
@@ -157,10 +397,26 @@
     },
     {
       "vram": 2150799184,
-      "size": 64,
+      "size": 48,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "9686c573b8043e3e8b0ed8d5200c6f526061657e10e9b9bb1d1c98e99563a8b9",
+      "sha256": "94d8674f022e85b272c7575b4a263fd32588717bb737e3a99536d3c589db394f",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150799232,
+      "size": 12,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "36d5b735ab25f9bb478700d6bf34d5e54555d915b3f13a889e07eade088947cd",
+      "reason": "Translated libultra __osSetCompare"
+    },
+    {
+      "vram": 2150799244,
+      "size": 4,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {
@@ -173,10 +429,42 @@
     },
     {
       "vram": 2150803552,
-      "size": 2048,
+      "size": 1808,
       "kind": "native_os",
       "section": ".main",
-      "sha256": "a8117f5a89af12088a6f85eb694fff69b7447a51fba2ab5c07bce5716859975d",
+      "sha256": "ada7ff16402d9841e49fb0db72259f7df7732e851e5bc8d75d8d91441a627720",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150805360,
+      "size": 184,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "12b6f5b60134817aeedf2b981de4b804b3c6fa887e20414084efbbacb88b0052",
+      "reason": "Translated libultra __osProbeTLB"
+    },
+    {
+      "vram": 2150805544,
+      "size": 8,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
+    },
+    {
+      "vram": 2150805552,
+      "size": 44,
+      "kind": "code",
+      "section": ".main",
+      "sha256": "c40efb0efd62baebfcb5aa0af3421d1155c9d8e9a20163f10b0c84f61c4ac156",
+      "reason": "Translated libultra __osSiDeviceBusy"
+    },
+    {
+      "vram": 2150805596,
+      "size": 4,
+      "kind": "native_os",
+      "section": ".main",
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
       "reason": "Linked OS implementation replaced by native scheduler, clocks, queues and device services"
     },
     {

@@ -51,15 +51,6 @@ static void check_image(Runtime *rt, uint32_t address, uint32_t size, const uint
 }
 
 static void prepare_call(Runtime *rt, uint32_t address) {
-    if (address == BOOT_MAIN_HANDOFF_CALL) {
-        /* The first real thread has taken the token. Join IPL before upper
-         * RAM becomes guest graphics/task storage. */
-        RecompThreadSnapshot threads[16];
-        size_t count = recomp_thread_snapshots(rt, threads, 16);
-        for (size_t i = 0; i < count && i < 16; i++)
-            if (threads[i].current && threads[i].object == BOOT_MAIN_OBJECT)
-                recomp_thread_destroy(rt, 0x803ff000);
-    }
     if (address == 0x8004d078 && !game->program_verified) {
         /* LZH tree reconstruction calls the game's memmove after its bytes
          * have been decoded. The section is partially resident until return;
@@ -120,7 +111,6 @@ static void game_init(Game *g, const RecompGameOptions *options) {
     g->wall_origin = recomp_game_monotonic();
     RecompClockConfig clock = {.ticks_per_second = BOOT_COUNTER_HZ, .now_ns = guest_time, .userdata = g};
     RecompSchedulerConfig scheduler = hexen_scheduler_config;
-    scheduler.idle_thread = BOOT_MAIN_OBJECT;
     static const RecompBootLoad loads[] = {
         {BOOT_SUPPORT_SECTION, BOOT_SUPPORT_ADDRESS, BOOT_SUPPORT_ROM_OFFSET, BOOT_SUPPORT_SIZE}};
     RecompPlatformConfig platform = hexen_platform_config;
@@ -145,8 +135,7 @@ static void game_init(Game *g, const RecompGameOptions *options) {
                             .task_profile = &hexen_audio_task_profile};
     g->audio = recomp_game_audio_create(rt, &ac);
     recomp_game_require(g->audio != NULL, "Hexen audio initialization failed", 0);
-    recomp_thread_create(rt, 0x803ff000, -1, BOOT_ENTRY, 0, 0x803fd000, 0);
-    recomp_thread_start(rt, 0x803ff000);
+    recomp_run_ipl(rt, BOOT_ENTRY, false);
 }
 
 static void game_step(Game *g, const RecompPad *pad) {
@@ -155,14 +144,6 @@ static void game_step(Game *g, const RecompPad *pad) {
         recomp_game_require(recomp_game_input(rt, 0, pad), "Hexen controller update failed", 0);
     for (unsigned batch = 0; g->running && batch < 16; batch++) {
         if (recomp_scheduler_run(rt, 16) != RECOMP_RUN_BUDGET)
-            break;
-        RecompThreadSnapshot threads[32];
-        size_t count = recomp_thread_snapshots(rt, threads, 32);
-        bool work = false;
-        for (size_t i = 0; i < count && i < 32; i++)
-            if (threads[i].state == RECOMP_READY && threads[i].object != BOOT_MAIN_OBJECT)
-                work = true;
-        if (!work)
             break;
     }
 }

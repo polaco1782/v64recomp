@@ -101,8 +101,10 @@ stay in `games/<game>/generate.py`.
 
 Startup details vary by game. The common structure allocates guest RDRAM and the
 compiled function registry, attaches verified ROM content through
-`recomp_game_rom()`, installs boot mappings and parameters, initializes services
-and backends, and enters the compiled startup code.
+`recomp_game_rom()`, and installs the boot mappings, services and backends.
+Retail games enter the compiled cartridge startup through `recomp_run_ipl`.
+The ROM creates the first guest thread. Its call to `osStartThread` hands
+control to the shared scheduler for dispatch.
 
 ```mermaid
 flowchart TD
@@ -113,7 +115,7 @@ flowchart TD
     Calls -->|"Compiled function"| Registry["Fixed call or recomp_lookup<br/>Validate registered target and loaded section"]
     Registry --> Logic["Native game code<br/>Gameplay, physics, AI and list construction"]
     Logic --> Guest
-    Calls -->|"Verified OS/library hook"| OS["Native services<br/>Threads, queues, timers, memory and devices"]
+    Calls -->|"Verified SDK entry or private helper"| OS["Shared native services<br/>Threads, queues, timers, memory and devices"]
     OS --> Block{"Blocking operation<br/>cannot complete?"}
     Block -->|Yes| Park["Suspend guest fiber<br/>Preserve translated call stack"]
     Park --> Scheduler
@@ -122,9 +124,12 @@ flowchart TD
     Content["Verified ROM content<br/>Assets, tables and code-loading data"] --> DMA
     DMA --> RAM["Guest RDRAM<br/>Checked address access"]
     DMA --> Events
-    OS --> IO["Controller and save services<br/>Guest structures, EEPROM, SRAM or Pak"]
+    OS --> IO["Controller and save services<br/>EEPROM, SRAM, FlashRAM and Controller Pak"]
     IO --> Files["Persistent files in local/"]
     IO --> Events
+    OS -->|"__osSiRawStartDma"| SI["Shared SI transfer<br/>PIF RAM and DMA status"]
+    Calls -->|"Store to SI DMA register"| SI
+    SI --> Events
     OS --> SP["Submit supported graphics or audio task<br/>One active SP task<br/>Park guest for owner processing"]
     RAM --> SP
     SP --> Kind{"Task type"}

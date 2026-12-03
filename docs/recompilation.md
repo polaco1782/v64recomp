@@ -240,7 +240,7 @@ Guest addresses remain N64 addresses. For an aligned CPU load or store,
 gives the offset in its 4 KiB page. One table covers the 32-bit guest address
 space for reads and writes, using 8 MiB of address space on a 64-bit host.
 Both KSEG aliases point to the same word-swapped RDRAM as the physical
-address. Installing or removing a native TLB mapping updates the affected
+address. Installing or removing a TLB mapping updates the affected
 entries. Cartridge reads, partial RAM pages and addresses owned by a custom
 pager use the checked fallback. Installing a custom pager leaves direct KSEG
 RAM available through the table.
@@ -282,20 +282,23 @@ lookup. Addresses shared by overlays still check their loaded-section candidates
 on each call. The index retains live registry references so Debug replacements,
 address remapping and pager preparation continue to apply.
 
-The [shared native hook catalog](native-hooks.md) recognizes known OS and
-library routines by their complete ROM-body fingerprints. These bind to native
-implementations for threads, message queues, timers, devices, saves and selected
-memory/string operations. Unrecognized ordinary routines keep their translated
-CPU code. Game-specific adapters handle custom behavior such as virtual-memory
-paging or graphics extensions.
+The shared catalog recognizes complete linked bodies for public libultra
+entries, private helpers and selected library routines. A variant can also
+require particular callees, resolve the addresses of SDK globals from the ROM,
+or restrict the match to a verified location. Discovery marks the selected
+entry as a native replacement. Translation binds its guest address to the
+handler for both direct calls and registry dispatch. A caller can therefore
+reach a private helper directly. Ordinary functions without a verified binding
+keep their translated CPU code. [Native hook recognition](native-hooks.md).
 
-Guest threads use native pthreads with a scheduler-controlled execution token.
-Blocking OS operations park a thread and resume another according to guest
-priorities. One guest CPU thread runs at a time, preserving interrupt critical
-sections. Generated checkpoints provide safe scheduling and event boundaries.
-Native services preserve guest memory structures, calling conventions and
-completion events expected by the translated game.
-See [native threading](threading.md) for scheduling and RSP task ownership.
+Retail ports run the cartridge entry on the scheduler's owner thread through
+`recomp_run_ipl`. The ROM creates a guest thread and calls `osStartThread`.
+Once that thread is runnable, the shared scheduler dispatches it on a stackful
+fiber. Guest fibers share the host owner thread. A blocking `osRecvMesg` parks
+its caller so another ready thread can run. When a message arrives, the
+scheduler can resume the waiting caller with its registers and guest stack.
+Generated checkpoints also give the owner opportunities to poll devices and
+dispatch higher-priority work. [Native threading](threading.md).
 
 GLES runs verified graphics microcode on the guest owner and hands its RDP
 output to a render thread. The owner signals SP completion after the handoff

@@ -1,8 +1,5 @@
 # Exact US ROM; native SDK boundaries are bound to instruction fingerprints.
 # Common OS and library calls are recognized by tools/symbols.json.
-hooks = [
-  {symbol = "osStartThread", vram = 0x1171a0, kind = "replace_function", handler = "recomp_shadowman_start_thread", expected_words = [0x27bdffe0, 0xafb00010, 0x808021, 0xafbf001c, 0xafb20018, 0xc0460cc, 0xafb10014, 0x409021]},
-]
 
 [game]
 name = "Shadow Man (US)"
@@ -48,9 +45,6 @@ transfers = [
     0x2d4e18, 0x2d4e84, 0x2d4f38, 0x2d5004, 0x2d51b4, 0x2d5220, 0x2d523c, 0x2d5250,
     0x2d5268, 0x2d5294, 0x2d52c4, 0x2d52d8, 0x2d5400, 0x2d54dc, 0x2d54ec, 0x2d5600,
   ]},
-]
-fallthroughs = [
-  {section = ".boot", pc = 0x80000430, expected_word = 0x2404001e, target = 0x80000434, resume_after_native = true, reason = "Resume after the inline SN64 TLB invalidation loop"},
 ]
 jump_tables = [
   # Collision handler selector (signed halfword minus 2) is bounded to 35 cases.

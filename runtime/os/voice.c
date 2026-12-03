@@ -18,14 +18,16 @@ enum {
     VOICE_ADC_COMMAND = 0x0d,
 };
 
-static void voice_si_transfer(Runtime *rt, uint32_t pif, uint32_t queue, RawSITransfer transfer) {
-    (void)recomp_si_start_packet(rt, pif, transfer);
+static int32_t voice_si_transfer(Runtime *rt, MipsContext *ctx, RecompFunction dma, uint32_t pif, uint32_t queue,
+                                 RawSITransfer transfer) {
+    int32_t result = sdk_si_dma(rt, ctx, dma, pif, transfer);
     (void)recomp_queue_recv(rt, queue, 0, RECOMP_MESG_BLOCK);
+    return result;
 }
 
 // Reset one controller channel through its linked SI access and completion queues.
 void recomp_os_cont_channel_reset(Runtime *rt, MipsContext *ctx, uint32_t pif, RecompFunction acquire,
-                                  RecompFunction release) {
+                                  RecompFunction release, RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t queue = mips_reg_a0(ctx), port = mips_reg_a1(ctx);
     unsigned skip = mips_i32(port) > 0 ? port : 0;
@@ -36,9 +38,8 @@ void recomp_os_cont_channel_reset(Runtime *rt, MipsContext *ctx, uint32_t pif, R
     recomp_fill_ram(rt, pif, 0, skip);
     recomp_store8(rt, pif + skip, 0xfd);
     recomp_store8(rt, pif + skip + 1, 0xfe);
-    voice_si_transfer(rt, pif, queue, SI_WRITE_PACKET);
-    int32_t result = recomp_si_start_packet(rt, pif, SI_READ_PACKET);
-    (void)recomp_queue_recv(rt, queue, 0, RECOMP_MESG_BLOCK);
+    voice_si_transfer(rt, ctx, dma, pif, queue, SI_WRITE_PACKET);
+    int32_t result = voice_si_transfer(rt, ctx, dma, pif, queue, SI_READ_PACKET);
     release(rt, ctx);
     mips_reg_sp(ctx) = sp;
     mips_reg_v0(ctx) = mips_s32(result);
@@ -73,7 +74,7 @@ static int32_t voice_status_result(Runtime *rt, uint32_t slot, uint32_t output) 
 
 // Query the voice unit status through the linked SI queue and retry failed reads.
 void recomp_os_voice_get_status(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command,
-                                RecompFunction acquire, RecompFunction release) {
+                                RecompFunction acquire, RecompFunction release, RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t queue = mips_reg_a0(ctx), port = mips_reg_a1(ctx), output = mips_reg_a2(ctx);
     if (port >= 4) {
@@ -85,11 +86,11 @@ void recomp_os_voice_get_status(Runtime *rt, MipsContext *ctx, uint32_t pif, uin
     acquire(rt, ctx);
     prepare_voice_packet(rt, pif, port, 1, 3, 0);
     recomp_store8(rt, last_command, 0xfe);
-    voice_si_transfer(rt, pif, queue, SI_WRITE_PACKET);
+    voice_si_transfer(rt, ctx, dma, pif, queue, SI_WRITE_PACKET);
     int32_t result;
     unsigned reads = 0;
     do {
-        voice_si_transfer(rt, pif, queue, SI_READ_PACKET);
+        voice_si_transfer(rt, ctx, dma, pif, queue, SI_READ_PACKET);
         result = voice_status_result(rt, pif + port, output);
     } while (result == VOICE_ERR_TRANSFER && ++reads < 4);
     release(rt, ctx);
@@ -100,7 +101,7 @@ void recomp_os_voice_get_status(Runtime *rt, MipsContext *ctx, uint32_t pif, uin
 // Write the voice unit converter setting, reusing the SDK packet for the same port.
 void recomp_os_voice_set_ad_converter(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command,
                                       uint32_t last_port, RecompFunction acquire, RecompFunction status,
-                                      RecompFunction release) {
+                                      RecompFunction release, RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
     uint32_t queue = mips_reg_a0(ctx), port = mips_reg_a1(ctx);
     uint8_t value = (uint8_t)mips_reg_a2(ctx);
@@ -123,8 +124,8 @@ void recomp_os_voice_set_ad_converter(Runtime *rt, MipsContext *ctx, uint32_t pi
         }
         recomp_store8(rt, slot + 3, value);
         recomp_store8(rt, slot + 4, pak_address_crc((unsigned)value << 8));
-        voice_si_transfer(rt, pif, queue, SI_WRITE_PACKET);
-        voice_si_transfer(rt, pif, queue, SI_READ_PACKET);
+        voice_si_transfer(rt, ctx, dma, pif, queue, SI_WRITE_PACKET);
+        voice_si_transfer(rt, ctx, dma, pif, queue, SI_READ_PACKET);
         result = 0;
         if (recomp_load8(rt, slot + 1) & 0xc0) {
             result = VOICE_ERR_NO_CONTROLLER;
@@ -190,8 +191,8 @@ static void voice_copy(Runtime *rt, MipsContext *ctx, uint32_t src, uint32_t des
 }
 
 static void voice_block_transfer(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                                 RecompFunction acquire, RecompFunction status, RecompFunction release, uint8_t command,
-                                 unsigned bytes, bool write) {
+                                 RecompFunction acquire, RecompFunction status, RecompFunction release,
+                                 RecompFunction dma, uint8_t command, unsigned bytes, bool write) {
     uint32_t queue = mips_reg_a0(ctx), port = mips_reg_a1(ctx), buffer = mips_reg_a3(ctx);
     uint16_t block = mips_reg_a2(ctx);
     uint64_t sp = mips_reg_sp(ctx);
@@ -218,10 +219,10 @@ static void voice_block_transfer(Runtime *rt, MipsContext *ctx, uint32_t pif, ui
         recomp_store8(rt, slot + 5, (block << 5) | pak_address_crc((unsigned)block << 5));
         if (write)
             voice_copy(rt, ctx, buffer, data, bytes);
-        (void)recomp_si_start_packet(rt, pif, SI_WRITE_PACKET);
+        (void)sdk_si_dma(rt, ctx, dma, pif, SI_WRITE_PACKET);
         uint8_t crc = write ? voice_data_crc(rt, buffer, bytes) : 0;
         (void)recomp_queue_recv(rt, queue, 0, RECOMP_MESG_BLOCK);
-        voice_si_transfer(rt, pif, queue, SI_READ_PACKET);
+        voice_si_transfer(rt, ctx, dma, pif, queue, SI_READ_PACKET);
         if (recomp_load8(rt, slot + 2) & 0xc0) {
             result = VOICE_ERR_NO_CONTROLLER;
             break;
@@ -251,30 +252,33 @@ static void voice_block_transfer(Runtime *rt, MipsContext *ctx, uint32_t pif, ui
 
 // Read two bytes from a voice unit address and check the reply CRC.
 void recomp_os_voice_read2(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                           RecompFunction acquire, RecompFunction status, RecompFunction release) {
+                           RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
-    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, VOICE_READ_2, 2, false);
+    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, dma, VOICE_READ_2, 2, false);
 }
 
 // Read 36 bytes from a voice unit address and check the reply CRC.
 void recomp_os_voice_read36(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                            RecompFunction acquire, RecompFunction status, RecompFunction release) {
+                            RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
-    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, VOICE_READ_36, 36, false);
+    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, dma, VOICE_READ_36, 36,
+                         false);
 }
 
 // Write four bytes to a voice unit address and check the reply CRC.
 void recomp_os_voice_write4(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                            RecompFunction acquire, RecompFunction status, RecompFunction release) {
+                            RecompFunction acquire, RecompFunction status, RecompFunction release, RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
-    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, VOICE_WRITE_4, 4, true);
+    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, dma, VOICE_WRITE_4, 4, true);
 }
 
 // Write 20 bytes to a voice unit address and check the reply CRC.
 void recomp_os_voice_write20(Runtime *rt, MipsContext *ctx, uint32_t pif, uint32_t last_command, uint32_t last_port,
-                             RecompFunction acquire, RecompFunction status, RecompFunction release) {
+                             RecompFunction acquire, RecompFunction status, RecompFunction release,
+                             RecompFunction dma) {
     RECOMP_TRACE_OS(rt, ctx);
-    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, VOICE_WRITE_20, 20, true);
+    voice_block_transfer(rt, ctx, pif, last_command, last_port, acquire, status, release, dma, VOICE_WRITE_20, 20,
+                         true);
 }
 
 // Read the voice unit's command result and update the state in its handle.

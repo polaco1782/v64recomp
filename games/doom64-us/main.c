@@ -47,17 +47,6 @@ void doom64_set_light_factor(Runtime *rt, MipsContext *ctx, RecompFunction origi
     }
 }
 
-static void retire_boot(Runtime *rt, uint32_t address) {
-    // I_IdleGameThread's first call follows the osStartThread handoff. Its
-    // descendants can now reuse upper RDRAM for the original framebuffers.
-    if (address == 0x8003a9e0 && recomp_thread_id(rt, 0) == 1) {
-        const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require((uint32_t)mips_reg_ra(ctx) == 0x800056a4, "unexpected Doom 64 IPL handoff", address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        rt->prepare_call = NULL;
-    }
-}
-
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     (void)rt;
     (void)opaque;
@@ -80,14 +69,12 @@ int main(int argc, char **argv) {
     recomp_store32(&rt, BOOT_BRIGHTNESS_ADDRESS, BOOT_BRIGHTNESS_DEFAULT);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store32(&rt, boot_parameters[i][0], boot_parameters[i][1]);
-    rt.prepare_call = retire_boot;
     wall_origin = recomp_game_monotonic();
     RecompClockConfig clock = {.ticks_per_second = BOOT_COUNTER_HZ, .now_ns = guest_time};
     RecompSchedulerConfig scheduler = {.thread_tail = BOOT_THREAD_TAIL,
                                        .run_queue = BOOT_RUN_QUEUE,
                                        .active_queue = BOOT_ACTIVE_QUEUE,
-                                       .running_thread = BOOT_RUNNING_THREAD,
-                                       .idle_thread = BOOT_IDLE_OBJECT};
+                                       .running_thread = BOOT_RUNNING_THREAD};
     RecompPlatformConfig platform = {.vi_period_ticks = BOOT_COUNTER_HZ / 60,
                                      .vi_clock = BOOT_VI_CLOCK,
                                      .clock_rate = BOOT_CLOCK_RATE,
@@ -107,8 +94,7 @@ int main(int argc, char **argv) {
         .output_enabled = true, .playback = !options.mute, .prebuffer_ms = 160, .task_profile = &doom64_audio_profile};
     audio = recomp_game_audio_create(&rt, &ac);
     recomp_game_require(audio != NULL, "audio initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

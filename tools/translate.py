@@ -15,6 +15,7 @@ from textwrap import indent
 from common import RecompError, load_metadata, load_profile, load_rom, validate_recomp_prefix, write_json
 from emit import FunctionRegistry, analyze, cname, decode_function, direct_call_targets, emit_function, instruction_addresses, log_emission, resolve_function, target
 from native_hooks import resolve_native_hooks, resolve_word_load_hooks
+from symbol_database import checked_skip_return
 
 
 def word_binding(group, site):
@@ -160,9 +161,7 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
         if hook['handler'].startswith(('recomp_os_', 'recomp_leo_')):
             os_names[key] = hook['symbol']
         if 'skip_return' in hook:
-            if hook['handler'] != 'recomp_os_skip' or hook['skip_return'] not in ('zero', 'a1'):
-                raise RecompError('invalid skipped OS return value')
-            skip_returns[key] = hook['skip_return']
+            skip_returns[key] = checked_skip_return(hook['handler'], hook['skip_return'])
             hooks[key] = cname(f)
         elif 'address_offsets' in hook or 'callee_functions' in hook:
             offsets = hook.get('address_offsets', [])
@@ -355,6 +354,9 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     for key in os_names:
         bindings[key] = f'recomp_named_os_s{key[0]}_{key[1]:08x}'
     direct_targets = {} if live_mode else direct_call_targets(registry, bindings, selected)
+    yield_targets = {address for (section, address), handler in hooks.items()
+                     if handler == 'recomp_os_yield_thread' and address in direct_targets
+                     and (section, address) not in wrappers}
     for handler in sorted({handler for key in selected_keys for handler in word_results.get(key, {}).values()}):
         header.append(f'int32_t {handler}(int32_t);')
     if skip_returns:
@@ -391,7 +393,11 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
                           f'    if (recomp_live_boundary(runtime, ctx, UINT32_C(0x{f["vram"]:08x}))) return;\n'
                           f'    recomp_fail({json.dumps(boundaries[key])}, UINT32_C(0x{f["vram"]:08x}));\n}}')
         elif key in skip_returns:
-            result = '0' if skip_returns[key] == 'zero' else 'mips_s32((uint32_t)mips_reg_a1(ctx))'
+            value = skip_returns[key]
+            if type(value) is int:
+                result = f'mips_s32(UINT32_C(0x{value & 0xffffffff:08x}))'
+            else:
+                result = '0' if value == 'zero' else 'mips_s32((uint32_t)mips_reg_a1(ctx))'
             source.append(f'void {symbol}(Runtime *rt, MipsContext *ctx) {{\n'
                           f'    recomp_os_skip(rt, ctx);\n'
                           f'    mips_reg_v0(ctx) = {result};\n}}')
@@ -407,7 +413,8 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
             log_emission('Bind native hook %s s%s 0x%08x -> %s', f['name'], f['section'], f['vram'], symbol)
         else:
             source.append(emit_function(f, decoded[key], registry, yield_sites.get(key), bindings, direct_targets,
-                                        word_results=word_results.get(key), word_loads=word_loads.get(key)))
+                                        word_results=word_results.get(key), word_loads=word_loads.get(key),
+                                        yield_targets=yield_targets))
             if key in wrappers:
                 thunk = bindings[key]
                 header.extend([f'void {thunk}(Runtime *, MipsContext *);',

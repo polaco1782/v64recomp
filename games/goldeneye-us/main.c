@@ -3,7 +3,6 @@
 #include "generated.h"
 #include "renderer.h"
 #include "audio.h"
-#include "pager.h"
 #include "goldeneye_input.h"
 #include "fov.h"
 #include <stdio.h>
@@ -15,25 +14,10 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
-static GoldenEyePager pager;
 static RecompGameOptions options;
 static bool reached_graphics;
 static uint64_t live_guest_origin;
 static void initialize_services(Runtime *rt);
-
-void recomp_ge_boot_tlb(Runtime *rt, MipsContext *ctx) {
-    /* Original startup installs index 1, 4 MiB even page, invalid odd page. */
-    recomp_map_pages(rt, 1, 0x7fe000, 0x70000000, 0, UINT32_MAX);
-    mips_reg_v0(ctx) = 1;
-    mips_reg_v1(ctx) = 31;
-    mips_reg_a0(ctx) = 0x70000000;
-    mips_reg_a1(ctx) = 0x70000000;
-    mips_reg_a2(ctx) = 31;
-    mips_reg_a3(ctx) = 1;
-    mips_reg_t0(ctx) = 0x7fe000;
-    mips_reg_t2(ctx) = 0x70000510;
-    recomp_lookup(rt, 0x70000510)(rt, ctx);
-}
 
 void recomp_ge_enter_inflate(Runtime *rt, MipsContext *ctx) {
     /* The translated init() already copied this code to 0x70200000. Bind the
@@ -114,8 +98,6 @@ void goldeneye_recv_mesg(Runtime *rt, MipsContext *ctx) {
 }
 
 static void drain(Runtime *rt) {
-    /* Retain bounded bootstrap draining. The checked idle-thread object lets
-     * the scheduler return without dispatching the empty ROM loop. */
     for (unsigned batch = 0; batch < 256; batch++) {
         RecompRunResult run = recomp_scheduler_run(rt, 16);
         recomp_game_require(run != RECOMP_RUN_COMPLETE, "GoldenEye guest threads ended unexpectedly", BOOT_MAIN_ENTRY);
@@ -176,13 +158,10 @@ int main(int argc, char **argv) {
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
-    goldeneye_pager_install(&rt, &pager, &ge_pager_config);
-    rt.prepare_call = goldeneye_pager_prepare_call;
+    recomp_install_code_pager(&rt, &ge_code_pager);
     rt.section_loaded[BOOT_GAME_SECTION] = true;
     goldeneye_input_init(&rt);
-    MipsContext boot = {.fcr31 = 0x01000800};
-    boot.gpr[31] = mips_s32(0xf0000000);
-    recomp_lookup(&rt, BOOT_ENTRY)(&rt, &boot);
+    recomp_run_ipl(&rt, BOOT_ENTRY, false);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         if (wall_origin) {

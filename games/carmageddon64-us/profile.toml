@@ -70,9 +70,6 @@ function_tables = [
 initial_load_address = 0x80001000
 initial_rom_offset = 0x1000
 initial_load_size = 0xa4180
-boot_stack = 0x803ffff0
-# Eight-byte aligned low memory between IPL parameters and the resident image.
-boot_object = 0x80000400
 counter_hz = 46875000
 thread_tail = 0x800a1900
 run_queue = 0x800a1908
@@ -80,7 +77,6 @@ active_queue = 0x800a190c
 running_thread = 0x800a1910
 clock_rate = 0x800a1680
 vi_clock = 0x800a1688
-idle_thread = 0x80227538
 cart_handle = 0x8022248c
 drive_handle = 0x80223e0c
 base_counter = 0x80222600
@@ -95,17 +91,6 @@ final_rom = 0x8021ff80
 0x80000310 = 0x17d6
 0x80000314 = 1
 0x80000318 = 0x400000
-
-[[hooks]]
-symbol = "ipl_complete"
-section = ".main"
-vram = 0x80015e54
-kind = "replace_function"
-handler = "recomp_carmageddon_ipl_complete"
-expected_words = [
-  0x27bdffe8, 0x3c04bfc0, 0xafbf0010, 0x0c005778, 0x348407fc, 0x3c04bfc0,
-  0x348407fc, 0x0c005785, 0x34450008, 0x8fbf0010, 0x03e00008, 0x27bd0018,
-]
 
 # Task builder 0x80019efc, F3DEX.NoN fifo 2.05.
 [[graphics.microcodes]]

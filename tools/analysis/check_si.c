@@ -1,4 +1,4 @@
-/* ROM-free check of the shared libultra SI fallback and its scheduler contract. */
+/* ROM-free check of the shared SI registers and their scheduler contract. */
 #include "runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,18 +21,13 @@ static uint64_t now(void *opaque) {
     return now_ns;
 }
 
-static int32_t si(Runtime *rt, unsigned dir, uint32_t address) {
-    MipsContext ctx = {0};
-    ctx.gpr[4] = dir;
-    ctx.gpr[5] = mips_s32(address);
-    recomp_os_si_raw_start_dma(rt, &ctx);
-    return (int32_t)ctx.gpr[2];
+static void start_dma(Runtime *rt, uint32_t reg, uint32_t address) {
+    recomp_store32(rt, 0xa0000000u | RECOMP_SI_DRAM_ADDR, address & 0x1fffffff);
+    recomp_store32(rt, 0xa0000000u | reg, RECOMP_PIF_RAM);
 }
 
 static bool busy(Runtime *rt) {
-    MipsContext ctx = {0};
-    recomp_os_si_device_busy(rt, &ctx);
-    return ctx.gpr[2] != 0;
+    return (recomp_load32(rt, 0xa4800018) & 3) != 0;
 }
 
 static void poll(Runtime *rt) {
@@ -56,12 +51,12 @@ static void finish(Runtime *rt) {
 
 static void install(Runtime *rt, const uint8_t packet[64]) {
     recomp_copy_to_ram(rt, tx_addr, packet, 64);
-    CHECK(si(rt, 1, tx_addr) == 0);
+    start_dma(rt, RECOMP_SI_PIF_WR64B, tx_addr);
     finish(rt);
 }
 
 static void read_packet(Runtime *rt, uint8_t packet[64]) {
-    CHECK(si(rt, 0, rx_addr) == 0);
+    start_dma(rt, RECOMP_SI_PIF_RD64B, rx_addr);
     finish(rt);
     for (unsigned i = 0; i < 64; i++)
         packet[i] = recomp_load8(rt, rx_addr + i);
@@ -82,24 +77,42 @@ int main(int argc, char **argv) {
     CHECK(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &sched) && recomp_io_init(&rt, &io));
     recomp_queue_create(&rt, queue, queue + 0x40, 4);
     recomp_event_bind(&rt, 5, queue, message);
-    CHECK(!busy(&rt) && si(&rt, 2, tx_addr) == -1);
+    CHECK(!busy(&rt));
     recomp_store8(&rt, rx_addr - 1, 0x5a);
     recomp_store8(&rt, rx_addr + 64, 0xa5);
 
     uint8_t p[64] = {0xff, 1, 3, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0xfe};
     p[63] = 1;
     recomp_copy_to_ram(&rt, tx_addr, p, 64);
-    CHECK(si(&rt, 1, tx_addr) == 0 && si(&rt, 0, rx_addr) == -1);
+    MipsContext ctx = {0};
+    mips_reg_a0(&ctx) = 2; /* The SDK treats any nonzero direction as a write. */
+    mips_reg_a1(&ctx) = mips_s32(tx_addr);
+    recomp_os_si_raw_start_dma(&rt, &ctx);
+    CHECK(mips_reg_v0(&ctx) == 0 && recomp_si_read_word(&rt, RECOMP_SI_PIF_WR64B) == RECOMP_PIF_RAM);
+    recomp_os_si_device_busy(&rt, &ctx);
+    CHECK(mips_reg_v0(&ctx) == 1);
+    mips_reg_a0(&ctx) = 0;
+    mips_reg_a1(&ctx) = mips_s32(rx_addr);
+    recomp_os_si_raw_start_dma(&rt, &ctx);
+    CHECK(mips_i32(mips_reg_v0(&ctx)) == -1 && recomp_si_read_word(&rt, RECOMP_SI_DRAM_ADDR) == 0x2000);
+    start_dma(&rt, RECOMP_SI_PIF_RD64B, rx_addr);
+    CHECK((recomp_load32(&rt, 0xa4800018) & 9) == 9);
     recomp_store8(&rt, tx_addr + 3, 0x77); /* Submitted write is already snapshotted. */
     finish(&rt);
-    read_packet(&rt, p);
+    recomp_os_si_device_busy(&rt, &ctx);
+    CHECK(mips_reg_v0(&ctx) == 0);
+    recomp_os_si_raw_start_dma(&rt, &ctx);
+    CHECK(mips_reg_v0(&ctx) == 0 && recomp_si_read_word(&rt, RECOMP_SI_PIF_RD64B) == RECOMP_PIF_RAM);
+    finish(&rt);
+    for (unsigned i = 0; i < sizeof(p); ++i)
+        p[i] = recomp_load8(&rt, rx_addr + i);
     CHECK(p[2] == 3 && p[4] == 5 && p[5] == 0 && p[6] == 1 && p[8] == 0x83 && p[63] == 0);
 
     uint8_t pad_packet[64] = {1, 4, 1, 0, 0, 0, 0, 0xfe, [63] = 1};
     RecompPad pad = {.connected = true, .buttons = 0x9234, .stick_x = -40, .stick_y = 10};
     CHECK(recomp_input_set(&rt, 0, &pad));
     install(&rt, pad_packet);
-    CHECK(si(&rt, 0, rx_addr) == 0);
+    start_dma(&rt, RECOMP_SI_PIF_RD64B, rx_addr);
     pad.buttons = 0x8000;
     CHECK(recomp_input_set(&rt, 0, &pad));
     finish(&rt);
@@ -116,12 +129,12 @@ int main(int argc, char **argv) {
     while (pending < 1024 && recomp_event_post(&rt, 4))
         pending++;
     CHECK(pending > 0 && pending < 1024);
-    CHECK(si(&rt, 0, rx_addr) == 0);
+    start_dma(&rt, RECOMP_SI_PIF_RD64B, rx_addr);
     now_ns += 10000;
     rt.poll_io(&rt);
-    CHECK(busy(&rt) && recomp_io_stats(&rt).pak_writes == 1);
+    CHECK(!busy(&rt) && recomp_io_stats(&rt).pak_writes == 1);
     rt.poll_io(&rt);
-    CHECK(busy(&rt) && recomp_io_stats(&rt).pak_writes == 1);
+    CHECK(!busy(&rt) && recomp_io_stats(&rt).pak_writes == 1);
     poll(&rt);
     uint32_t queued;
     CHECK(!busy(&rt) && recomp_load8(&rt, rx_addr + 37) == 0x33);

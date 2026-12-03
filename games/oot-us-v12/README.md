@@ -18,6 +18,10 @@ Headers, adapters, `generate.py`, `profile.toml`, inventories and maintained
 replay inputs live beside it. Generated code stays under the selected build
 directory; private ROMs and saves stay in `local/`.
 
+CIC6105_RunBootTask submits the ROM's boot task, waits for the SP completion
+message, and reads its two results from SP DMEM. The runtime executes the
+cartridge's RSP bootstrap and task instructions.
+
 The guest CPU entropy-decodes JPEG data. The recompiled RSP program takes the
 resulting coefficients and quantization tables and writes RGBA5551 tiles.
 On the Temple of Time exit, all 75 captured tasks matched the cxd4 RSP

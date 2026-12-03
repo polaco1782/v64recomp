@@ -55,6 +55,23 @@ def matches_rom_location(signature: dict, rom_sha1: str | None, section: str, ad
     return locations is None or dict(rom_sha1=rom_sha1, section=section, vram=address) in locations
 
 
+def local_jump_targets(record: dict, size: int) -> list[int]:
+    targets = record['local_jump_targets']
+    if not isinstance(targets, list) or not targets or len(targets) > size // 4:
+        raise RecompError('local jump targets must be a nonempty list within the body')
+    for offset in targets:
+        if integer(offset, 'local jump target') >= size or offset % 4:
+            raise RecompError('local jump target outside signature body')
+    return targets
+
+
+def checked_skip_return(handler, value):
+    if handler != 'recomp_os_skip' or not (value in ('zero', 'a1') or
+                                           type(value) is int and -(1 << 31) <= value < (1 << 31)):
+        raise RecompError('invalid skipped OS return value')
+    return value
+
+
 def normalize_native(record: dict) -> dict:
     if not isinstance(record, dict):
         raise RecompError('invalid native signature')
@@ -70,9 +87,7 @@ def normalize_native(record: dict) -> dict:
     if 'rom_locations' in record:
         result['rom_locations'] = normalize_rom_locations(record['rom_locations'])
     if 'skip_return' in record:
-        if handler != 'recomp_os_skip' or record['skip_return'] not in ('zero', 'a1'):
-            raise RecompError('invalid skipped OS return value')
-        result['skip_return'] = record['skip_return']
+        result['skip_return'] = checked_skip_return(handler, record['skip_return'])
     if 'alternate_entry' in record:
         entry = record['alternate_entry']
         if not isinstance(entry, dict) or set(entry) != {'offset', 'handler'}:
@@ -98,20 +113,16 @@ def normalize_native(record: dict) -> dict:
                 raise RecompError('invalid native callee address offsets')
             result['jal_body']['address_offsets'] = pair
     if 'local_jump_targets' in record:
-        targets = record['local_jump_targets']
-        if not isinstance(targets, list) or not targets or len(targets) > size // 4:
-            raise RecompError('invalid local jump target list')
-        for offset in targets:
-            if integer(offset, 'local jump target') >= size or offset % 4:
-                raise RecompError('local jump target outside signature body')
-        result['local_jump_targets'] = targets
+        result['local_jump_targets'] = local_jump_targets(record, size)
     if 'jal_callees' in record:
         callees = record['jal_callees']
         if not isinstance(callees, list) or not callees or len(callees) > size // 4:
             raise RecompError('native JAL callees must be a nonempty list within the body')
         result['jal_callees'] = []
         for callee in callees:
-            if isinstance(callee, dict) and set(callee) == {'body_size', 'sha256'}:
+            if isinstance(callee, dict) and set(callee) in ({'body_size', 'sha256'}, {'symbol', 'body_size', 'sha256'}):
+                if 'symbol' in callee:
+                    name(callee['symbol'], 'translated JAL callee')
                 count = integer(callee['body_size'], 'guest callee body size')
                 if not count or count % 4 or not isinstance(callee['sha256'], str) or not re.fullmatch(r'[0-9a-f]{64}', callee['sha256']):
                     raise RecompError('guest JAL callee requires a complete body fingerprint')
@@ -292,10 +303,10 @@ def reorganize(database: dict) -> dict:
         name(symbol)
         if not isinstance(entry, dict):
             raise RecompError('invalid symbol entry')
-        if set(entry) - {'native_signatures', 'inline_load_signatures', 'constant_word_accesses', 'sdk_signatures', 'callers', 'callees'}:
+        if set(entry) - {'entry_signatures', 'native_signatures', 'inline_load_signatures', 'constant_word_accesses', 'sdk_signatures', 'callers', 'callees'}:
             raise RecompError('unknown symbol entry fields')
         natives, sdk = {}, {}
-        for field in ('native_signatures', 'inline_load_signatures', 'constant_word_accesses', 'sdk_signatures'):
+        for field in ('entry_signatures', 'native_signatures', 'inline_load_signatures', 'constant_word_accesses', 'sdk_signatures'):
             if not isinstance(entry.get(field, []), list):
                 raise RecompError(f'{field} must be a list')
         for raw in entry.get('native_signatures', []):
@@ -328,14 +339,31 @@ def reorganize(database: dict) -> dict:
                 if key in inline_sites:
                     raise RecompError('duplicate inline load binding for a complete body')
                 inline_sites.add(key)
+        roots = []
+        for raw in entry.get('entry_signatures', []):
+            if not isinstance(raw, dict) or set(raw) - {'body_size', 'sha256', 'expected_words', 'rom_locations', 'jal_callees', 'local_jump_targets'}:
+                raise RecompError('invalid translated entry signature')
+            record = body_identity(raw)
+            if 'local_jump_targets' in raw:
+                record['local_jump_targets'] = local_jump_targets(raw, record['body_size'])
+            if 'rom_locations' in raw:
+                record['rom_locations'] = normalize_rom_locations(raw['rom_locations'])
+            if 'jal_callees' in raw:
+                calls = raw['jal_callees']
+                if not isinstance(calls, list) or not calls or any(name(s) not in symbols for s in calls):
+                    raise RecompError('invalid translated entry callees')
+                record['jal_callees'] = calls
+            roots.append(record)
         for raw in entry.get('sdk_signatures', []):
             record = normalize_sdk(raw, sources)
             key = sdk_key(record)
             if key in sdk:
                 record['sources'] = sorted(set(sdk[key]['sources'] + record['sources']))
             sdk[key] = record
-        if natives or inline_loads or constants or sdk:
+        if natives or inline_loads or constants or sdk or roots:
             organized = {}
+            if roots:
+                organized['entry_signatures'] = sorted(roots, key=lambda r: (r['body_size'], r['sha256']))
             if natives:
                 organized['native_signatures'] = [natives[k] for k in sorted(natives)]
             if constants:
@@ -347,6 +375,12 @@ def reorganize(database: dict) -> dict:
             result[symbol] = organized
     callers, callees = {}, {}
     for symbol, entry in result.items():
+        for signature in entry.get('native_signatures', []):
+            for callee in signature.get('jal_callees', []):
+                if isinstance(callee, dict) and 'symbol' in callee and 'sha256' in callee:
+                    roots = result.get(callee['symbol'], {}).get('entry_signatures', [])
+                    if not any(r['body_size'] == callee['body_size'] and r['sha256'] == callee['sha256'] for r in roots):
+                        raise RecompError(f"missing translated callee {callee['symbol']} for {symbol}")
         for signature in entry.get('sdk_signatures', []):
             for kind, target, _ in signature['references']:
                 if kind == 'targ26':

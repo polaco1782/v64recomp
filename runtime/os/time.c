@@ -96,13 +96,6 @@ static void schedule_compare(RecompClock *c, uint64_t now) {
     c->compare_deadline = now + delay;
 }
 
-static void write_compare(RecompClock *c, uint64_t now, uint32_t compare) {
-    c->compare = compare;
-    c->compare_armed = true;
-    c->compare_pending = false;
-    schedule_compare(c, now);
-}
-
 static void latch_compare(RecompClock *c, uint64_t now) {
     if (c->compare_armed && now >= c->compare_deadline) {
         c->compare_pending = true;
@@ -290,45 +283,58 @@ uint64_t recomp_clock_frequency(Runtime *rt) {
     return clock_state(rt)->config.ticks_per_second;
 }
 
-// Read the writable 32-bit CPU Count register.
-void recomp_os_get_count(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_v0(ctx) = mips_s32(recomp_cpu_count_at(rt, recomp_count64(rt)));
+uint32_t recomp_cpu_read_count(Runtime *rt) {
+    return recomp_cpu_count_at(rt, recomp_count64(rt));
 }
 
-// Write CPU Count while preserving any latched Compare interrupt.
-void recomp_os_set_count(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
+void recomp_cpu_write_count(Runtime *rt, uint32_t value) {
     RecompClock *c = clock_state(rt);
     uint64_t now = recomp_count64(rt);
     if (c->compare_armed && now >= c->compare_deadline)
         c->compare_pending = true;
-    c->count_bias = (uint32_t)mips_reg_a0(ctx) - (uint32_t)now;
+    c->count_bias = value - (uint32_t)now;
     if (c->compare_armed)
         schedule_compare(c, now);
 }
 
-// Return the last value written to CPU Compare.
-void recomp_os_get_compare(Runtime *rt, MipsContext *ctx) {
-    RECOMP_TRACE_OS(rt, ctx);
-    mips_reg_v0(ctx) = mips_s32(clock_state(rt)->compare);
+uint32_t recomp_cpu_read_compare(Runtime *rt) {
+    return clock_state(rt)->compare;
 }
 
-// Acknowledge the previous Compare interrupt and schedule the next Count match.
+void recomp_cpu_write_compare(Runtime *rt, uint32_t value) {
+    RecompClock *c = clock_state(rt);
+    c->compare = value;
+    c->compare_armed = true;
+    c->compare_pending = false;
+    schedule_compare(c, recomp_count64(rt));
+}
+
+void recomp_os_get_count(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(recomp_cpu_read_count(rt));
+}
+
+void recomp_os_set_count(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    recomp_cpu_write_count(rt, (uint32_t)mips_reg_a0(ctx));
+}
+
+void recomp_os_get_compare(Runtime *rt, MipsContext *ctx) {
+    RECOMP_TRACE_OS(rt, ctx);
+    mips_reg_v0(ctx) = mips_s32(recomp_cpu_read_compare(rt));
+}
+
 void recomp_os_set_compare(Runtime *rt, MipsContext *ctx) {
     RECOMP_TRACE_OS(rt, ctx);
-    RecompClock *c = clock_state(rt);
-    write_compare(c, recomp_count64(rt), (uint32_t)mips_reg_a0(ctx));
+    recomp_cpu_write_compare(rt, (uint32_t)mips_reg_a0(ctx));
 }
 
 static void set_timer_intr(Runtime *rt, MipsContext *ctx, uint32_t counter_address, uint32_t delay) {
     recomp_os_disable_int(rt, ctx);
     uint64_t enabled = mips_reg_v0(ctx);
-    RecompClock *c = clock_state(rt);
-    uint64_t now = recomp_count64(rt);
-    uint32_t count = cpu_count(c, now);
+    uint32_t count = recomp_cpu_read_count(rt);
     recomp_store32(rt, counter_address, count);
-    write_compare(c, now, count + delay);
+    recomp_cpu_write_compare(rt, count + delay);
     mips_reg_v0(ctx) = mips_s32(count);
     mips_reg_a0(ctx) = enabled;
     recomp_os_restore_int(rt, ctx);

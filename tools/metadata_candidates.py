@@ -148,7 +148,7 @@ def preserves_stack_words(rom: bytes, function: dict) -> bool:
     for i in decode_function(rom, function):
         if (not i.supported or i.opcode in STORE_BYTES or i.gpr_write_mask & (1 << 29)
                 or i.opcode == 'mtc0' and i.rd == 10
-                or i.opcode in ('break', 'syscall', 'cache', 'jal', 'jalr',
+                or i.opcode in ('break', 'syscall', 'cache', 'tlbr', 'tlbwi', 'jal', 'jalr',
                                 'bltzal', 'bgezal', 'bltzall', 'bgezall')):
             return False
         if i.opcode == 'jr' and i.rs != 31:
@@ -185,7 +185,7 @@ def indirect_parameter_uses(rom: bytes, function: dict, preserves_stack=None, ca
             call_slot = True
             pc += 4
             continue
-        if not i.supported or i.opcode in ('break', 'syscall') or i.opcode == 'mtc0' and i.rd == 10:
+        if not i.supported or i.opcode in ('break', 'syscall', 'tlbr', 'tlbwi') or i.opcode == 'mtc0' and i.rd == 10:
             break
         offset = stack_offset + i.immediate
         if i.opcode in STORE_BYTES:

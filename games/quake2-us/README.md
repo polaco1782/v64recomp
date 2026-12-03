@@ -97,14 +97,12 @@ The initial load maps ROM `0x1000..0x72940` to guest
 `0x80000400..0x80071d40`. The entry clears BSS
 `0x80071d40..0x800a7e10`, sets SP to `0x80095fe8`, and jumps to `0x80000450`.
 That startup creates mainproc at `0x800004ac`, which creates gameproc at
-`0x80000540`. The synthetic IPL thread is retired at mainproc's first PI-manager
-call, before allocation can reuse its storage. Both builds verify the
-instruction return address at this handoff.
+`0x80000540`. The shared IPL handoff gives the scheduler control when the
+startup routine starts mainproc.
 
 Mainproc's final path at `0x80000510` lowers its own priority to zero, then loops
-over `osYieldThread` at `0x80000520`. Generation checks the complete transition
-and loop before configuring object `0x80094c60` as the scheduler's idle thread.
-Startup still runs at priority 10; only its priority-zero phase is parked.
+over `osYieldThread` at `0x80000520`. The scheduler runs its initialization at
+priority 10 and parks it when it reaches the yield-only loop at priority zero.
 
 `osMemSize` is a data global at `0x80000318`, initialized to `0x800000` alongside
 the 8 MiB runtime allocation. The cartridge reads it directly at `0x80006354`

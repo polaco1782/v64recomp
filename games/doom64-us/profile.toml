@@ -125,7 +125,6 @@ initial_load_address = 0x80000400
 initial_load_size = 0x62d10
 bss_start = 0x80063110
 bss_end = 0x800ba2f0
-idle_object = 0x800a4a18
 # osInitialize reads the clock nibble-masked ROM header and takes 3/4.
 counter_hz = 45637500
 thread_tail = 0x8005e980
@@ -135,8 +134,6 @@ running_thread = 0x8005e990
 clock_rate = 0x8005db60
 final_rom = 0x800b6ab0
 vi_clock = 0x8005ea28
-boot_object = 0x803ff000
-boot_stack = 0x803fd000
 
 [bootstrap.parameters]
 0x80000300 = 1

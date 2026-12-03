@@ -9,9 +9,7 @@ function_wrappers = [
 ]
 # Perfect Dark boot boundaries. Standard OS calls use the shared native catalog.
 hooks = [
-  {symbol = "vm_boot", vram = 0x70001050, kind = "replace_function", handler = "recomp_pd_boot_tlb", expected_words = [0x3c08007f, 0x3508e000]},
   {symbol = "seg_inflate", vram = 0x700016ac, kind = "replace_function", handler = "recomp_pd_enter_inflate", expected_words = [0x3c077020, 0x24e7126c]},
-  {symbol = "vm_boot_alias", vram = 0x80001050, kind = "replace_function", handler = "recomp_pd_boot_tlb", expected_words = [0x3c08007f, 0x3508e000]},
 ]
 checkpoints = [
   {pc = 0x70001938, expected_word = 0x1000ffff, kind = "yield", reason = "Yield the original idle loop"},
@@ -31,6 +29,7 @@ boot_sections = [".entry", ".lib"]
 [discovery]
 max_functions = 0x4000
 roots = [
+  {name = "vm_boot", vram = 0x70001050},
   {name = "boot", vram = 0x700016cc},
   {name = "idleproc", vram = 0x70001934},
   {name = "inflate", vram = 0x7020126c},
@@ -40,6 +39,8 @@ regions = [
   {name = ".entry", vram = 0x80001000, rom_offset = 0x1000, size = 0xa4},
 ]
 transfers = [
+  {pc = 0x8000109c, expected_word = 0x1000008, kind = "tail", targets = [0x700016cc]},
+  {pc = 0x7000109c, expected_word = 0x1000008, kind = "tail", targets = [0x700016cc]},
   {pc = 0x80001030, expected_word = 0x1400008, kind = "tail", targets = [0x80001050]},
   {pc = 0x7002f558, expected_word = 0x1a00008, kind = "tail", targets = [0x7002f5d8]},
 ]

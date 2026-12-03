@@ -26,7 +26,7 @@ def log_emission(message: str, *args: object, verbose: bool = False) -> None:
 rabbitizer.config.pseudos_enablePseudos = False
 
 SUPPORTED = set("""
-nop cache lui addiu addi addu add subu sub daddiu dadd daddu dsubu
+nop cache tlbp tlbr tlbwi lui addiu addi addu add subu sub daddiu dadd daddu dsubu
 and or xor nor andi ori xori slt sltu slti sltiu
 sll srl sra sllv srlv srav dsll dsrl dsra dsll32 dsrl32 dsra32 dsllv dsrlv dsrav
 mult multu div divu mfhi mflo mthi mtlo
@@ -86,10 +86,17 @@ def fp_error(i: 'Instruction', fpu_fr: int = 0) -> str | None:
     return None
 
 
+CP0_CLOCK_REGISTERS = {9: 'count', 11: 'compare'}
+
 # CP0 word transfers that the native TLB models, keyed by the instruction's rd.
 CP0_TLB_REGISTERS = {
+    0: ('tlb_index', 0x8000003f),
+    2: ('tlb_entry_lo[0]', 0x03ffffff),
+    3: ('tlb_entry_lo[1]', 0x03ffffff),
     4: ('tlb_context', 'recomp_set_tlb_context'),
+    5: ('tlb_page_mask', 0x01ffe000),
     6: ('tlb_wired', 'recomp_set_tlb_wired'),
+    8: ('tlb_bad_vaddr', None),
     10: ('tlb_entry_hi', 'recomp_set_tlb_hi'),
 }
 
@@ -113,7 +120,12 @@ class Instruction:
     @property
     def supported(self) -> bool:
         if self.opcode in ('mfc0', 'mtc0'):
-            return self.rd in CP0_TLB_REGISTERS
+            if self.rd == 12:
+                return self.opcode == 'mfc0'
+            if self.rd in CP0_CLOCK_REGISTERS:
+                return True
+            return self.rd in CP0_TLB_REGISTERS and (
+                self.opcode == 'mfc0' or CP0_TLB_REGISTERS[self.rd][1] is not None)
         return self.opcode in SUPPORTED
 
 
@@ -396,10 +408,22 @@ def body(i: Instruction, relocated_immediate: str | None = None,
     if op == 'teq': return f'if ({a} == {b}) recomp_fail("MIPS TEQ {i.word >> 6 & 0x3ff}", UINT32_C(0x{i.pc:08x}));'
     if op == 'syscall': return f'recomp_fail("MIPS SYSCALL {i.word >> 6 & 0xfffff}", UINT32_C(0x{i.pc:08x}));'
     if op in ('mfc0', 'mtc0') and i.supported:
+        if i.rd == 12:
+            return set_reg(i.rt, 'mips_s32(recomp_cpu_read_status(runtime, ctx))')
+        if i.rd in CP0_CLOCK_REGISTERS:
+            name = CP0_CLOCK_REGISTERS[i.rd]
+            if op == 'mfc0':
+                return set_reg(i.rt, f'mips_s32(recomp_cpu_read_{name}(runtime))', effectful=True)
+            return f'recomp_cpu_write_{name}(runtime, (uint32_t){b});'
         field, setter = CP0_TLB_REGISTERS[i.rd]
         if op == 'mfc0':
             return set_reg(i.rt, f'mips_s32(runtime->{field})')
+        if isinstance(setter, int):
+            return f'runtime->{field} = (uint32_t){b} & UINT32_C({setter:#x});'
         return f'{setter}(runtime, (uint32_t){b});'
+    if op == 'tlbp': return 'recomp_tlb_probe_index(runtime);'
+    if op == 'tlbr': return 'recomp_tlb_read_indexed(runtime);'
+    if op == 'tlbwi': return 'recomp_tlb_write_indexed(runtime);'
     if op == 'mtc1': return f'ctx->fpr[{i.rd}] = {b};'
     if op == 'mfc1': return set_reg(i.rt, f'mips_s32(ctx->fpr[{i.rd}])')
     if op == 'cfc1': return set_reg(i.rt, 'mips_s32(ctx->fcr31)')
@@ -579,13 +603,59 @@ def direct_call_targets(registry: dict, hooks: dict[tuple[int, int], str],
             if counts[address] == 1 and (section, address) in indices}
 
 
+def emit_tlb_refill_vector(raw: bytes) -> str:
+    """Translate a leaf at the 32-bit UTLB vector. ERET retries the caller's access."""
+    if not raw or len(raw) > 0x80 or len(raw) % 4:
+        raise RecompError('invalid 32-bit TLB refill vector extent')
+    instructions = decode(raw, 0x80000000)
+    if instructions[-1].word != 0x42000018:
+        raise RecompError('TLB refill vector must end at ERET')
+    lines = ['static void refill_vector(Runtime *runtime) {']
+    initialized = 0
+    writes = 0
+    cp0_written = set()
+    for i in instructions[:-1]:
+        if i.word == 0x42000006:  # TLBWR consumes the three outputs of this leaf.
+            if writes or cp0_written != {2, 3, 5}:
+                raise RecompError('TLB refill vector needs PageMask and both EntryLo words before TLBWR')
+            lines.append('    recomp_tlb_write_random(runtime);')
+            writes += 1
+            continue
+        if i.opcode == 'nop':
+            continue
+        if (writes or i.opcode not in ('mfc0', 'mtc0', 'lui', 'addiu', 'addu', 'lw', 'ori', 'srl', 'sll', 'and', 'or')
+                or i.opcode == 'mfc0' and i.rd not in (4, 8) or i.opcode == 'mtc0' and i.rd not in (2, 3, 5)
+                or i.gpr_read_mask & ~initialized or i.gpr_write_mask & ~((1 << 26) | (1 << 27))):
+            raise RecompError(f'unsupported TLB refill vector instruction at {i.pc:#010x}: {i.assembly}')
+        for n in (26, 27):
+            if (i.gpr_write_mask & ~initialized) & (1 << n):
+                lines.append(f'    uint64_t {reg(n)};')
+        initialized |= i.gpr_write_mask
+        if i.opcode == 'mtc0':
+            cp0_written.add(i.rd)
+        if i.opcode == 'lw':
+            # This leaf runs synchronously and can only read direct-mapped page tables.
+            address = memory_address(i)
+            statement = set_reg(i.rt, f'mips_s32(recomp_tlb_table_word(runtime, {address}))', effectful=True)
+        else:
+            statement = body(i)
+        lines.append('    ' + statement)
+    if not writes:
+        raise RecompError('TLB refill vector never installs an entry')
+    lines.append('}')
+    words = ', '.join(f'UINT32_C(0x{i.word:08x})' for i in instructions)
+    lines.append(f'static const uint32_t refill_words[] = {{{words}}};')
+    return '\n'.join(lines)
+
+
 def emit_function(function: dict, instructions: list[Instruction], registry: dict,
                   yield_sites: set[int] | None = None,
                   hooks: dict[tuple[int, int], str] | None = None,
                   direct_targets: dict[int, DirectCallTarget] | None = None,
                   resume_entry: bool = False,
                   word_results: dict[int, str] | None = None,
-                  word_loads: dict[int, str | tuple[int, int | None]] | None = None) -> str:
+                  word_loads: dict[int, str | tuple[int, int | None]] | None = None,
+                  yield_targets: set[int] | None = None) -> str:
     log_emission('Emit %s s%s 0x%08x -> %s (%d instructions)',
                  function['name'], function['section'], function['vram'], cname(function), len(instructions),
                  verbose=True)
@@ -760,6 +830,16 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
         if address in addresses:
             checkpoint = []
             if address <= i.pc:
+                # A priority-zero thread can park after executing an empty
+                # loop or a loop whose only call is the bound osYieldThread.
+                idle_loop = False
+                if slot.word == 0 and (i.opcode == 'j' or i.word >> 16 == 0x1000):
+                    idle_loop = address == i.pc
+                    if address == i.pc - 8 and index >= 2 and yield_targets and not function.get('relocatable'):
+                        call, delay = instructions[index - 2:index]
+                        idle_loop = (call.pc == address and call.opcode == 'jal' and delay.pc == address + 4
+                                     and delay.word == 0 and target(call) in yield_targets
+                                     and call.pc not in function.get('relocation_pcs', []))
                 force_yield = 'true' if i.pc in yield_sites else 'false'
                 log_emission('Checkpoint %s s%s 0x%08x -> 0x%08x: force_yield=%s',
                              function['name'], function['section'], i.pc, address, force_yield, verbose=True)
@@ -767,8 +847,15 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                 # GPR before yielding. On resume, omit only reloads proven to
                 # be overwritten before use or another synchronization point.
                 nested = indent + '    '
+                service = [nested + 'runtime->checkpoint(runtime);']
+                if idle_loop:
+                    resume_pc = f'UINT32_C(0x{address:08x})'
+                    if function.get('relocatable'):
+                        resume_pc = f'recomp_relocated_address(runtime, {function["section"]}, {resume_pc})'
+                    yield_section = -1 if address == i.pc else direct_targets[target(call)].section
+                    service = [f'{nested}ctx->pc = {resume_pc};', f'{nested}recomp_idle_checkpoint(runtime, {yield_section});']
                 checkpoint = [f'{indent}if (recomp_checkpoint_due(runtime, {force_yield})) {{',
-                              *around([f'{nested}runtime->checkpoint(runtime);'], nested,
+                              *around(service, nested,
                                       skip_reload=overwritten.get(address, 0)),
                               f'{indent}}}']
             return [*checkpoint, jump(address, indent)]

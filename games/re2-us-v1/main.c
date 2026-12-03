@@ -13,7 +13,6 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
-static bool boot_retired;
 static bool main_loaded;
 static uint32_t loading_address, loading_size, loading_compressed;
 static unsigned loading_source;
@@ -30,16 +29,6 @@ static void verify_main(Runtime *rt) {
     recomp_game_require(ok, "RE2 main image differs from compiled image", BOOT_MAIN_ADDRESS);
     rt->section_loaded[1] = true;
     main_loaded = true;
-}
-
-void recomp_re2_start_thread(Runtime *rt, MipsContext *ctx) {
-    bool handoff = recomp_thread_id(rt, 0) == -1;
-    if (handoff)
-        recomp_game_require((uint32_t)mips_reg_a0(ctx) == 0x8010b700 && (uint32_t)mips_reg_ra(ctx) == 0x8004d388,
-                            "unexpected RE2 IPL thread start", ctx->pc);
-    recomp_os_start_thread(rt, ctx);
-    if (handoff)
-        recomp_thread_stop(rt, BOOT_BOOT_OBJECT);
 }
 
 static uint64_t guest_time(void *opaque) {
@@ -126,13 +115,6 @@ static void prepare_call(Runtime *rt, uint32_t address) {
                             address);
         verify_main(rt);
     }
-    /* Thread creation also looks up its entry while IPL still owns execution.
-     * Retire on the initial thread's first actual call instead. */
-    if (!boot_retired && address == BOOT_MAIN_THREAD_FIRST_CALL) {
-        recomp_game_require(recomp_thread_id(rt, 0) == 7, "unexpected RE2 initial thread", address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        boot_retired = true;
-    }
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
@@ -191,8 +173,7 @@ int main(int argc, char **argv) {
         .output_enabled = true, .playback = !options.mute, .task_profile = &re2_audio_profile};
     audio = recomp_game_audio_create(&rt, &audio_config);
     recomp_game_require(audio != NULL, "RE2 audio output initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, scheduler.fpu_fr1);
     uint64_t deadline = recomp_game_monotonic();
     uint32_t frame = 0;
     for (; !options.frames || frame < options.frames; frame++) {

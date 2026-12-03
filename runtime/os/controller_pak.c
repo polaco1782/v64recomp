@@ -289,7 +289,7 @@ int32_t recomp_pak_block_status(Runtime *rt, uint32_t queue, unsigned port, unsi
         return status;
     if (block > PAK_SIZE / PAK_BLOCK_SIZE)
         return PFS_ERR_INVALID;
-    if (block < PAK_SIZE / PAK_BLOCK_SIZE && io(rt)->paks[port]->bank)
+    if (block < PAK_SIZE / PAK_BLOCK_SIZE && !pak_memory_selected(io(rt)->paks[port]))
         return PFS_ERR_DEVICE;
     return 0;
 }
@@ -485,7 +485,7 @@ static int32_t rebuild_pak_id(Runtime *rt, uint32_t pfs, uint8_t *id, uint32_t o
     return save_pak_id(rt, pak, id, sizeof(pak_id_blocks), true);
 }
 
-int32_t recomp_pak_get_id(Runtime *rt, uint32_t pfs, bool later_sdk) {
+static int32_t load_pak_id(Runtime *rt, uint32_t pfs, bool later_sdk, bool rebuild_bad_checksum) {
     int32_t status = recomp_pak_reset_file_bank(rt, pfs, later_sdk);
     if (status)
         return status;
@@ -497,13 +497,49 @@ int32_t recomp_pak_get_id(Runtime *rt, uint32_t pfs, bool later_sdk) {
     copy_pak_id_block(rt, pak, 0, id);
     if (!pak_id_valid(id))
         status = recover_pak_id(rt, pfs, id, 0);
-    if (status == PFS_ERR_ID_FATAL || (!status && !(id[25] & 1)))
+    if ((status == PFS_ERR_ID_FATAL && rebuild_bad_checksum) || (!status && !(id[25] & 1)))
         status = rebuild_pak_id(rt, pfs, id, 0, later_sdk);
     if (status)
         return status;
 
     store_pak_id(rt, pfs, id);
     return recomp_pak_read_block(rt, recomp_load32(rt, pfs + 4), recomp_load32(rt, pfs + 8), PAK_LABEL_BLOCK, pfs + 44);
+}
+
+int32_t recomp_pak_get_id(Runtime *rt, uint32_t pfs, bool later_sdk) {
+    return load_pak_id(rt, pfs, later_sdk, true);
+}
+
+// Initialize through the SDK's SI access queue and run its filesystem checker after reading the label.
+void recomp_os_pfs_init_pak_with_checker(Runtime *rt, MipsContext *ctx, RecompFunction acquire,
+                                         RecompFunction get_status, RecompFunction release, RecompFunction checker) {
+    RECOMP_TRACE_OS(rt, ctx);
+    uint32_t queue = mips_reg_a0(ctx), pfs = mips_reg_a1(ctx), port = mips_reg_a2(ctx);
+    uint64_t sp = mips_reg_sp(ctx);
+    mips_reg_sp(ctx) = mips_s32((uint32_t)sp - 0x68);
+    acquire(rt, ctx);
+    mips_reg_a0(ctx) = mips_s32(queue);
+    mips_reg_a1(ctx) = mips_s32(port);
+    get_status(rt, ctx);
+    int32_t status = mips_i32(mips_reg_v0(ctx));
+    release(rt, ctx);
+    if (!status) {
+        recomp_store32(rt, pfs + 4, queue);
+        recomp_store32(rt, pfs + 8, port);
+        recomp_store32(rt, pfs, 0);
+        recomp_store8(rt, pfs + 0x65, 0);
+        status = recomp_pak_select_bank(rt, pfs, 0);
+    }
+    if (!status)
+        status = load_pak_id(rt, pfs, false, false);
+    if (!status) {
+        mips_reg_a0(ctx) = mips_s32(pfs);
+        checker(rt, ctx);
+        status = mips_i32(mips_reg_v0(ctx));
+        recomp_store32(rt, pfs, recomp_load32(rt, pfs) | 1);
+    }
+    mips_reg_sp(ctx) = sp;
+    mips_reg_v0(ctx) = mips_s32(status);
 }
 
 static void check_pak_id_copies(Runtime *rt, MipsContext *ctx, bool later_sdk) {

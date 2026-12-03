@@ -11,6 +11,12 @@ condition variables. Priorities, FIFO ordering among ready threads of equal
 priority, message queues and guest OSThread structures remain managed by the
 shared runtime.
 
+At cartridge startup, `recomp_run_ipl` runs the ROM entry on the owner with
+`__osRunningThread` still null. The ROM establishes its stack and creates the
+first `OSThread`. When `osStartThread` makes that thread runnable, control
+returns to the host frame loop. The next scheduler dispatch enters the thread,
+including when its priority is zero. The boot context occupies no guest RAM.
+
 The pinned minicoro implementation performs the stack switches. Each fiber
 reserves an 8 MiB virtual stack by default, with physical pages allocated as
 used; `native_stack_size` can select another size. Suspended or retired fibers
@@ -24,7 +30,7 @@ guest-thread labels used in diagnostics, rather than native OS thread names.
 Matching uses the original guest entry address, so guest IDs remain available to the
 emulated OS and diagnostics. Unknown entries retain the `n64-<id>` fallback.
 GoldenEye emits its checked profile's labels as `n64-main`, `n64-idle`,
-`n64-scheduler`, `n64-sound` and `n64-controller`. The translated sound thread
+`n64-scheduler`, `n64-sound` and `n64-fault`. The translated sound thread
 builds audio lists; native DSP synthesis runs on the main stack. All guest CPU
 samples now belong to the main OS thread in `top -H` and perf; generated function
 names still identify the guest code being sampled.
@@ -67,11 +73,13 @@ another thread runs. A blocking receive inside a critical section must resume
 with interrupts still disabled without disabling the next thread's checkpoints
 and device polling, including when a higher-priority receiver preempts its sender.
 
-Configure `idle_thread` only when that thread has completed initialization.
-Games that start their initialization thread at priority zero can call
-`recomp_scheduler_set_idle_thread` at the verified handoff to the main thread.
-This keeps its startup work intact and leaves the guest thread runnable while
-letting the owner wait for hardware deadlines instead of executing its busy loop.
+The scheduler runs priority-zero threads through initialization. They can park
+once they reach an unconditional branch to itself with a NOP delay slot, or a
+loop consisting of a direct call to a bound `osYieldThread` and a jump back,
+both with NOP delay slots. A yield-only loop resumes if its SDK section unloads
+or the game installs a call-preparation callback. The thread stays runnable in
+guest RAM. The owner can dispatch other runnable threads or wait for device events. Loops that
+poll memory, read a device, or update a register still execute.
 
 Creating a new entry in a stopped thread object retires and destroys its old native
 stack before resetting its context. This supports reusable loader slots such as

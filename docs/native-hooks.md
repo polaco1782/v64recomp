@@ -1,46 +1,18 @@
 # Shared native OS and library hooks
 
-## Original-preserving function wrappers
-
-For optional game adapters that must retain translated code, declare a top-level
-`function_wrappers` array in the game's complete `profile.toml`:
-
-```toml
-function_wrappers = [
-  {section = ".game", vram = 0x80001000, size = 0x40, sha256 = "FULL_BODY_SHA256", handler = "game_input_hook"},
-]
-```
-
-The section, entry, size and full body fingerprint must match discovered code.
-A wrapper cannot overlap a native replacement or an unsupported boundary.
-The generator retains the original `recomp_s...` body and emits a separate thunk
-for both direct calls and registry dispatch. The handler has signature
-`void handler(Runtime *, MipsContext *, RecompFunction original)`. Call the supplied
-`original` pointer to execute the body without re-entering the same wrapper;
-looking up its guest entry again would invoke the wrapper recursively. Calls made
-by the original body still follow normal dispatch and wrapper rules.
-
-Wrapped functions retain `ready` coverage; `coverage.json` lists wrappers separately.
-This is distinct from replacing an entire function. See GoldenEye's `input.c`
-for a scoped adapter.
-
-`include/mouse_input.h` provides a game-independent motion buffer. Host input
-submissions accumulate deltas while replacing held movement state. One selected
-guest update consumes the deltas; later updates retain held movement only.
-Inactive submissions and explicit clearing flush both. Host access occurs while
-guest execution is parked; this is not a concurrent producer/consumer queue.
-`recomp_renderer_mouse_mode` opts into the SDL mouse/keyboard mapping and capture
-policy; each game supplies its own verified gameplay gate and angle adapter.
-
 ## Native replacements
 
-`tools/symbols.json` is the shared symbol database for every game, organized
-alphabetically by symbol. Each entry groups verified `native_signatures` and `inline_load_signatures`,
-imported `sdk_signatures`, and library `callers` / `callees` indexes.
-`tools/native_hooks.py` finds complete known routine bodies from `native_signatures`
-within the ROM's configured load regions. An instruction prefix narrows the search.
-The entire body must match its SHA-256 before it is bound to a shared native handler.
-Addresses are discovered from the ROM and are not stored in the catalog.
+The shared symbol database covers public `os*` calls, private `__os*`
+helpers and common library routines. The generator resolves each ROM copy
+in its own mapped section. The selected binding applies to both direct calls
+and dispatch through a guest function pointer. [Symbol database](../tools/symbols.json) · [Resolver](../tools/native_hooks.py) · [Translator](../tools/translate.py)
+
+| Catalog record | What the generator or analysis tool does with it |
+| --- | --- |
+| `sdk_signatures` and library `callers` / `callees` | Identify candidates and expected references for investigation. |
+| `native_signatures` | Find the instruction prefix in a prepared ROM region, verify the full body SHA-256 and apply the record's placement and callee checks before binding its handler. |
+| `entry_signatures` | Verify a callable ROM entry and let ordinary discovery translate its instructions. A native caller can invoke this original helper through a checked callback. |
+| `inline_load_signatures` and `constant_word_accesses` | Keep the containing function translated. Check its full body and the exact instructions before routing a word load to a handler or applying a specified read value or discarded write at a verified address. |
 
 The catalog covers standard OS services for threads, queues, events, clocks,
 timers, VI/PI/AI, framebuffer queries, controller input/channel selection,
@@ -63,22 +35,39 @@ command dispatcher, breakpoint helpers and SP word wrappers also use
 `recomp_os_skip`. Nightmare Creatures' RAMROM worker returns before it
 registers the legacy transport queues.
 
-For every new game, reuse the shared catalog for ordinary OS and library calls.
-Do not duplicate recognized calls in the game's TOML. If a plain call uses an
-unrecognized SDK/compiler variant, verify its behavior and complete ROM body,
-then add its fingerprint to that symbol's `native_signatures` in
-`tools/symbols.json` with the shared handler.
-If the shared handler is missing, implement it in the shared runtime and add
-the catalog entry there as well. Keep this rule for future game additions.
+When adding a game, trace an uncovered SDK call from its game caller through
+the private helpers it reaches. Check the argument and return registers,
+stack arguments, linked globals, device accesses and completion path against
+that ROM. Reuse the existing shared handler when the variant has the same
+behavior. If the ABI or observable behavior differs, implement the variant
+in `runtime/os/` and register its verified body. An internal helper called
+directly by game code needs its own checked entry. A helper reached only
+inside a replaced body needs separate treatment when that body delegates to it.
+The resolver rechecks dependent callers until every required callee still
+matches. [SDK gap analysis](#identifying-rom-routines-and-reviewing-handler-gaps)
 
-Game TOML `hooks` entries take precedence at their explicit address. Reserve
-them for game-specific customization and special game or hardware behavior.
-For example, GoldenEye and Shadow Man supply their own demand-paging adapters.
-Shadow Man and Turok 2/3 use shared SDK handlers for TLB mapping and
-invalidation. The original SN64 boot code sets up the stack, calls the
-mapper and jumps to the game's entry. The profile's `resume_after_native`
-fallthrough resumes at the instruction following the fully fingerprinted
-inline invalidation loop. The loop falls through without a link register.
+Use `recomp_os_skip` for a verified no-op such as coherent cache maintenance
+or disabled RDB transport. Preserve the linked SDK's return convention with
+`skip_return` when a caller consumes the result. Blocking, guest writes,
+device commands and completion messages belong to the shared service.
+[Debugger return conventions](os-emulation.md#preserving-scheduling-and-completion-behavior)
+
+Game-profile `hooks` take precedence at their explicit address. Ordinary
+libultra and hardware behavior belongs in the shared runtime. GoldenEye has
+a scoped `osRecvMesg` override for its extra scheduler wake. Its separate
+inflater hook verifies a relocated game section. [Retail audit and GoldenEye exception](os-emulation.md#coverage-of-the-retail-roms)
+
+Shadow Man and Turok 2/3 execute the inline TLB invalidation loop in their
+SN64 boot code. The checked boot mapper and its later SDK counterpart use
+the same CP0 registers and indexed TLB writes as the translated instructions.
+
+The catalog's `entry_signatures` keep callable ROM routines such as
+`vm_unmap_range` in the function registry when the CPU can translate them.
+Each signature verifies the complete body before discovery follows its
+instructions. The native `__osSetTimerIntr` binding checks the complete
+SDK bodies at its JAL targets. This distinguishes
+the executable mapping from copies whose encoded calls resolve elsewhere.
+Inline loops are discovered as part of the calling function.
 
 When other functions share an SDK routine's complete body, the catalog can
 require `rom_locations` as well as the fingerprint. Each location records the
@@ -146,7 +135,8 @@ call it on first use. A wrapper with multiple dependencies can use
 needs the original guest return address, `callee_return` selects its index in
 that same JAL list. The wrapper passes the return address before the callback
 arguments. For translated packet helpers, a `jal_callees` entry pins the
-helper's full size and SHA-256.
+helper's full size and SHA-256. Adding its `symbol` also requires the matching
+translated entry to pass its ROM location and jump checks.
 Required callees match in the caller's section. For verified calls from
 Ocarina of Time's later-loaded code into its boot services,
 `allow_boot_callees` also accepts a target in a single, unambiguous boot
@@ -235,6 +225,8 @@ calling section. The native `osCreateScheduler` calls the same manager, so
 either entry point can create the guest contexts. GoldenEye's `osViRepeatLine`
 sets or clears bit 6 of the pending context under the SDK interrupt mask.
 At retrace, a set bit selects the framebuffer base and a zero vertical scale.
+Ocarina of Time and Majora's Mask use `osViExtendVStart` to set the signed
+scanline adjustment that their linked VI context swap applies at retrace.
 1080° binds both scale setters against the relocated boot module. Conker
 binds its VI feature setter against the
 interrupt helpers in the boot section.
@@ -276,26 +268,28 @@ where the JAL instructions reach different targets.
 finish fetching before the CPU can poll, so both return zero even when a
 draw or its completion event is still pending.
 
-An unknown routine without an explicit override keeps its translated CPU code.
-EEPROM services include the blocking eight-byte `osEepromRead`/`osEepromWrite`
-calls as well as the long transfers. The single-block ABI has three arguments;
-an unrelated value in the fourth argument register does not change its size.
-GoldenEye, Perfect Dark, and Duke Nukem: Zero Hour bind the EEPROM status
-routine and the single-block read and write packet builders. The builders
-preserve each SDK variant's PIF buffer and stack writes, including whether
-the read response bytes are cleared or copied from the stack. The block
-calls wait for SI completion before passing verified packets to the EEPROM
-service. The general Joybus scan covers other packet layouts.
+Unrecognized routines follow ordinary discovery and run as translated code
+when their instructions and device accesses are supported.
+Native EEPROM probes, status queries and eight-byte transfers use the SI access,
+DMA and receive functions linked by each SDK. The packet builders use the guest
+PIF buffer recovered from the matching body. The shared Joybus device reports
+capacity and busy state, reads eight-byte blocks and persists writes.
+The native bulk routines call the checked single-block function until they cover
+the byte count or encounter an error. SDK revisions that wait between blocks
+use their linked timer, message queue and message. Older revisions calculate
+the interval from the guest `osClockRate` on each successful transfer.
 
-To disable automatic recognition, a profile can set:
+A profile can disable automatic native recognition for comparison against
+original guest code.
 
 ```toml
 [native_hooks]
 enabled = false
 ```
 
-With recognition disabled, any required native OS services must be supplied
-explicitly by the profile.
+With recognition disabled, explicit profile hooks still apply. A full game
+boot may depend on shared services. A bounded comparison can exercise the
+individual ROM routine with its required guest state and device services.
 
 Discovery retains existing function names and adds the recognized symbol as an
 alias when needed. Complete CPU inventories are checked against the original
@@ -321,7 +315,7 @@ addresses shared by multiple sections still use `recomp_lookup`.
 Controller transfers can opt into a completion delay through
 `RecompIOConfig.si_transfer_ticks`. Nightmare Creatures uses this to prevent its
 continuous high-priority input thread from starving ordinary game logic; zero
-retains completion at the next scheduler poll. Both reads and queries snapshot
+allows completion at the next SI register access or scheduler poll. Both reads and queries snapshot
 input when started and publish results and the SI event after the configured
 counter deadline.
 
@@ -333,13 +327,24 @@ other fields, matching the SDK decoder. Reset consumes its own completion
 notifications internally, so it leaves no additional SI message for the caller.
 Hexen US's complete `0x80058050..0x80058148` body is recognized by the catalog.
 
-Verified `__osSiRawStartDma` and `__osSiDeviceBusy` variants also have a shared
-fallback. It handles the SDK's 64-byte Joybus packets for controller status
-and input, single-bank Controller Pak and cartridge EEPROM, using the same
-in-memory devices and save files as the higher-level hooks. Each transfer
-completes through the normal SI event and configured delay, and busy requests
-are rejected. Existing higher-level hooks remain preferred. This does not
-implement SI registers, PIF boot firmware, CIC, or unsupported accessories.
+The native `__osSiDeviceBusy` and `__osSiRawStartDma` handlers use the same
+SI registers as translated CPU loads and stores. The DMA call returns −1
+when the bus is busy. On an idle bus it translates the guest buffer address,
+stages it in SI_DRAM_ADDR, and starts a PIF read for direction zero or a write
+for a nonzero direction. SI transfers the 64-byte packet and releases the bus at completion,
+including when its interrupt is masked or waiting for delivery. The checked
+EEPROM and voice routines call their linked DMA entry. The EEPROM block
+signatures check every linked call, including repeated status polls and DMA
+completions. SDK variants with an absolute
+jump inside the function also check that it lands at the expected offset
+before discovery registers an entry at that location.
+
+CPU word accesses also reach the 64-byte PIF RAM. The first end-of-boot command
+clears its control byte. Formatting a Joybus packet selects the channel offsets
+used by subsequent DMA reads for controller input, Controller Pak and EEPROM.
+A CPU word read can inspect the response without repeating a device command.
+[PIF firmware model](https://github.com/GenericHeroGuy/pif-sm5-rom/blob/main/cmodel.c) ·
+[SI register implementation in ares](https://github.com/ares-emulator/ares/blob/master/ares/n64/si/io.cpp).
 
 Run the ROM-free regression check:
 
@@ -351,6 +356,38 @@ build/host/bin/recomp_check_si
 
 Optional arguments are paths to isolated EEPROM and Controller Pak images;
 the test writes a block in each file.
+
+## Original-preserving function wrappers
+
+For optional game adapters that must retain translated code, declare a top-level
+`function_wrappers` array in the game's complete `profile.toml`:
+
+```toml
+function_wrappers = [
+  {section = ".game", vram = 0x80001000, size = 0x40, sha256 = "FULL_BODY_SHA256", handler = "game_input_hook"},
+]
+```
+
+The section, entry, size and full body fingerprint must match discovered code.
+A wrapper cannot overlap a native replacement or an unsupported boundary.
+The generator retains the original `recomp_s...` body and emits a separate thunk
+for both direct calls and registry dispatch. The handler has signature
+`void handler(Runtime *, MipsContext *, RecompFunction original)`. Call the supplied
+`original` pointer to execute the body without re-entering the same wrapper;
+looking up its guest entry again would invoke the wrapper recursively. Calls made
+by the original body still follow normal dispatch and wrapper rules.
+
+Wrapped functions retain `ready` coverage; `coverage.json` lists wrappers separately.
+This is distinct from replacing an entire function. See GoldenEye's `input.c`
+for a scoped adapter.
+
+`include/mouse_input.h` provides a game-independent motion buffer. Host input
+submissions accumulate deltas while replacing held movement state. One selected
+guest update consumes the deltas; later updates retain held movement only.
+Inactive submissions and explicit clearing flush both. Host access occurs while
+guest execution is parked; this is not a concurrent producer/consumer queue.
+`recomp_renderer_mouse_mode` opts into the SDL mouse/keyboard mapping and capture
+policy; each game supplies its own verified gameplay gate and angle adapter.
 
 ## Importing and organizing SDK symbols
 

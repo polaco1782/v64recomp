@@ -11,24 +11,10 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
-static bool boot_retired;
 
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
     return wall_origin ? recomp_game_monotonic() - wall_origin : 0;
-}
-
-static void prepare_call(Runtime *rt, uint32_t address) {
-    /* mainproc has begun on its real OSThread. Retire the synthetic boot
-     * continuation before the allocator can reuse its reserved RAM. */
-    if (!boot_retired && address == BOOT_MAIN_HANDOFF_CALL && recomp_thread_id(rt, 0) == BOOT_MAIN_ID) {
-        const MipsContext *ctx = recomp_thread_context(rt, 0);
-        recomp_game_require(ctx == recomp_thread_context(rt, BOOT_MAIN_THREAD) &&
-                                (uint32_t)mips_reg_ra(ctx) == BOOT_MAIN_HANDOFF_RETURN,
-                            "unexpected Turok 3 boot handoff", address);
-        recomp_thread_destroy(rt, BOOT_BOOT_OBJECT);
-        boot_retired = true;
-    }
 }
 
 static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
@@ -51,7 +37,6 @@ int main(int argc, char **argv) {
                                             recomp_boot_sections, recomp_section_count),
                         "runtime init failed", 0);
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
-    rt.prepare_call = prepare_call;
     rt.page_mapping_changed = acclaim_check_executable_mapping;
     recomp_set_address_resolver(&rt, acclaim_resolve_address);
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
@@ -63,7 +48,6 @@ int main(int argc, char **argv) {
                                        .active_queue = BOOT_ACTIVE_QUEUE,
                                        .running_thread = BOOT_RUNNING_THREAD,
                                        .event_table = BOOT_EVENT_TABLE,
-                                       .idle_thread = BOOT_IDLE_THREAD,
                                        .fpu_fr1 = true};
     RecompPlatformConfig platform = {.vi_period_ticks = 781250,
                                      .vi_clock = BOOT_VI_CLOCK,
@@ -86,8 +70,7 @@ int main(int argc, char **argv) {
         .output_enabled = true, .playback = !options.mute, .task_profile = &turok3_audio_profile};
     audio = recomp_game_audio_create(&rt, &config);
     recomp_game_require(audio != NULL, "Turok 3 audio initialization failed", 0);
-    recomp_thread_create(&rt, BOOT_BOOT_OBJECT, -1, BOOT_ENTRY, 0, BOOT_BOOT_STACK, 0);
-    recomp_thread_start(&rt, BOOT_BOOT_OBJECT);
+    recomp_run_ipl(&rt, BOOT_ENTRY, true);
     uint64_t next_present = recomp_game_monotonic();
     for (uint32_t frame = 0; !options.frames || frame < options.frames; frame++) {
         RecompPad pad = {.connected = true};

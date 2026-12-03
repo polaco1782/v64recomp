@@ -6,10 +6,6 @@ function_wrappers = [
   {section = ".main", vram = 0x8007fc50, size = 0x1c8, sha256 = "d00b2af99c67aa29e160233f4ef29d921f71c7c24797cce931781b2b13e1b095", handler = "nightmare_fov_perspective"},
 ]
 
-# Retire the synthetic IPL thread after transferring to the first OS thread.
-hooks = [
-  {symbol = "osStartThread", vram = 0x80081e70, kind = "replace_function", handler = "recomp_nightmare_start_thread", expected_words = [0x27bdffe0, 0xafb00010, 0x808021, 0xafbf001c, 0xafb20018, 0xc020458, 0xafb10014, 0x96030010]},
-]
 boundaries = [
   {symbol = "func_80080d7c", vram = 0x80080d7c, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x3e09021, 0x3c0a8013]},
   {symbol = "func_80080e6c", vram = 0x80080e6c, kind = "unsupported_function", reason = "Unused libultra privileged internal; public services use native handlers", expected_words = [0x3c05800a, 0x8ca536b0]},
@@ -72,7 +68,6 @@ jump_tables = [
   {pc = 0x800862b4, expected_word = 0x400008, table_vram = 0x80003668, count = 0x9, sha256 = "92e99ad9b03808ecb02205cdf6ae1222e9b2bbc658e8f135f46ea3767c8626d4"},
   {pc = 0x80086720, expected_word = 0x400008, table_vram = 0x80003690, count = 0x8, sha256 = "033a5ac7d29d94cbda1999c1396c8bc1a0603784647c21a3f779804163011b54"},
   {pc = 0x8008db3c, expected_word = 0x400008, table_vram = 0x80003700, count = 0x7, sha256 = "6a5d712188c199a1ec9281cd8785ae97d32c5347ce988aa84825ce06842f923f"},
-  {pc = 0x8008e854, expected_word = 0x400008, table_vram = 0x80003720, count = 0x18, sha256 = "b89e1faf717ea35bdabc5d4ad71bc00b241a203cda793c36e2c1071567a1d33b"},
   {pc = 0x800917e0, expected_word = 0x400008, table_vram = 0x800037b8, count = 0x54, sha256 = "4d9c52fa76da214a836a9cdbf0add5987120ec2c031736a0942be6cb33142adf"},
   {pc = 0x80093518, expected_word = 0x400008, table_vram = 0x80003980, count = 0x7, sha256 = "a5717188a530f8ceb990e04acb3f593e3096cd6b6c840d047b84fa52749a8804"},
 ]

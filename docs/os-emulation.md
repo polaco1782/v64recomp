@@ -1,19 +1,38 @@
 # OS emulation and native calls
 
-N64 games include statically linked **libultra** routines for threads, message
-queues, timers and hardware access. Compiling their MIPS instructions for the
-host preserves instruction semantics; their expected environment still needs
-an implementation. Linux does not supply N64 exception handlers, CPU control
-registers, interrupt sources, memory-mapped devices or RSP/RDP processors.
-The shared runtime implements the OS and device behavior that the translated
-game uses, including blocking, completion messages and guest-visible state.
+N64 games statically link **libultra** into the cartridge. A game calling
+`osRecvMesg` jumps to its linked guest address. During generation,
+v64recomp binds that address to a shared C implementation when the linked SDK
+body matches a checked signature. This applies to public calls and their
+private helpers, including interrupt-mask changes, queue access and raw DMA.
+Game code can also call those helpers directly.
 
-This is **high-level emulation** at verified OS/library boundaries. A recognized
-guest function is bound to a native C handler such as `recomp_os_recv_mesg`.
-The handler receives `Runtime *` and `MipsContext *`, reads arguments from the
-guest registers and stack, accesses guest RAM through checked helpers, and
-writes results back using the MIPS calling convention. Guest addresses and
-libultra structures remain meaningful to the original game code.
+The handler reads arguments from registers in `MipsContext` and from the
+guest stack in RDRAM through `Runtime`. It updates the original guest
+structures and returns results using the MIPS calling convention.
+When the SDK uses a linked global or callback, the
+generator can pass its verified address or callable entry to the handler.
+Threads, queues, device registers and interrupt delivery live in the shared
+runtime. For example, a raw SI DMA issued through libultra and one started by
+a translated store to an SI register use the same busy flag and completion
+event. [Binding rules](native-hooks.md#native-replacements) · [SI implementation](../runtime/os/io.c)
+
+## Coverage of the retail ROMs
+
+The December 2026 audit of direct `jal` calls in the 24 retail Release profiles
+found **zero confirmed live SDK calls awaiting migration**. The shared catalog
+resolved 272 SDK and library names at 2,833 ROM locations. The audit identified
+39 dormant copies of timer, privileged scheduler and 64DD routines. At 419
+other locations, the SDK-like instruction pattern belonged to unrelated code
+or its identity was unproven. Indirect dispatch and each new ROM revision
+require their own review.
+
+GoldenEye retains one game-specific libultra override. All 36 direct
+`osRecvMesg` call sites use ordinary shared queue delivery. At the interrupt
+queue receive in `__scMain`, a private message also wakes the ROM scheduler
+to submit graphics between retraces. The priority-30 scheduler starts the
+task and records its SP/DP ownership before processing the next completion.
+[GoldenEye scheduler behavior](../games/goldeneye-us/README.md#performance-investigation)
 
 ## What runs natively
 
@@ -34,8 +53,14 @@ services cover these groups:
 
 The checked `osCreateScheduler` in Nightmare Creatures initializes the SDK
 queues, registers retrace and task events, and starts the original scheduler
-worker through the game's thread-start hook. The scheduler's client-list calls
+worker through the shared thread service. The scheduler's client-list calls
 in Nightmare Creatures and Duke Nukem 64 preserve the SDK interrupt-mask calls.
+`osScGetCmdQ` returns the embedded command queue used by audio and graphics
+task submitters. Zelda's fault displays and Nightmare Creatures' debugger read the
+SDK's active-thread list through `__osGetActiveQueue`. GoldenEye's fault handler
+uses `__osEnqueueThread` to put a thread back on the run queue after loading its
+missing page. The shared implementation preserves priority order and the SDK's
+queue back-pointer, which the scheduler observes when it resumes the thread.
 
 Direct CPU reads through the cartridge aliases at `0x90000000` and
 `0xb0000000` read big-endian bytes from the attached ROM image. The shared
@@ -51,7 +76,7 @@ descriptor for game-specific recognition and a descriptor with physical
 pointers for the compiled RSP program. A later TLB change cannot redirect
 these transfers.
 
-The checked `__osProbeTLB` returns the physical address of a valid page in
+The shared `__osProbeTLB` handler returns the physical address of a valid page in
 the current address space. Global mappings match every ASID. A miss or an
 invalid half returns `-1`. `osVirtualToPhysical` also handles direct aliases
 and can resolve addresses through a port's pager. The standard `osMapTLB`
@@ -59,18 +84,38 @@ takes an ASID or `-1` for a global mapping. The SN64 version in Shadow Man,
 Turok 2 and Turok 3 takes the EntryLo global, valid and dirty bits instead.
 CPU stores check the dirty bit. DMA translates its starting address and then
 uses the physical bus.
-Conker and Perfect Dark share a range invalidator that visits slots from the
+Conker and Perfect Dark execute a range invalidation loop that visits slots from the
 high index down through the low index and preserves the active EntryHi.
-The SDK invalidation loop that starts at index 30 preserves slot 31 for RDB.
+The two checked `osUnmapTLBAll` variants clear slots 30 through 0 or 31
+through 1. The former reserves slot 31 for RDB. Both preserve EntryHi and
+leave the last written slot in Index.
 [Nintendo R4300 definitions](https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/header/R4300.htm)
 
-Conker and GoldenEye run their original instructions to reserve two wired
-TLB slots and clear the Context page-table base. Translated word transfers
-also support EntryHi, including ASID changes. On a GoldenEye page refill the
-runtime records the faulting virtual page in Context and EntryHi and selects
-an unwired slot. Replacement advances once per native refill.
+Conker, GoldenEye and Perfect Dark run their original boot TLB writes.
+The shared CPU implements TLB probes and indexed reads and writes with separate physical
+frames, validity and write permissions for the even and odd pages. GoldenEye
+leaves its odd 4 MiB page invalid. Conker and Perfect Dark map both halves.
+[VR4300 TLB entry format](https://hack64.net/docs/VR43XX.pdf#page=145)
+
+Conker and GoldenEye run their original instructions to reserve two wired TLB
+slots and clear the Context page-table base. Translated word transfers also
+support EntryHi, including ASID changes.
+
+GoldenEye copies its 19-instruction refill routine to `0x80000000`. On a TLB
+miss the runtime sets BadVAddr, Context and EntryHi, verifies the installed
+instructions, and runs their translation. The routine reads the guest page table
+and writes PageMask and both EntryLo registers. Its `TLBWR` installs the pair in
+an unwired slot and `ERET` retries the original access. Replacement advances
+once per `TLBWR`. The hardware Random register advances with each executed
+instruction. [VR4300 Random register](https://hack64.net/docs/VR43XX.pdf#page=147)
 [VR4300 Wired register](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=150)
-[VR4300 Context register](https://n64dev.org/p/U10504EJ7V0UMJ1.pdf#page=163)
+
+An invalid page stops the current guest thread and posts `OS_EVENT_FAULT`.
+GoldenEye's original fault worker evicts a cache slot, requests an 8 KiB PI
+DMA, updates the page table, and puts the thread back on the SDK run queue.
+Shadow Man, Turok 2 and Turok 3 use the same fault delivery for their asset
+pagers. Translated code can read the faulting virtual address with
+`MFC0 BadVAddr`. [VR4300 exception registers](https://hack64.net/docs/VR43XX.pdf#page=163)
 
 Resident Evil 2 and The World Is Not Enough run the same translated cache
 allocation loop. Each iteration resolves one 16-byte RAM line, including
@@ -80,8 +125,9 @@ the address returned in `v0`. The coherent RAM backend needs no cache fill.
 
 The SDK development-port mapper `osMapTLBRdb` uses `recomp_os_skip`.
 Guest TLB queries still read the mappings installed by the game.
-`__osGetTLBHi` returns the selected slot's virtual tag and ASID, including the
-SDK's `0x80000000` tag after invalidation. Its indexed read also makes that
+GoldenEye uses the shared `__osGetTLBHi` handler to read the selected
+slot's virtual tag and ASID, including the SDK's `0x80000000` tag after
+invalidation. Its indexed read also makes that
 ASID current, so subsequent probes and cached RAM accesses use it.
 
 Ocarina of Time’s two checked regional 64DD manager entries return
@@ -98,18 +144,33 @@ completion messages. The ASIC reset uses the checked PI word-write service.
 The checked interrupt registration stores the SDK's handler and stack in its
 guest table under the native interrupt mask.
 
-Ordinary game logic, including movement, physics, AI and command-list
-construction, remains compiled from the ROM. GLES runs the recompiled graphics microcode.
-Audio tasks run the recompiled synthesis microcode. AI forwards the resulting PCM to SDL. Game-specific adapters handle custom startup, paging,
-graphics extensions and overlay relocation. Device and task coverage remains
-specific to each port; see [game support](status.md).
+The shared IPL runner executes each retail cartridge's entry with no current
+guest thread. The ROM sets its own stack, creates its first `OSThread` and
+calls the shared `osStartThread`. The host scheduler then dispatches that
+thread, including a first thread at priority zero. [Boot and scheduling](threading.md)
 
-The checked EEPROM variants in GoldenEye, Perfect Dark and Duke Nukem:
-Zero Hour use the native SI transfer service. They retain their SDK packet
-helpers and completion waits. GoldenEye and Duke Nukem 64 use native hooks
+Movement, physics, AI and command-list construction run from translated ROM
+code. Graphics and audio tasks use their compiled RSP programs. Game adapters
+supply cartridge-specific loading, overlay relocation and gameplay extensions.
+Device and task coverage depends on the port. [Game support](status.md)
+
+The shared SDK EEPROM routines build packets in guest PIF memory, start DMA
+through the linked `__osSiRawStartDma` and consume completions on the caller’s
+SI queue. The Joybus device handles the eight-byte transfer, busy status and
+persistence. Bulk transfers advance by a whole block, including a final partial
+byte count. After each successful block, writes wait on the SDK timer queue.
+GoldenEye and Super Mario 64 also wait after reads. Their timer delays and
+Banjo-Kazooie’s write delay use the guest `osClockRate`. The shared
+`osContInit` creates the timer queue at its linked guest address.
+
+GoldenEye and Super Mario 64 report either EEPROM capacity as present with
+probe result 1. Their block routines require a 4 Kbit device. Perfect Dark,
+Conker, TWINE and Duke Nukem: Zero Hour return 1 for 4 Kbit and 2 for 16 Kbit.
+Banjo-Kazooie queries status twice before writes and lets block 64 reach the
+Joybus device on a 4 Kbit cartridge.
+GoldenEye, Super Mario 64 and Duke Nukem 64 use native hooks
 for the SDK’s SI access queue. Duke Nukem 64’s release waits for space when
-the queue already holds a token. Zero Hour’s long writes also preserve the
-SDK’s per-block timer delay.
+the queue already holds a token.
 
 The native PI manager initializes the SDK's single-token access queue when
 its initialization flag is clear. Programmed I/O and managed DMA share this
@@ -120,20 +181,26 @@ the manager retains the request it already accepted.
 
 ## FlashRAM saves
 
-Majora's Mask runs its original save worker against shared libultra handlers
+Majora's Mask runs its translated save worker against shared libultra handlers
 for identification, array reads, status, chip and sector erasure, write-buffer
-DMA and page programming. The generator checks each SDK body and its linked
-callees against the cartridge.
+DMA and page programming. For `osFlashWriteBuffer`, the generator checks the
+linked `osEPiWriteIo` and `osEPiStartDma` callees and extracts the guest
+FlashRAM handle. To select buffer mode, `osEPiWriteIo` takes the SDK token
+through `__osPiGetAccess`, issues the command through `__osEPiRawWriteIo`
+and returns the token through `__osPiRelAccess`. The FlashRAM handler then
+fills the caller's `OSIoMesg` and submits a 128-byte write DMA. The shared PI
+manager loads the device buffer and posts the message to the caller's
+completion queue. The worker issues `osFlashWriteArray` separately to program
+the page and poll its status. [FlashRAM SDK and device implementation](../runtime/os/flash.c) · [PI manager](../runtime/os/pi.c)
 
 Array reads use the shared PI queue. Reads crossing a bank consume the
 intermediate completions and leave the final message for the caller. A
 zero-page read posts one completion without accessing the data buffer.
 
-PI write DMA loads a 128-byte staging buffer. Programming clears bits in the
-selected page. An erase restores a 16 KiB sector or the whole 128 KiB chip to
-`0xff`. Each completed command updates the save image atomically. A failed
-host write leaves the previous image intact and clears the operation's success
-bit in the status register.
+Programming clears bits in the selected page. An erase restores a 16 KiB
+sector or the whole 128 KiB chip to `0xff`. Each completed erase or program
+updates the save image atomically. A failed host write leaves the previous
+image intact and clears the operation's success bit in the status register.
 
 The device models an MX29L1100 with an 85 ms erase and a 3.5 ms page program
 measured on the guest clock. Blocking SDK calls poll using guest timers and
@@ -204,8 +271,8 @@ Checked `__osGetId`, `__osCheckPackId`, `__osRepairPackId`, and `osPfsRepairId`
 variants use native ID recovery across 15 games. Recovery looks for valid
 checksums in backup blocks 3, 4, and 6, in that order, and updates the other
 copies in one save. If every copy is damaged, the SDK's rebuild path uses the
-guest counter and the known single-bank layout to construct a new ID. It
-updates the four copies and the bank probe marker together. The filesystem
+guest counter and the known single-bank layout to construct a new ID. The single-bank Controller Pak maps SRAM bank probes to the same 32 KiB. Repair
+updates the four ID copies and the probe marker together. The filesystem
 handle receives the recovered ID, label, and layout.
 
 Perfect Dark, The World Is Not Enough, and Duke Nukem: Zero Hour also bind
@@ -222,8 +289,10 @@ controller polling limit set by `osContSetCh`.
 The [SDK file API](https://ultra64.ca/files/documentation/online-manuals/man-v5-2/allman52/n64man/os/osPfsReadWriteFile.htm)
 uses 32-byte transfers within allocated notes. Only single-bank Controller
 Paks are supported. Initialization can restore a valid backup ID after it
-validates the directory and inode copies. An image with no valid ID or with
-an inconsistent filesystem returns the corresponding error at mount.
+validates the directory and inode copies. The 1080° SDK initializer tries the backup IDs and returns the ID error when
+all four are damaged. After it recovers the ID and reads the label, it runs
+the filesystem checker and records the initialized and corruption flags.
+Other mount variants report inconsistent filesystems to their caller.
 
 Perfect Dark and The World Is Not Enough probe for a Transfer Pak through the
 native accessory service. A probe returns `PFS_ERR_NOPACK` for an empty slot
@@ -241,7 +310,7 @@ or removal. Debug input replays keep live accessory changes disabled.
 
 Majora's Mask's checked voice setup, gain, dictionary commands, word validation
 and recognition results use native hooks. The block transfers and channel reset
-use the native SI service, retaining the SDK's access queue, completion
+use the linked SDK DMA routine and shared SI registers, retaining the access queue, completion
 messages, packet cache, CRC checks and retries. The voice probe returns the SDK
 device-mismatch error for an ordinary controller and the no-controller error
 for an empty port. Speech recognition requires a Voice Recognition Unit backend.
@@ -276,17 +345,22 @@ bits preserves the CPU interrupt-enable bit and the RCP interrupt line, as the
 linked SDK bodies do. `osSetIntMask` reads the same SDK mask when its caller
 changes the active CPU and RCP masks.
 
-The checked Status readers and writers use the active guest's CPU interrupt
-mask and interrupt-enable bit. Status writes accept kernel execution with
+Native `__osGetSR` and translated `MFC0 Status` read the active guest's CPU interrupt mask,
+interrupt-enable bit, coprocessor enables and floating-point register mode.
+The SDK Status writer accepts kernel execution with
 CU1 enabled and the port's configured floating-point register layout.
-Conker supplies its original boot Status before the SDK runs. The checked
-FCR31 routines share the same control and exception handling as translated
-floating-point instructions. [NEC VR4300 programmer's manual](https://hack64.net/docs/VR43XX.pdf#page=166)
+Conker supplies its original boot Status before the SDK runs. The native FCR31
+accessors share control and exception state with guest floating-point
+instructions. The setter returns the previous register value.
+[NEC VR4300 programmer's manual](https://hack64.net/docs/VR43XX.pdf#page=166)
 
-The checked Count and Compare routines use the native clock. A match posts
+The native Count and Compare accessors share the register state used by
+translated CP0 instructions. A Count write changes the 32-bit counter and preserves a pending
+match. Writing Compare clears the pending match and schedules the next one,
+including across a counter wrap. A match posts
 `OS_EVENT_COUNTER` when guest interrupts and the counter interrupt mask
-allow delivery. Writing Compare clears a pending match. `__osSetTimerIntr`
-records Count in the linked SDK timer counter before arming Compare. The
+allow delivery. The native `__osSetTimerIntr` records Count in the
+linked SDK timer counter before arming Compare. The
 Majora's Mask and The World Is Not Enough variants apply their SDK's
 468-tick minimum to short delays. Native `osSetTimer` deadlines use the
 monotonic clock independently of Count writes.
@@ -321,8 +395,11 @@ displays.
 The checked `__osSpRawStartDma` transfers between the retained SP banks and
 physical RDRAM on the owner thread. It translates the initial CPU address once
 and uses the SP's eight-byte alignment and bank wrapping. It returns `-1` when
-the interface is busy. Ports that use this call retain DMEM and IMEM after
-compiled tasks. Nightmare Creatures also exposes raw SP word reads and writes
+the interface is busy. CPU word loads and stores in either direct-mapped
+segment access the same DMEM and IMEM banks as SDK raw SP I/O and DMA.
+Compiled tasks start with those bank contents, overlay their descriptor and
+bootstrap, and return their final bytes for the next CPU or SP access.
+Nightmare Creatures also exposes raw SP word reads and writes
 to both banks, the control registers and the PC. A raw IMEM upload preserves
 its bytes for readback. Execution requires compiled instructions.
 [SGI RSP Programmer's Guide](https://ultra64.ca/files/documentation/silicon-graphics/SGI_Nintendo_64_RSP_Programmers_Guide.pdf#page=143)
@@ -335,7 +412,12 @@ For calls with a result, the fingerprint's `skip_return` sets the guest return
 value. Register queries return zero, and `__osRdbSend` returns the byte count
 from `a1` so SDK send loops can finish. Both games skip the RMON word-send
 and flush routines. Nightmare Creatures also skips the data and fault packet
-routines. Super Mario 64 skips its kernel debugger packet handler.
+routines, packet-header and reply sends, and debugger thread and exception
+queries. The disabled branch-target query returns `-1` and the thread-status
+query returns `-2`, the SDK results for an unknown branch and missing thread.
+Super Mario 64 skips its kernel debugger packet handler. GoldenEye's
+retail `rmonMain` also uses the skip handler. Its two-instruction return stub
+is identified by ROM, section and address.
 The checked CPU watch-register setters also use `recomp_os_skip`. The SDK
 WatchLo query reports zero for the disabled watchpoint.
 The shared `osSetEventMesg` ignores RDB event registrations 15 through 22.
@@ -348,12 +430,12 @@ progress does not determine guest AI completion.
 
 ## How replacements are selected
 
-[`tools/symbols.json`](../tools/symbols.json) records known SDK/library
-bodies. Discovery scans the configured ROM regions, uses instruction prefixes
-to find candidates, and requires a **complete-body SHA-256 match** before
-binding a shared handler. Explicit game-profile hooks take precedence for
-custom behavior. Unrecognized routines follow the normal translation path;
-unsupported instructions or device operations fail explicitly.
+Discovery scans the prepared executable regions for each signature's
+instruction prefix, checks the complete linked body against its SHA-256 and
+applies the signature's location and callee checks. An unrecognized body
+follows ordinary MIPS discovery and translation. Unsupported instructions or
+device operations report the failure at the guest address.
+[Shared symbol database](../tools/symbols.json) · [Native resolver](../tools/native_hooks.py)
 
 When a native target is known and uniquely registered, generated code can call
 its handler directly while retaining loaded-section validation and the game's

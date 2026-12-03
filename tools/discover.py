@@ -11,7 +11,7 @@ import sys
 from common import RecompError, load_profile, load_rom, validate_recomp_prefix, write_json, shared_return_delay_slot
 from code_inventory import load_inventory, load_entry_inventory, complete_code
 from emit import constant_condition, decode, target
-from native_hooks import classify_native_bodies, resolve_native_hooks
+from native_hooks import classify_native_bodies, resolve_native_hooks, translated_entries
 from metadata_candidates import (counted_record_calls, fixed_callback_stores, indexed_call_tables, indirect_parameter_uses, initializer_callback_stores,
                                  materialized_entries, preserves_stack_words, section_pages, shared_entry_slots,
                                  visible_shared_slots)
@@ -307,6 +307,18 @@ def discover(rom: bytes, profile: dict) -> dict:
         # are deliberately excluded from translated-callee dataflow analysis.
         if hook.get('catalog_body_size') and hook.get('handler') == 'recomp_os_create_thread':
             native_callbacks[key] = {6:hook['handler']}
+    sdk_entries = translated_entries(rom, sections, game.get('rom_sha1'))
+    sdk_counts = Counter(sdk_entries.values())
+    for (sid, address), symbol in sdk_entries.items():
+        if (sid, address) in replacements:
+            continue
+        if sdk_counts[symbol] > 1:
+            symbol = f'{symbol}_s{sid}_{address:08x}'
+        if (sid, address) in entries:
+            if entries[sid, address]['name'] != symbol:
+                entries[sid, address].setdefault('aliases', []).append(symbol)
+        else:
+            add_entry(address, symbol, 'sdk-entry', sid)
     transfers_by_section = {}
     table_transfers = []
     partial_call_targets = {}
@@ -651,7 +663,7 @@ def discover(rom: bytes, profile: dict) -> dict:
         addresses = sorted(visited)
         size = addresses[-1] + 4 - start
         offset = section['rom_offset'] + start - section['vram']
-        result = dict(name=entries[key]['name'], aliases=[], section=section_id, vram=start, size=size,
+        result = dict(name=entries[key]['name'], aliases=entries[key].get('aliases', []), section=section_id, vram=start, size=size,
                     rom_offset=offset, sha256=hashlib.sha256(rom[offset:offset + size]).hexdigest(),
                     size_source='rom-control-flow', origin=entries[key]['origin'],
                     instruction_addresses=addresses, discovery_errors=errors,
