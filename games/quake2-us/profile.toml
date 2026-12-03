@@ -147,6 +147,8 @@ bindings = [
   {name = "intermission", value = 0x8008e890, kind = "address", pcs = [0x8002b84c, 0x8002b850], words = [0x3c028009, 0x8c42e890]},
   {name = "clients", value = 0x80087b18, kind = "address", pcs = [0x80024dd0, 0x80024dd4], words = [0x3c038008, 0x8c637b18]},
   {name = "entities", value = 0x800886ec, kind = "address", pcs = [0x80034054, 0x80034058], words = [0x3c128009, 0x8e5286ec]},
+  {name = "control_map", value = 0x800779e0, kind = "address", pcs = [0x80024f88, 0x80024f8c], words = [0x3c038007, 0x246379e0]},
+  {name = "first_axis", value = 0x34, kind = "immediate", pcs = [0x800250dc], words = [0x8ea20034]},
   {name = "autorun", value = 0x8008e440, kind = "address", pcs = [0x80024b74, 0x80024b78], words = [0x3c038009, 0x8c63e440]},
   {name = "client_size", value = 0x364, kind = "immediate", pcs = [0x800341f8], words = [0x24630364]},
   {name = "entity_size", value = 0x224, kind = "immediate", pcs = [0x80034110], words = [0x26100224]},

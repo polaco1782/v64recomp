@@ -30,7 +30,17 @@ low passages, as in the original game.
 
 Menus, pause, warps, training overlays, attract demos, dead players and cinematic
 cameras use native input.
-When capture is released, the previous controller remap is retained: arrows/left
+The Deck launcher enables `RECOMP_TUROK_GAMEPAD=1` and disables mouse
+capture. In live gameplay, the right stick drives the native look stick. The
+left stick supplies proportional travel to the movement action queries. At
+`0x800561f8` and `0x80056bbc`, the ROM distinguishes a digital press (−1)
+from positive analog forward or sideways travel. Physical C-buttons can still
+activate the original digital actions. Menus receive the normal left stick.
+Debug and Release virtual-controller checks returned travel of 0, 12, 35, 57
+and 80 at the movement action hooks while the right stick aimed independently.
+Set `RECOMP_TUROK_GAMEPAD=0` to use the previous controller remap.
+
+With both mouse capture and Deck mode off, the previous controller remap applies: arrows/left
 stick move forward/back and turn, I/K/right-stick vertical look, J/L/right-stick
 horizontal strafe. Debug controller replay disables mouse injection and retains
 original N64 pad semantics.

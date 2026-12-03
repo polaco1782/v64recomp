@@ -34,7 +34,8 @@ static bool set_rumble(void *userdata, uint32_t device, bool enabled) {
     if (!enabled)
         input->rumbling = false; /* A failed stop must not renew the effect. */
     input->rumble_refresh = SDL_GetTicks() + 120;
-    if (SDL_GameControllerRumble(input->controller, enabled ? UINT16_MAX : 0, 0, enabled ? 250 : 0) < 0)
+    Uint16 strength = enabled ? UINT16_MAX : 0;
+    if (SDL_GameControllerRumble(input->controller, strength, strength, enabled ? 250 : 0) < 0)
         return false;
     input->rumbling = enabled;
     return true;
@@ -133,7 +134,7 @@ void recomp_input_keyboard_stick(RecompPad *pad, const uint8_t *keys, bool arrow
     bool right =
         (!arrows_are_c_buttons && keys[SDL_SCANCODE_RIGHT]) || ((wasd || arrows_are_c_buttons) && keys[SDL_SCANCODE_D]);
     const int x = right - left, y = up - down;
-    const int travel = wasd && x && y ? 56 : 80;
+    const int travel = x && y ? 56 : RECOMP_STICK_MAX;
     pad->stick_x = (int8_t)(x * travel);
     pad->stick_y = (int8_t)(y * travel);
 }
@@ -151,7 +152,7 @@ void recomp_input_poll(RecompInput *input, RecompPad *pad, RecompCameraStick *ca
         set_rumble(input, rumble_device(input), true);
     pad->connected = true;
 
-    const struct {
+    static const struct {
         SDL_GameControllerButton source;
         uint16_t target;
     } bindings[] = {{SDL_CONTROLLER_BUTTON_A, 0x8000},
@@ -192,7 +193,7 @@ void recomp_input_poll(RecompInput *input, RecompPad *pad, RecompCameraStick *ca
      * travel continuously. Use a nominal 80-unit radius like keyboard input;
      * diagonal magnitude stays within rounding error of the same range. */
     RecompCameraStick left = stick(input, SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY);
-    int sx = (int)lroundf(80.0f * left.x), sy = (int)lroundf(-80.0f * left.y);
+    int sx = recomp_stick_axis(left.x), sy = recomp_stick_axis(-left.y);
     if (sx * sx + sy * sy > pad->stick_x * pad->stick_x + pad->stick_y * pad->stick_y) {
         pad->stick_x = (int8_t)sx;
         pad->stick_y = (int8_t)sy;

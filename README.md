@@ -163,7 +163,9 @@ v64recomp - N64 → Apply Layout**. Launch through Steam so the layout is active
 You can also start with Steam's built-in **Gamepad** template.
 
 The preset keeps analog movement and adds convenient C-button shortcuts on the
-right trackpad and rear buttons. In the **Ocarina of Time Deck package**, the
+right trackpad and rear buttons. In GoldenEye, Duke Nukem 64, Quake 64, Quake II
+and Turok, the left stick walks and strafes proportionally and the right stick
+turns and looks. In the **Ocarina of Time Deck package**, the
 left stick moves Link, the right stick positions the normal follow camera, and
 the D-pad handles C-buttons, including ocarina notes. A/X are action/sword, the
 left trigger targets, and the right trigger or bumper raises the shield.
@@ -345,7 +347,7 @@ Keep these shortcuts handy while you play:
 
 | Key | What it does |
 | --- | --- |
-| **F1** | Plug or unplug the Rumble Pak on port 1. Works with keyboard or gamepad. |
+| **F1** or **hold R5 for 0.75 seconds** with the Deck's **v64recomp - N64** layout | Plug or unplug the Rumble Pak on port 1. |
 | **F7** | Toggle widescreen expansion (GLES3: only with a game-specific aspect hook, in supported scenes). |
 | **F8** | Open the desktop texture editor. |
 | **F6** | Cycle through the four-panel overview, four-panel dual-texture inspector, each diagnostic fullscreen, and the final frame. |

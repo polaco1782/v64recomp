@@ -17,7 +17,10 @@ Default [WASD/mouse controls](controller.md) provide native movement, direct
 mouse look, left-click fire, Space/right-click jump and wheel weapon cycling.
 Tab pauses; Escape releases the mouse and F4 recaptures. Menus, inactive
 gameplay and multiplayer retain original controls. Mouse sensitivity/inversion
-use the shared settings; `RECOMP_QUAKE_MOUSE=0` restores the original mapping.
+use the shared settings. The Steam Deck package enables dual-stick controls:
+the left stick walks and strafes proportionally, and the right stick turns and
+looks. Quake's sensitivity, invert-look setting and button bindings still apply.
+Set `RECOMP_QUAKE_GAMEPAD=0` and `RECOMP_QUAKE_MOUSE=0` for the original mapping.
 
 Keypad `+` / `-` adjusts horizontal FOV live from the original **90 degrees** to
 **140 degrees**, one degree per keydown with hold-to-repeat. Each launch starts
@@ -46,9 +49,9 @@ polygon at `+0x24`, texture mapping at `+0x28` and lightmap at `+0x2c`.
 
 The [controller and camera guide](controller.md) records exact ROM addresses,
 ABI/field evidence, input timing and visibility behavior. ROM discovery and
-translation evidence passed with all originals retained. No standalone tests
-were added. The MSVC Debug build compiles and links; Release and gameplay
-acceptance remain pending. The game was not launched.
+translation evidence passed with all originals retained. Linux Debug and Release
+checks exercised both sticks through the translated controller dispatcher,
+including simultaneous movement and aim, inversion and native button actions.
 
 `main.c` contains the shared entry point and lifecycle for Debug and Release.
 Headers, adapters, `generate.py`, `profile.toml`, inventories and maintained

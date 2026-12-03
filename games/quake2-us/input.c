@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool enabled;
+static bool enabled, gamepad_enabled, gamepad_active;
+static int8_t move_x, move_y;
 static uint32_t current_client;
 static double sensitivity, vertical;
 static RecompMouseBuffer mouse;
@@ -30,10 +31,6 @@ static void write_float(Runtime *rt, uint32_t address, float value) {
     recomp_store32(rt, address, bits);
 }
 
-bool quake2_input_enabled(void) {
-    return enabled;
-}
-
 bool quake2_world_playable(Runtime *rt) {
     if (recomp_load32(rt, Q2_INPUT_PHASE) != 1 || recomp_load32(rt, Q2_INPUT_MODE) == 2 ||
         recomp_load32(rt, Q2_INPUT_PLAYER_COUNT) != 1 || recomp_load32(rt, Q2_INPUT_INTERMISSION))
@@ -48,17 +45,20 @@ bool quake2_world_playable(Runtime *rt) {
            !(recomp_load32(rt, entity + Q2_INPUT_ENTITY_MOVE_FLAGS) & 0x2000);
 }
 
-bool quake2_input_playable(Runtime *rt) {
-    return enabled && quake2_world_playable(rt);
+static bool input_playable(Runtime *rt) {
+    return (enabled || gamepad_enabled) && quake2_world_playable(rt);
 }
 
 void quake2_input_init(void (*poll)(Runtime *, void *)) {
     poll_live_input = poll;
     const char *setting = getenv("RECOMP_QUAKE2_MOUSE");
     enabled = !setting || strcmp(setting, "0");
+    setting = getenv("RECOMP_QUAKE2_GAMEPAD");
+    gamepad_enabled = setting && !strcmp(setting, "1");
+    gamepad_active = false;
 #ifdef RECOMP_DEBUG
     if (recomp_game_replaying())
-        enabled = false;
+        enabled = gamepad_enabled = false;
 #endif
     sensitivity = 0.08;
     setting = getenv("RECOMP_MOUSE_SENSITIVITY");
@@ -74,37 +74,86 @@ void quake2_input_init(void (*poll)(Runtime *, void *)) {
     recomp_mouse_clear(&mouse);
 }
 
-void quake2_input_submit(RecompMouseFrame frame) {
+bool quake2_input_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
+    bool live = input_playable(rt);
+    gamepad_active = false;
+    recomp_renderer_mouse_mode(renderer, enabled, enabled && live);
+    recomp_renderer_gamepad_camera_mode(renderer, gamepad_enabled && live);
+    if (!recomp_renderer_input(renderer, pad)) {
+        recomp_mouse_clear(&mouse);
+        return false;
+    }
+    RecompMouseFrame frame = recomp_renderer_mouse_frame(renderer);
     recomp_mouse_submit(&mouse, frame);
+    RecompCameraStick look = recomp_renderer_camera_stick(renderer);
+    if (gamepad_enabled && live && look.active && !frame.active) {
+        gamepad_active = true;
+        move_x = pad->stick_x;
+        move_y = pad->stick_y;
+        pad->stick_x = recomp_stick_axis(look.x);
+        pad->stick_y = recomp_stick_axis(look.y);
+    }
+    return true;
 }
 
 void quake2_input_dispatch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t previous = current_client;
     current_client = 0;
-    if ((uint32_t)mips_reg_ra(ctx) == Q2_INPUT_DISPATCH_RETURN && quake2_input_playable(rt) &&
+    if ((uint32_t)mips_reg_ra(ctx) == Q2_INPUT_DISPATCH_RETURN && input_playable(rt) &&
         (uint32_t)mips_reg_a0(ctx) == recomp_load32(rt, Q2_INPUT_CLIENTS))
         current_client = (uint32_t)mips_reg_a0(ctx);
     else
         recomp_mouse_clear(&mouse);
+
+    if (current_client && gamepad_enabled && poll_live_input)
+        recomp_on_host(rt, poll_live_input, NULL);
+    // The dispatcher reads these four consecutive bindings before calling the
+    // command builder. Keep saved button bindings and native aim sensitivity.
+    bool dual = current_client && gamepad_active;
+    const uint32_t look_actions[] = {8, 7, 5, 6};
+    uint32_t saved[4];
+    if (dual) {
+        for (unsigned i = 0; i < 4; i++) {
+            uint32_t slot = Q2_INPUT_CONTROL_MAP + Q2_INPUT_FIRST_AXIS + i * 4;
+            saved[i] = recomp_load32(rt, slot);
+            recomp_store32(rt, slot, look_actions[i]);
+        }
+    }
     original(rt, ctx);
-    // Start/pause can bypass command construction. Never carry motion through it.
-    if (!quake2_input_playable(rt))
+    if (dual)
+        for (unsigned i = 0; i < 4; i++)
+            recomp_store32(rt, Q2_INPUT_CONTROL_MAP + Q2_INPUT_FIRST_AXIS + i * 4, saved[i]);
+    if (!input_playable(rt))
         recomp_mouse_clear(&mouse);
     current_client = previous;
+}
+
+static void add_move(Runtime *rt, uint32_t field, int axis, int speed) {
+    int movement = (int32_t)recomp_load32(rt, field) + axis * speed / RECOMP_STICK_MAX;
+    recomp_store32(rt, field, (uint32_t)(movement < -speed ? -speed : movement > speed ? speed : movement));
 }
 
 void quake2_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t command = (uint32_t)mips_reg_a0(ctx);
     if (!current_client || command != current_client + Q2_INPUT_COMMAND ||
-        (uint32_t)mips_reg_ra(ctx) != Q2_INPUT_COMMAND_RETURN || !quake2_input_playable(rt)) {
+        (uint32_t)mips_reg_ra(ctx) != Q2_INPUT_COMMAND_RETURN || !input_playable(rt)) {
         recomp_mouse_clear(&mouse);
         original(rt, ctx);
+        return;
+    }
+    if (gamepad_active) {
+        original(rt, ctx);
+        bool speed_button = (recomp_load32(rt, command + Q2_INPUT_HELD) & 0x40) != 0;
+        bool autorun = recomp_load32(rt, Q2_INPUT_AUTORUN) != 0;
+        int speed = speed_button != autorun ? 400 : 200;
+        add_move(rt, command + Q2_INPUT_FORWARD, move_y, speed);
+        add_move(rt, command + Q2_INPUT_SIDE, move_x, speed);
         return;
     }
     /* Guest commands can run during both drain() and frame pacing. Sampling
      * only at presentation boundaries delivers one lump of motion followed
      * by empty commands when a slower frame spans several guest updates. */
-    if (poll_live_input)
+    if (!gamepad_enabled && poll_live_input)
         recomp_on_host(rt, poll_live_input, NULL);
     RecompMouseFrame frame = recomp_mouse_consume(&mouse);
     if (!frame.active) {

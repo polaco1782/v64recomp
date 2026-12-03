@@ -22,12 +22,18 @@ GLIBC_VERSION = re.compile(r"\bGLIBC_(\d+(?:\.\d+)+)\b")
 CXX_VERSION = re.compile(r"\bGLIBCXX_(\d+(?:\.\d+)+)\b")
 ROOT = Path(__file__).resolve().parents[2]
 GAMEPAD_DEFAULTS = {
+    "banjo-kazooie-us": {"RECOMP_BANJO_MOUSE": "0"},
+    "doom64-us": {"RECOMP_DOOM64_MOUSE": "0"},
+    "mm-us": {"RECOMP_MM_MOUSE": "0"},
+    "sm64-us": {"RECOMP_SM64_MOUSE": "0"},
+    "turok2-us": {"RECOMP_TUROK_MOUSE": "0"},
+    "turok3-us": {"RECOMP_TUROK_MOUSE": "0"},
     "oot-us-v12": {"RECOMP_OOT_MOUSE": "0", "RECOMP_OOT_GAMEPAD_CAMERA": "1"},
     "goldeneye-us": {"RECOMP_GOLDENEYE_MOUSE": "0", "RECOMP_GOLDENEYE_GAMEPAD": "1"},
     "duke-us": {"RECOMP_DUKE_MOUSE": "0", "RECOMP_DUKE_GAMEPAD": "1"},
-    "turok-us-v12": {"RECOMP_TUROK_MOUSE": "0"},
-    "quake-us": {"RECOMP_QUAKE_MOUSE": "0"},
-    "quake2-us": {"RECOMP_QUAKE2_MOUSE": "0"},
+    "turok-us-v12": {"RECOMP_TUROK_MOUSE": "0", "RECOMP_TUROK_GAMEPAD": "1"},
+    "quake-us": {"RECOMP_QUAKE_MOUSE": "0", "RECOMP_QUAKE_GAMEPAD": "1"},
+    "quake2-us": {"RECOMP_QUAKE2_MOUSE": "0", "RECOMP_QUAKE2_GAMEPAD": "1"},
     "rayman2-us": {"RECOMP_RAYMAN2_MOUSE": "0"},
     "hexen-us": {"RECOMP_HEXEN_MOUSE": "0"},
     "nightmare-us": {"RECOMP_NIGHTMARE_MOUSE": "0"},
@@ -136,6 +142,10 @@ exec "$here/{game}"{rom_argument}{data_argument} \\
         "Buttons retain the game's selected N64 bindings; Menu = Start.\n"
         "RECOMP_DUKE_GAMEPAD=0 restores the original N64 stick assignment.\n"
     ) if game == "duke-us" else (
+        "Left stick = proportional walk/strafe; right stick = turn/look.\n"
+        "D-pad = C-buttons in single-player gameplay. Menus retain the original controls.\n"
+        "RECOMP_QUAKE_GAMEPAD=0 restores the original gamepad layout.\n"
+    ) if game == "quake-us" else (
         "A/X = N64 A/B; left trigger = Z; right trigger = R; right stick = C-buttons.\n"
         "Menu = Start; D-pad = N64 D-pad.\n"
     )

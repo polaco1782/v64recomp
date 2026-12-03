@@ -11,6 +11,8 @@ static RecompFov fov;
 static RecompMouseBuffer mouse;
 static bool enabled;
 static double sensitivity, invert_x, invert_y;
+static int turn_direction;
+static double turn_fraction;
 static void (*poll_live_input)(Runtime *, void *);
 
 static float from_bits(uint32_t bits) {
@@ -48,6 +50,8 @@ static bool live_input(Runtime *rt) {
 
 static void clear(void) {
     recomp_mouse_clear(&mouse);
+    turn_direction = 0;
+    turn_fraction = 0;
 }
 
 void rayman2_controls_init(void (*poll)(Runtime *, void *)) {
@@ -99,8 +103,6 @@ bool rayman2_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad
             pad->buttons |= 0x4000; // B: shoot/charge.
         if (frame.actions & (RECOMP_MOUSE_JUMP | RECOMP_MOUSE_USE))
             pad->buttons |= 0x8000; // A: jump/swim/confirm.
-        if (frame.actions & RECOMP_MOUSE_SECONDARY_ATTACK)
-            pad->buttons |= 0x0008; // C-up: native look mode.
         if (frame.actions & RECOMP_MOUSE_DEFEND)
             pad->buttons |= 0x2000; // Z: strafe.
         if (frame.actions & RECOMP_MOUSE_STATUS)
@@ -114,6 +116,31 @@ bool rayman2_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad
         pad->stick_y = (int8_t)(frame.move_y * speed);
     }
     return true;
+}
+
+static int8_t look_axis(double delta) {
+    if (!delta)
+        return 0;
+    // The ROM initializes the analog thresholds to +/-5 at 0x800a3b60.
+    // Clear the threshold on the first count and leave room for faster sweeps.
+    double travel = fmin(80, fmax(6, fabs(delta) * sensitivity * 25));
+    return (int8_t)lround(copysign(travel, delta));
+}
+
+static uint16_t turn_button(double dx) {
+    int direction = (dx > 0) - (dx < 0);
+    if (direction != turn_direction) {
+        // A nudge or reversal gets one immediate turn. Nothing is owed on stop.
+        turn_direction = direction;
+        turn_fraction = 0;
+    } else if (direction) {
+        // Vary the duty cycle of the game's digital C-left/C-right input.
+        turn_fraction += fmin(1, fabs(dx) * sensitivity);
+        if (turn_fraction < 1)
+            return 0;
+        turn_fraction -= 1;
+    }
+    return direction > 0 ? 0x0001 : direction < 0 ? 0x0002 : 0;
 }
 
 void rayman2_pad_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
@@ -134,25 +161,16 @@ void rayman2_pad_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
         return;
     }
     bool look = (frame.actions & RECOMP_MOUSE_SECONDARY_ATTACK) != 0;
+    uint16_t buttons = recomp_load16(rt, pad);
     if (look) {
-        // C-up uses the original analog look path, including its pitch limits.
-        // Each delta is consumed at the guest input update, not presentation rate.
-        double x = fmax(-80, fmin(80, frame.dx * sensitivity * 50 * invert_x));
-        double y = fmax(-80, fmin(80, -frame.dy * sensitivity * 50 * invert_y));
-        recomp_store8(rt, pad + 2, (uint8_t)(int8_t)lround(x));
-        recomp_store8(rt, pad + 3, (uint8_t)(int8_t)lround(y));
+        // Deliver C-up with its axes in this sample. The ROM negates pad Y.
+        buttons |= 0x0008;
+        recomp_store8(rt, pad + 2, (uint8_t)look_axis(frame.dx * invert_x));
+        recomp_store8(rt, pad + 3, (uint8_t)look_axis(frame.dy * invert_y));
     } else {
-        // Native third-person rotation is digital. Even the smallest mouse
-        // motion must reach this update; a sensitivity threshold drops slow
-        // motion and a queued hold continues turning after the mouse stops.
-        double dx = frame.dx * invert_x;
-        uint16_t buttons = recomp_load16(rt, pad);
-        if (dx > 0)
-            buttons |= 0x0001;
-        else if (dx < 0)
-            buttons |= 0x0002;
-        recomp_store16(rt, pad, buttons);
+        buttons |= turn_button(frame.dx * invert_x);
     }
+    recomp_store16(rt, pad, buttons);
 }
 
 void rayman2_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {

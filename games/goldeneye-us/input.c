@@ -177,9 +177,9 @@ void goldeneye_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction 
         move_y = (int8_t)mips_reg_a1(ctx);
         aim_buttons = ((uint16_t)mips_reg_a2(ctx) & 0x0010) ? 0x2000 : 0;
         recomp_store32(rt, p + GE_INPUT_CONTROL_STYLE, GE_INPUT_DUAL_STYLE);
-        mips_reg_a0(ctx) = mips_s32((uint32_t)(int32_t)lroundf(aim_stick.x * 80));
+        mips_reg_a0(ctx) = mips_s32((uint32_t)(int32_t)recomp_stick_axis(aim_stick.x));
         // Native 2.2's positive Y looks down, matching SDL's downward Y.
-        mips_reg_a1(ctx) = mips_s32((uint32_t)(int32_t)lroundf(aim_stick.y * 80));
+        mips_reg_a1(ctx) = mips_s32((uint32_t)(int32_t)recomp_stick_axis(aim_stick.y));
         bool previous = in_dual_input;
         in_dual_input = true;
         original(rt, ctx);

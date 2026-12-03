@@ -6,7 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool enabled, projection_valid, wide_render;
+static bool enabled, gamepad_enabled, gamepad_active, projection_valid, wide_render;
+static int8_t move_x, move_y;
 static double sensitivity, invert_y, matrix_scale;
 static RecompFov fov;
 static RecompMouseBuffer mouse;
@@ -58,9 +59,12 @@ void quake_controls_init(void (*poll)(Runtime *, void *)) {
     recomp_mouse_clear(&mouse);
     const char *setting = getenv("RECOMP_QUAKE_MOUSE");
     enabled = !setting || strcmp(setting, "0");
+    setting = getenv("RECOMP_QUAKE_GAMEPAD");
+    gamepad_enabled = setting && !strcmp(setting, "1");
+    gamepad_active = false;
 #ifdef RECOMP_DEBUG
     if (recomp_game_replaying())
-        enabled = false;
+        enabled = gamepad_enabled = false;
 #endif
     sensitivity = 0.08;
     setting = getenv("RECOMP_MOUSE_SENSITIVITY");
@@ -82,7 +86,10 @@ void quake_fov_adjust(int steps) {
 }
 
 bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
-    recomp_renderer_mouse_mode(renderer, enabled, enabled && live_entity(rt));
+    bool playable = (enabled || gamepad_enabled) && live_entity(rt);
+    gamepad_active = false;
+    recomp_renderer_gamepad_camera_mode(renderer, gamepad_enabled && playable);
+    recomp_renderer_mouse_mode(renderer, enabled, enabled && playable);
     if (!recomp_renderer_input(renderer, pad)) {
         recomp_mouse_clear(&mouse);
         return false;
@@ -93,13 +100,54 @@ bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
         // Native Start/pause remains available; the guest command owns actions.
         pad->buttons &= 0x1000;
         pad->stick_x = pad->stick_y = 0;
+    } else if (gamepad_enabled && playable) {
+        RecompCameraStick look = recomp_renderer_camera_stick(renderer);
+        if (look.active) {
+            gamepad_active = true;
+            move_x = pad->stick_x;
+            move_y = pad->stick_y;
+            pad->stick_x = recomp_stick_axis(look.x);
+            pad->stick_y = recomp_stick_axis(look.y); // Positive pitch looks down in Quake.
+        }
     }
     return true;
 }
 
+static void add_stick_move(Runtime *rt, uint32_t field, int8_t axis, float speed) {
+    if (axis) {
+        float move = read_float(rt, field) + axis * (speed / RECOMP_STICK_MAX);
+        write_float(rt, field, fmaxf(-speed, fminf(speed, move)));
+    }
+}
+
+static void gamepad_command(Runtime *rt, MipsContext *ctx, RecompFunction original, uint32_t entity) {
+    // The ROM applies the player's aim sensitivity, invert setting and pitch limits.
+    // Temporarily give its single stick the four look actions, including in look-modifier mode.
+    const uint32_t axes[] = {Q_CTL_AXIS_DOWN, Q_CTL_AXIS_UP, Q_CTL_AXIS_LEFT, Q_CTL_AXIS_RIGHT};
+    const uint32_t actions[] = {8, 7, 5, 6};
+    uint32_t saved[4], strafe = recomp_load32(rt, Q_CTL_LOOK_STRAFE);
+    for (unsigned i = 0; i < 4; ++i) {
+        saved[i] = recomp_load32(rt, Q_CTL_CONTROL_MAP + axes[i]);
+        recomp_store32(rt, Q_CTL_CONTROL_MAP + axes[i], actions[i]);
+    }
+    recomp_store32(rt, Q_CTL_LOOK_STRAFE, 0);
+    original(rt, ctx);
+    for (unsigned i = 0; i < 4; ++i)
+        recomp_store32(rt, Q_CTL_CONTROL_MAP + axes[i], saved[i]);
+    recomp_store32(rt, Q_CTL_LOOK_STRAFE, strafe);
+    if (live_entity(rt) != entity)
+        return;
+
+    uint32_t command = Q_CTL_CLIENTS + Q_CTL_COMMAND;
+    bool speed = (recomp_load32(rt, command + Q_CTL_FLAGS) & 0x20) != 0;
+    bool run = speed || recomp_load32(rt, Q_CTL_AUTORUN);
+    add_stick_move(rt, command + Q_CTL_FORWARD, move_y, Q_CTL_FORWARD_SPEED * (run ? 2 : 1));
+    add_stick_move(rt, command + Q_CTL_SIDE, move_x, Q_CTL_SIDE_SPEED * (speed ? 2 : 1));
+}
+
 void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t entity = live_entity(rt);
-    if (!enabled || !entity || (uint32_t)mips_reg_ra(ctx) != Q_CTL_COMMAND_RETURN ||
+    if ((!enabled && !gamepad_enabled) || !entity || (uint32_t)mips_reg_ra(ctx) != Q_CTL_COMMAND_RETURN ||
         recomp_load32(rt, Q_CTL_CURRENT_CLIENT) != Q_CTL_CLIENTS || recomp_load32(rt, Q_CTL_CURRENT_ENTITY) != entity) {
         recomp_mouse_clear(&mouse);
         original(rt, ctx);
@@ -107,6 +155,10 @@ void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) 
     }
     if (poll_live_input)
         recomp_on_host(rt, poll_live_input, NULL);
+    if (gamepad_active) {
+        gamepad_command(rt, ctx, original, entity);
+        return;
+    }
     RecompMouseFrame frame = recomp_mouse_consume(&mouse);
     uint32_t command = Q_CTL_CLIENTS + Q_CTL_COMMAND;
     bool fixed = recomp_load16(rt, entity + Q_CTL_FIX_ANGLE) != 0;

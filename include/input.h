@@ -1,6 +1,7 @@
 #ifndef RECOMP_INPUT_H
 #define RECOMP_INPUT_H
 #include "runtime.h"
+#include <math.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -11,6 +12,14 @@ typedef struct RecompCameraStick {
     float x, y; /* Normalized after the radial deadzone; right/down are positive. */
     bool active;
 } RecompCameraStick;
+
+#define RECOMP_STICK_MAX 80
+
+/* Convert either deadzone-adjusted SDL axis to signed guest stick travel.
+ * The adapter selects the Y sign for movement or its game's pitch convention. */
+static inline int8_t recomp_stick_axis(float normalized) {
+    return (int8_t)lroundf(normalized * RECOMP_STICK_MAX);
+}
 
 /* SDL gamepad input, owned and polled by the SDL window's host thread. Keyboard
  * input remains available. poll() merges into a freshly initialized pad, keeping

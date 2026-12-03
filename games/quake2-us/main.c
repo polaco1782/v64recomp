@@ -31,14 +31,10 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
 }
 
 static bool poll_input(Runtime *rt, RecompPad *pad) {
-    recomp_renderer_mouse_mode(renderer, quake2_input_enabled(), quake2_input_playable(rt));
-    if (!recomp_renderer_input(renderer, pad)) {
-        running = false;
-        quake2_input_submit((RecompMouseFrame){0});
-        return false;
-    }
-    quake2_input_submit(recomp_renderer_mouse_frame(renderer));
-    return true;
+    if (quake2_input_poll(rt, renderer, pad))
+        return true;
+    running = false;
+    return false;
 }
 
 static void poll_command_input(Runtime *rt, void *opaque) {

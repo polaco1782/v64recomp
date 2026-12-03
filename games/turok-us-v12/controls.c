@@ -12,6 +12,8 @@ static RecompMouseBuffer mouse;
 static RecompMouseFrame command;
 static void (*poll_live_input)(Runtime *, void *);
 static bool enabled, injecting, jump_pressed, gameplay_update, command_ready;
+static bool gamepad_enabled, gamepad_active;
+static int8_t move_x, move_y;
 static uint32_t previous_actions, pressed, released;
 static double sensitivity, invert_y;
 static float desired_pitch;
@@ -59,9 +61,12 @@ void turok_controls_init(void (*poll)(Runtime *, void *)) {
     previous_actions = 0;
     const char *setting = getenv("RECOMP_TUROK_MOUSE");
     enabled = !setting || strcmp(setting, "0");
+    setting = getenv("RECOMP_TUROK_GAMEPAD");
+    gamepad_enabled = setting && !strcmp(setting, "1");
+    gamepad_active = false;
 #ifdef RECOMP_DEBUG
     if (recomp_game_replaying())
-        enabled = false;
+        enabled = gamepad_enabled = false;
 #endif
     sensitivity = 0.08;
     setting = getenv("RECOMP_MOUSE_SENSITIVITY");
@@ -82,7 +87,10 @@ void turok_fov_adjust(int steps) {
 }
 
 bool turok_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
-    recomp_renderer_mouse_mode(renderer, enabled, enabled && live_player(rt));
+    bool live = (enabled || gamepad_enabled) && live_player(rt);
+    gamepad_active = false;
+    recomp_renderer_gamepad_camera_mode(renderer, gamepad_enabled && live);
+    recomp_renderer_mouse_mode(renderer, enabled, enabled && live);
     if (!recomp_renderer_input(renderer, pad)) {
         recomp_mouse_clear(&mouse);
         command.active = false;
@@ -98,6 +106,17 @@ bool turok_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
     } else {
         command.active = false;
         previous_actions = 0;
+        if (gamepad_enabled) {
+            RecompCameraStick look = recomp_renderer_camera_stick(renderer);
+            if (live && look.active) {
+                gamepad_active = true;
+                move_x = pad->stick_x;
+                move_y = pad->stick_y;
+                pad->stick_x = recomp_stick_axis(look.x);
+                pad->stick_y = recomp_stick_axis(-look.y);
+            }
+            return true;
+        }
         // Preserve the existing live controller remap. Replays replace this pad
         // through recomp_game_input and retain original N64 semantics.
         uint16_t look = pad->buttons & 0x000c;
@@ -145,8 +164,8 @@ static void allow_intro_skip(Runtime *rt) {
 }
 
 void turok_controller_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    bool scoped =
-        enabled && gameplay_update && live_player(rt) && (uint32_t)mips_reg_ra(ctx) == T_CTL_CONTROLLER_RETURN;
+    bool scoped = (enabled || gamepad_enabled) && gameplay_update && live_player(rt) &&
+                  (uint32_t)mips_reg_ra(ctx) == T_CTL_CONTROLLER_RETURN;
     if (scoped && poll_live_input)
         recomp_on_host(rt, poll_live_input, NULL);
     command = recomp_mouse_consume(&mouse);
@@ -203,12 +222,56 @@ void turok_pitch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     original(rt, ctx);
 }
 
+// CTControl__Action returns -1 for a digital press, or positive analog
+// travel in [0,80]. The movement code has a distinct proportional branch.
+static bool movement_axis(uint32_t caller, int x, int y, int *travel) {
+    switch (caller) {
+        case T_CTL_FORWARD_RETURN:
+        case T_CTL_SWIM_FORWARD_RETURN:
+        case T_CTL_CLIMB_UP_RETURN:
+        case T_CTL_MAP_UP_RETURN:
+            *travel = y;
+            return true;
+        case T_CTL_BACKWARD_RETURN:
+        case T_CTL_SWIM_BACKWARD_RETURN:
+        case T_CTL_MAP_DOWN_RETURN:
+            *travel = -y;
+            return true;
+        case T_CTL_SIDE_LEFT_RETURN:
+        case T_CTL_SWIM_LEFT_RETURN:
+        case T_CTL_CLIMB_LEFT_RETURN:
+        case T_CTL_MAP_LEFT_RETURN:
+            *travel = -x;
+            return true;
+        case T_CTL_SIDE_RIGHT_RETURN:
+        case T_CTL_SWIM_RIGHT_RETURN:
+        case T_CTL_CLIMB_RIGHT_RETURN:
+        case T_CTL_MAP_RIGHT_RETURN:
+            *travel = x;
+            return true;
+        default:
+            return false;
+    }
+}
+
 void turok_action_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     uint32_t type = (uint32_t)mips_reg_a3(ctx);
-    bool scoped = command_ready && command.active && (uint32_t)mips_reg_a0(ctx) == T_CTL_CONTROL && live_player(rt);
+    bool scoped = gameplay_update && (gamepad_active || command_ready) && (uint32_t)mips_reg_a0(ctx) == T_CTL_CONTROL &&
+                  live_player(rt);
     original(rt, ctx);
     if (!scoped)
+        return;
+    int travel;
+    if (movement_axis(caller, gamepad_active ? move_x : command.move_x, gamepad_active ? move_y : command.move_y,
+                      &travel)) {
+        if (!gamepad_active)
+            ctx->fpr[0] = to_bits(travel > 0 ? -1.0f : 0.0f);
+        else if (from_bits((uint32_t)ctx->fpr[0]) >= 0)
+            ctx->fpr[0] = to_bits(travel > 0 ? (float)travel : 0);
+        return;
+    }
+    if (gamepad_active)
         return;
     bool down;
     switch (caller) {
@@ -227,29 +290,6 @@ void turok_action_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
             break;
         case T_CTL_WEAPON_NEXT_RETURN:
             down = command.wheel < 0 || (pressed & RECOMP_MOUSE_NEXT_WEAPON);
-            break;
-        case T_CTL_FORWARD_RETURN:
-        case T_CTL_SWIM_FORWARD_RETURN:
-        case T_CTL_CLIMB_UP_RETURN:
-        case T_CTL_MAP_UP_RETURN:
-            down = command.move_y > 0;
-            break;
-        case T_CTL_BACKWARD_RETURN:
-        case T_CTL_SWIM_BACKWARD_RETURN:
-        case T_CTL_MAP_DOWN_RETURN:
-            down = command.move_y < 0;
-            break;
-        case T_CTL_SIDE_LEFT_RETURN:
-        case T_CTL_SWIM_LEFT_RETURN:
-        case T_CTL_CLIMB_LEFT_RETURN:
-        case T_CTL_MAP_LEFT_RETURN:
-            down = command.move_x < 0;
-            break;
-        case T_CTL_SIDE_RIGHT_RETURN:
-        case T_CTL_SWIM_RIGHT_RETURN:
-        case T_CTL_CLIMB_RIGHT_RETURN:
-        case T_CTL_MAP_RIGHT_RETURN:
-            down = command.move_x > 0;
             break;
         case T_CTL_MAP_RETURN:
             down = (command.actions & RECOMP_MOUSE_STATUS) != 0;

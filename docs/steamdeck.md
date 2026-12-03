@@ -159,24 +159,46 @@ It saves a backup when replacing an edited copy of our template; it does not
 modify other layouts. No sudo or Python is needed on the Deck. Steam updates
 may remove custom templates; rerun the installer if the layout disappears.
 Launch the game's shortcut through Steam in Desktop Mode or Game Mode so Steam
-activates that layout for the Deck controls.
+activates that layout for the Deck controls. To update a game's existing layout,
+rerun the installer, restart Steam and reapply **v64recomp - N64**.
 
 | Deck control | N64 control |
 | --- | --- |
 | Left stick | Analog stick |
-| D-pad | C-buttons in OOT/GoldenEye/Duke gameplay; N64 D-pad in other games |
+| D-pad | C-buttons in OOT, GoldenEye, Duke, Quake 64, Quake II and Turok gameplay; N64 D-pad in other games |
 | A / X | A / B |
 | B / Y | C-down / C-left |
 | Left trigger | Z (OOT targeting) |
 | Right trigger / bumper | R (OOT shield) |
 | Left bumper | L |
 | Menu | Start |
-| Right stick | Camera in OOT; look in GoldenEye/Duke; C-buttons in other games |
+| Right stick | Camera in OOT; look in GoldenEye, Duke, Quake 64, Quake II and Turok; C-buttons in other games |
 | Right trackpad directions | C-buttons |
 | Right stick click | C-up |
 | L4 / R4 | C-up / C-down |
-| L5 / R5 | C-left / C-right |
+| L5 / tap R5 | C-left / C-right |
+| Hold R5 for 0.75 seconds | Plug or unplug the Rumble Pak on port 1 |
 | Hold View for 1.5 seconds | Exit normally |
+
+Games that support the Rumble Pak drive both Deck haptics through Steam Input.
+Port 1 automatically uses rumble when the accessory slot is free. If the game
+starts with a Controller Pak, hold R5 to swap in the Rumble Pak. Hold it again
+to restore the Controller Pak.
+
+GoldenEye, Duke Nukem 64, Quake 64, Quake II and Turok share the same
+single-player stick layout. Push the left stick forward to walk, sideways to
+strafe, or diagonally to combine them. Travel controls movement speed. The
+right stick turns and looks through each game's own camera controls. Quake II
+and Turok accept `RECOMP_QUAKE2_GAMEPAD=0` and `RECOMP_TUROK_GAMEPAD=0`,
+respectively, to return to their previous controller mappings.
+
+Rayman 2 and Super Mario 64 use the left stick for proportional movement. The
+right stick operates their native C-button camera controls.
+
+In Quake 64 single-player gameplay, the left stick walks and strafes with
+proportional speed. The right stick turns and looks using Quake’s sensitivity
+and invert setting. The left stick also navigates menus. Set
+`RECOMP_QUAKE_GAMEPAD=0` to use the original N64 stick assignments.
 
 The custom template sets Steam's stick inner deadzone to zero so the app applies
 the deadzone once. C-buttons and triggers use separate press/release thresholds
@@ -194,13 +216,11 @@ Z-targeting, dialog, pause and special camera modes retain native behavior.
 Set `RECOMP_OOT_GAMEPAD_CAMERA=0` before launching to restore the original
 gamepad mapping. These settings take effect when the game starts.
 
-Deck launchers also disable the desktop mouse adapters for Duke Nukem 64, Turok,
-Quake, Quake II, Rayman 2, Hexen and Nightmare Creatures. These adapters can
-replace gameplay gamepad input with keyboard/mouse actions even when Steam Input
-is configured correctly. GoldenEye disables its mouse adapter and enables its
-dedicated gamepad mode. Existing packages need updated launchers; installing the
-Steam Input template alone does not change these defaults. Explicit environment
-settings still override the launcher defaults.
+Deck launchers disable desktop mouse capture by default for games with a
+mouse adapter. This includes Super Mario 64, Rayman 2, Banjo-Kazooie, Doom 64,
+Majora’s Mask and all three Turok games. Explicit environment settings override
+the launcher defaults. Existing packages need the updated launcher as well as
+the game and renderer binaries.
 
 Duke additionally enables `RECOMP_DUKE_GAMEPAD=1`: left-stick travel controls
 walking/strafe speed continuously and the right stick turns/looks. Menus and

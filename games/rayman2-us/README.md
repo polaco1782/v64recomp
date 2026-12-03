@@ -21,8 +21,8 @@ Both builds include these controls by default:
 | WASD | Move; hold Shift to walk |
 | Space / E | A: jump, swim or confirm |
 | Left mouse button | B: shoot/charge |
-| Mouse left/right | Turn the native third-person camera |
-| Hold right mouse button + move mouse | Native C-up look mode, horizontal and vertical look |
+| Mouse left/right | Nudge to turn one step, sweep to turn continuously |
+| Hold right mouse button + move mouse | Look around. Move the mouse up to look up |
 | Ctrl | Z: strafe |
 | F / down arrow | C-down: recenter camera |
 | Q / R / left/right arrows | C-left / C-right camera controls |
@@ -32,22 +32,24 @@ Both builds include these controls by default:
 | F10 | Quit |
 | Keypad + / − | Widen / narrow horizontal FOV, original (~85.94°) through 140° |
 
-Third-person mouse turning uses the game's original C-button camera actions;
-vertical mouse look uses its native look mode while holding right click.
-Any horizontal movement now reaches the next guest input update immediately,
-without a movement threshold or queued turns. Turning uses the native digital
-camera speed and stops requesting turns when the mouse stops; it is not a
-proportional free-orbit camera.
-Camera collision, pitch limits and scripted control restrictions remain under
-the original game logic. WASD and arrow-key C-buttons remain available with the
+Third-person turning uses the game's C-left and C-right camera actions. The
+first nudge or reversal requests a turn immediately. During a sweep, slower
+motion spaces the turns apart and faster motion holds the turn button. The
+requests stop when the mouse stops. Hold right click for finer horizontal and
+vertical look. Small movements clear the game's analog-stick deadzone.
+The game handles camera collision, pitch limits and scripted camera sequences.
+WASD and arrow-key C-buttons remain available with the
 mouse released. Mouse capture requires the active world camera, running scene
 phase 9 and live controller mode; menus and the game's recorded demos release it.
+On Steam Deck the launcher disables mouse capture. The left stick moves Rayman
+and the right stick operates the native C-button camera. Right-stick click
+sends C-up for first-person view, and Deck B sends C-down to recenter.
 Native gamepads remain available. Set `RECOMP_RAYMAN2_MOUSE=0` for the original
 shared keyboard/gamepad mapping. Debug `--input` replay disables live overrides.
-`RECOMP_MOUSE_SENSITIVITY` scales right-click analog look (default `0.08`, range
-`0.001..10`). `RECOMP_MOUSE_INVERT_X=1` reverses horizontal mouse control in both
-modes; `RECOMP_MOUSE_INVERT_Y=1` reverses look-mode pitch. These settings avoid
-source edits when changing direction. Mouse deltas collected before a right-click
+`RECOMP_MOUSE_SENSITIVITY` adjusts third-person turning and right-click look
+(default `0.08`, range `0.001..10`). `RECOMP_MOUSE_INVERT_X=1` reverses
+horizontal mouse control in both modes. Set `RECOMP_MOUSE_INVERT_Y=1` to look
+down when moving the mouse up. Mouse deltas collected before a right-click
 mode change are discarded so they cannot turn the other mode.
 
 FOV starts at the exact original path every launch. Lowering to the minimum
@@ -73,9 +75,15 @@ button processing in `0x800a3bb0`. Full bodies and decoded operands are checked
 by `controls_analysis.py` during generation; `controls-hooks.json` in the build
 directory reports static verification and does not claim gameplay acceptance.
 
-The pre-change bounded Debug desktop replay reached the rendered opening
-sequence. Gameplay movement, camera direction/look-mode behavior, scene edges,
-pause return and combined F7/FOV behavior need user testing with these changes.
+Debug and Release checks passed mouse samples through the translated controller
+dispatcher and deadzone. Single-count look movements survived on both axes.
+At default sensitivity, steady sweeps of 1, 5 and 20 counts per input update
+produced 8, 40 and 100 turn requests across 100 updates respectively. A prior
+desktop replay reached the rendered opening sequence. On the Deck, the Steam
+shortcut opened the RT64 game window and F10 closed it normally. Debug and
+Release virtual-controller checks verified proportional left-stick travel with
+simultaneous C-button camera input. Camera feel, scene
+edges, pause return and combined F7/FOV behavior still need gameplay testing.
 
 From the repository root:
 

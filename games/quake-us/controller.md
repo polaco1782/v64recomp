@@ -19,15 +19,20 @@ Default Debug/Release controls for normal single-player gameplay:
 
 Capture starts automatically in live gameplay. Focus loss, pause, intermission,
 death and inactive gameplay discard queued motion. Menus retain arrow keys,
-Enter/A and E/B. Physical controllers retain native bindings with capture
-released; Start remains native while captured. Multiplayer retains original
+Enter/A and E/B. Start remains native while captured. Multiplayer retains original
 input/camera behavior. Controller bindings and Pak data are not rewritten.
 The reviewed table has no separate crouch, reload, use or status action.
 
-Settings at launch: `RECOMP_QUAKE_MOUSE=0` restores the original mapping;
+The Steam Deck launcher enables `RECOMP_QUAKE_GAMEPAD=1` with mouse capture
+off. In live single-player gameplay the left stick walks and strafes at
+proportional speed, the right stick turns and looks, and the D-pad supplies the
+C-buttons. Menus use the original left stick and D-pad. Set
+`RECOMP_QUAKE_GAMEPAD=0` to restore the cartridge's stick layout.
+
+Settings at launch: `RECOMP_QUAKE_MOUSE=0` disables mouse capture;
 `RECOMP_MOUSE_SENSITIVITY` is degrees/count, default `0.08`, range `0.001..10`;
 `RECOMP_MOUSE_INVERT_Y=1` reverses vertical look. Debug `--input`
-replay disables mouse injection. FOV has no environment lookup: keypad presses
+replay disables both mouse and dual-stick input. FOV has no environment lookup: keypad presses
 change one degree, holding repeats, and each launch starts at the original view.
 The console prints changes. FOV works independently of mouse capture.
 
@@ -59,6 +64,14 @@ Base movement is 200 forward/back and 250 strafe, with a 2x run multiplier,
 selected by autorun XOR Shift. Bits are attack `1`, jump `4`, next weapon `8`
 and previous weapon `16`; held latches `0x100`/`0x200` prevent repeats. Wheel
 detents force fresh weapon edges. Entity actions receive `flags & 0x1f`.
+
+With dual sticks, the dispatcher receives the right stick through Quake's
+native analog path. For that call, player one's four axis slots at
+`0x80086ae0 + 0x34..0x40` select look down, look up, turn left and turn right.
+The look modifier uses horizontal turning. The adapter restores all five
+settings on return, then adds the left stick to the native forward and side
+commands before physics. The speed button doubles both components. Quake's
+autorun option doubles forward and backward movement.
 
 Capture/injection require running `0x8006caa8 == 1`, phase `0x8006caa4 == 0`,
 one player at `0x80086ecc`, no intermission at
@@ -96,9 +109,14 @@ screen-size correction is applied. The 3D weapon view follows the projection.
 The single `profile.toml` stores full body hashes and decoded operands.
 `controls_analysis.py` verifies them during generation; `generate.py` emits
 `quake_controls_config.h` and `controls-hooks.json`, with `runtime_verified=false`.
-ROM discovery/translation and configuration emission passed. No standalone tests
-were added. MSVC Debug compiles and links; Release has not been rebuilt and the
-game has not been launched. Movement feel, recapture,
+ROM discovery, translation and configuration emission passed. Linux Debug and
+Release checks with an SDL virtual controller measured forward commands of
+0, 60, 175, 285 and 400 from center to full stick travel with autorun enabled.
+Right-stick input changed view angles with zero forward or side command.
+An RT64 run on the Deck reached the first level with synthetic SDL input.
+It exercised neutral sticks, slow and full forward movement, strafing, turning,
+vertical look, and simultaneous movement and aim.
+Physical stick feel, mouse recapture,
 death/respawn, weapon cycling, level transitions, edge visibility and combined
 F7 widescreen behavior await gameplay acceptance. F7 expansion is separate from
 the 4:3 reference FOV.

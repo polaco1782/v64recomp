@@ -81,13 +81,28 @@ bool duke_input_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     return true;
 }
 
-static void restore_controls(Runtime *rt, const uint16_t *controls, const uint16_t *work, uint8_t aim) {
-    recomp_store16(rt, DUKE_INPUT_CONTROL_BUTTONS, controls[0]);
-    recomp_store16(rt, DUKE_INPUT_CONTROL_X, controls[1]);
-    recomp_store16(rt, DUKE_INPUT_CONTROL_Y, controls[2]);
+typedef struct DukeControls {
+    uint16_t buttons, x, y, work[4];
+    uint8_t aim;
+} DukeControls;
+
+static DukeControls save_controls(Runtime *rt) {
+    DukeControls state = {.buttons = recomp_load16(rt, DUKE_INPUT_CONTROL_BUTTONS),
+                          .x = recomp_load16(rt, DUKE_INPUT_CONTROL_X),
+                          .y = recomp_load16(rt, DUKE_INPUT_CONTROL_Y),
+                          .aim = recomp_load8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE)};
     for (unsigned i = 0; i < 4; i++)
-        recomp_store16(rt, DUKE_INPUT_WORK_CONTROLS + i * 2, work[i]);
-    recomp_store8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE, aim);
+        state.work[i] = recomp_load16(rt, DUKE_INPUT_WORK_CONTROLS + i * 2);
+    return state;
+}
+
+static void restore_controls(Runtime *rt, const DukeControls *state) {
+    recomp_store16(rt, DUKE_INPUT_CONTROL_BUTTONS, state->buttons);
+    recomp_store16(rt, DUKE_INPUT_CONTROL_X, state->x);
+    recomp_store16(rt, DUKE_INPUT_CONTROL_Y, state->y);
+    for (unsigned i = 0; i < 4; i++)
+        recomp_store16(rt, DUKE_INPUT_WORK_CONTROLS + i * 2, state->work[i]);
+    recomp_store8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE, state->aim);
 }
 
 void duke_input_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
@@ -119,21 +134,16 @@ void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
         recomp_on_host(rt, poll_live_input, NULL);
     RecompMouseFrame frame = recomp_mouse_consume(&mouse);
     if (gamepad_active && duke_input_playable(rt)) {
-        uint16_t controls[] = {recomp_load16(rt, DUKE_INPUT_CONTROL_BUTTONS), recomp_load16(rt, DUKE_INPUT_CONTROL_X),
-                               recomp_load16(rt, DUKE_INPUT_CONTROL_Y)};
-        uint16_t work[4];
-        for (unsigned i = 0; i < 4; i++)
-            work[i] = recomp_load16(rt, DUKE_INPUT_WORK_CONTROLS + i * 2);
-        uint8_t aim = recomp_load8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE);
+        DukeControls saved = save_controls(rt);
         recomp_store16(rt, DUKE_INPUT_CONTROL_BUTTONS, gamepad.buttons);
-        recomp_store16(rt, DUKE_INPUT_CONTROL_X, (uint16_t)(int16_t)lroundf(look_stick.x * 80));
+        recomp_store16(rt, DUKE_INPUT_CONTROL_X, (uint16_t)(int16_t)recomp_stick_axis(look_stick.x));
         // Native free-look consumes positive stick Y as downward pitch.
-        recomp_store16(rt, DUKE_INPUT_CONTROL_Y, (uint16_t)(int16_t)lroundf(look_stick.y * 80));
+        recomp_store16(rt, DUKE_INPUT_CONTROL_Y, (uint16_t)(int16_t)recomp_stick_axis(look_stick.y));
         recomp_store8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE, 1);
         injecting_movement = true;
         original(rt, ctx);
         injecting_movement = false;
-        restore_controls(rt, controls, work, aim);
+        restore_controls(rt, &saved);
         process_ready = true;
         process_mouse = false;
         return;
@@ -167,12 +177,7 @@ void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
         saved_map[i] = recomp_load32(rt, DUKE_INPUT_CONTROL_MAP + i * 4);
         recomp_store32(rt, DUKE_INPUT_CONTROL_MAP + i * 4, (i == 3 || i == 4 || i == 15) ? 0 : 1u << i);
     }
-    uint16_t saved_controls[] = {recomp_load16(rt, DUKE_INPUT_CONTROL_BUTTONS), recomp_load16(rt, DUKE_INPUT_CONTROL_X),
-                                 recomp_load16(rt, DUKE_INPUT_CONTROL_Y)};
-    uint16_t saved_work[4];
-    for (unsigned i = 0; i < 4; i++)
-        saved_work[i] = recomp_load16(rt, DUKE_INPUT_WORK_CONTROLS + i * 2);
-    uint8_t saved_aim = recomp_load8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE);
+    DukeControls saved = save_controls(rt);
     uint16_t buttons = 0;
     if (frame.actions & RECOMP_MOUSE_JUMP)
         buttons |= 1u << 0;
@@ -209,7 +214,7 @@ void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
     original(rt, ctx);
     for (unsigned i = 0; i < 16; i++)
         recomp_store32(rt, DUKE_INPUT_CONTROL_MAP + i * 4, saved_map[i]);
-    restore_controls(rt, saved_controls, saved_work, saved_aim);
+    restore_controls(rt, &saved);
     process_ready = true;
     process_mouse = true;
 }

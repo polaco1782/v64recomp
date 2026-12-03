@@ -46,6 +46,21 @@ The checked action table has no separate crouch, reload or use action. R is
 previous weapon here. Controller configuration and Controller Pak saves are
 not rewritten by the adapter.
 
+## Steam Deck
+
+The launcher sets `RECOMP_QUAKE2_MOUSE=0` and `RECOMP_QUAKE2_GAMEPAD=1`.
+During live single-player play, the right stick supplies the four look axes
+during the original input dispatcher. The left stick adds proportional forward
+and side commands, up to 200 walking or 400 running. Native button bindings,
+look sensitivity and speed modifiers apply. Menus use the original pad, and the
+adapter restores the saved axis bindings after each dispatch. Set
+`RECOMP_QUAKE2_GAMEPAD=0` to use the cartridge layout.
+
+With an SDL virtual controller, the translated dispatcher produced forward
+command values of 0, 60, 175, 285 and 400 at 0%, 25%, 50%, 75% and 100%
+left-stick travel with autorun enabled. Debug and Release both preserved these
+values during simultaneous aim and restored all four saved axis bindings.
+
 ## Controller path and command timing
 
 | Entry / site | Verified role |

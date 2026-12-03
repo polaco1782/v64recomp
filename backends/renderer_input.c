@@ -105,23 +105,7 @@ bool recomp_sdl_input_events(RecompSdlInput *s, RecompInputEventHook hook, void 
     return true;
 }
 
-void recomp_sdl_input_read(RecompSdlInput *s, bool ui_active, RecompPad *pad) {
-    bool focused = (SDL_GetWindowFlags(s->window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    bool capture =
-        !ui_active && focused && s->input_config.mouse_enabled && s->input_config.mouse_gameplay && !s->mouse_released;
-    if (capture != s->mouse_captured) {
-        if (SDL_SetRelativeMouseMode(capture ? SDL_TRUE : SDL_FALSE) != 0)
-            capture = false;
-        SDL_GetRelativeMouseState(NULL, NULL);
-        s->mouse_frame = (RecompMouseFrame){0};
-    }
-    s->mouse_captured = capture;
-    s->mouse_frame.active = capture;
-    if (!capture)
-        s->mouse_frame = (RecompMouseFrame){0};
-    *pad = (RecompPad){.connected = true};
-    if (!focused || ui_active)
-        return;
+static void read_keyboard(RecompSdlInput *s, bool capture, RecompPad *pad) {
     const uint8_t *key = SDL_GetKeyboardState(NULL);
     uint32_t buttons = capture ? SDL_GetMouseState(NULL, NULL) : 0;
     s->menu_confirm_down = key[SDL_SCANCODE_RETURN] || key[SDL_SCANCODE_Q] || (buttons & SDL_BUTTON_LMASK);
@@ -147,7 +131,6 @@ void recomp_sdl_input_read(RecompSdlInput *s, bool ui_active, RecompPad *pad) {
             pad->buttons |= 0x0002;
         if (key[SDL_SCANCODE_L])
             pad->buttons |= 0x0001;
-        recomp_input_poll(s->input, pad, s->input_config.gamepad_camera ? &s->camera_stick : NULL);
         return;
     }
     bool keyboard_c = s->input_config.keyboard_c_buttons;
@@ -198,11 +181,10 @@ void recomp_sdl_input_read(RecompSdlInput *s, bool ui_active, RecompPad *pad) {
             if (s->input_config.separate_mouse_actions)
                 pad->buttons &= 0x1000;
         }
-        recomp_input_poll(s->input, pad, s->input_config.gamepad_camera ? &s->camera_stick : NULL);
         return;
     }
 
-    const struct {
+    static const struct {
         SDL_Scancode key;
         uint16_t button;
     } map[] = {{SDL_SCANCODE_A, 0x8000}, {SDL_SCANCODE_RETURN, 0x8000}, {SDL_SCANCODE_X, 0x4000},
@@ -225,10 +207,26 @@ void recomp_sdl_input_read(RecompSdlInput *s, bool ui_active, RecompPad *pad) {
         if (key[map[i].key])
             pad->buttons |= map[i].button;
     }
-    if (!s->input_config.wasd_stick && pad->stick_x && pad->stick_y) {
-        pad->stick_x = (int8_t)(pad->stick_x * 7 / 10);
-        pad->stick_y = (int8_t)(pad->stick_y * 7 / 10);
+}
+
+void recomp_sdl_input_read(RecompSdlInput *s, bool ui_active, RecompPad *pad) {
+    bool focused = (SDL_GetWindowFlags(s->window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    bool capture =
+        !ui_active && focused && s->input_config.mouse_enabled && s->input_config.mouse_gameplay && !s->mouse_released;
+    if (capture != s->mouse_captured) {
+        if (SDL_SetRelativeMouseMode(capture ? SDL_TRUE : SDL_FALSE) != 0)
+            capture = false;
+        SDL_GetRelativeMouseState(NULL, NULL);
+        s->mouse_frame = (RecompMouseFrame){0};
     }
+    s->mouse_captured = capture;
+    s->mouse_frame.active = capture;
+    if (!capture)
+        s->mouse_frame = (RecompMouseFrame){0};
+    *pad = (RecompPad){.connected = true};
+    if (!focused || ui_active)
+        return;
+    read_keyboard(s, capture, pad);
     recomp_input_poll(s->input, pad, s->input_config.gamepad_camera ? &s->camera_stick : NULL);
 }
 
