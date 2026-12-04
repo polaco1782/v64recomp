@@ -58,7 +58,7 @@ typedef struct {
     unsigned visited[MaxSectors], retry_wall[MaxWalls], retry_item[MaxSprites];
 } Navigation;
 
-static Navigation brains[4];
+static Navigation brains[DUKE_BOT_MAX_PLAYERS];
 
 static Point plus(Point a, Point b) {
     return (Point){a.x + b.x, a.y + b.y};
@@ -140,7 +140,7 @@ static double surface_z(Runtime *rt, int sector, Point at, bool floor) {
     return z;
 }
 
-static bool traversable(Runtime *rt, int sector, int dest, int wall) {
+static bool traversable(Runtime *rt, int sector, int dest, int wall, unsigned fuel) {
     Point a, b;
     if ((recomp_load16(rt, wall_address(wall) + 14) & 1) || !endpoints(rt, wall, &a, &b) || length(minus(a, b)) < 344)
         return false;
@@ -151,6 +151,11 @@ static bool traversable(Runtime *rt, int sector, int dest, int wall) {
     Point mid = scale(plus(a, b), 0.5);
     double from = surface_z(rt, sector, mid, true), to = surface_z(rt, dest, mid, true);
     double rise = from - to;
+    // A fueled jetpack can reach a taller ledge if both sectors share an opening.
+    // Allow eight units of climb per tick and reserve fuel for takeoff and crossing.
+    if (rise > 40 * 256 && fuel > 20 && rise < (fuel - 20) * (8 * 256) &&
+        (recomp_load16(rt, sector_address(sector) + 24) & 0x3fff) != 2)
+        return to - fmax(surface_z(rt, sector, mid, false), surface_z(rt, dest, mid, false)) >= 60 * 256;
     // At normal height Duke steps up 18 units. Higher steps require a jump,
     // which processinput only starts with more than 56 units of headroom.
     if (rise > 18 * 256 && from - surface_z(rt, sector, mid, false) <= 56 * 256)
@@ -166,7 +171,7 @@ typedef struct {
     int16_t first[MaxSectors], depth[MaxSectors], door_wall[MaxSectors];
 } Routes;
 
-static void find_routes(Runtime *rt, int start, int sectors, const Navigation *n, Routes *r) {
+static void find_routes(Runtime *rt, int start, int sectors, const Navigation *n, unsigned fuel, Routes *r) {
     int16_t queue[MaxSectors];
     memset(r->depth, -1, sizeof(r->depth));
     r->depth[start] = 0;
@@ -179,7 +184,7 @@ static void find_routes(Runtime *rt, int start, int sectors, const Navigation *n
         for (int w = range.first; w < range.first + range.count; w++) {
             unsigned next = recomp_load16(rt, wall_address(w) + DUKE_BOT_NEIGHBOR);
             if (next >= (unsigned)sectors || r->depth[next] >= 0 || n->retry_wall[w] > n->tick ||
-                !traversable(rt, here, next, w))
+                !traversable(rt, here, next, w, fuel))
                 continue;
             r->depth[next] = r->depth[here] + 1;
             r->first[next] = here == start ? w : r->first[here];
@@ -215,7 +220,7 @@ static void find_routes(Runtime *rt, int start, int sectors, const Navigation *n
 
 typedef struct {
     int hp, weapon, ammo, armor, medkit;
-    unsigned owned;
+    unsigned owned, steroids, fuel;
 } Needs;
 
 static int pickup_value(int tile, const Needs *n) {
@@ -228,6 +233,10 @@ static int pickup_value(int tile, const Needs *n) {
             return (100 - n->hp) * (tile == 51 ? 2 : 3);
         case 53: // Carry a first-aid kit for the next fight.
             return n->medkit < 25 ? 85 : 0;
+        case 55: // Steroids, jetpack.
+            return n->steroids == 0 ? 48 : 0;
+        case 57:
+            return n->fuel == 0 ? 80 : 0;
         case 54:
             return n->armor < 55 ? 90 - n->armor : 0;
         case 22: // Chaingun, shotgun, missile launcher, freezer, shrinker and RPG.
@@ -291,7 +300,7 @@ static unsigned switch_group(unsigned tile, unsigned tag) {
 }
 
 static bool deferred(const Navigation *nav, Feature candidate) {
-    for (unsigned b = 0; b < 4; b++) {
+    for (unsigned b = 0; b < DUKE_BOT_MAX_PLAYERS; b++) {
         if (!brains[b].active || brains[b].level != nav->level || nav->tick - brains[b].tick > 32)
             continue;
         for (unsigned i = 0; i < 8; i++) {
@@ -334,7 +343,7 @@ static int choose_goal(Runtime *rt, Navigation *nav, const Routes *routes, int s
                 uint32_t addr = wall_address(w);
                 unsigned tag = recomp_load16(rt, addr + DUKE_BOT_WALL_TAG);
                 bool entrance = secret && w == r.first;
-                if (!entrance && (!tag || tag == 65535))
+                if (!entrance && (!tag || tag == DUKE_BOT_EXIT_TAG))
                     continue;
                 unsigned tile = recomp_load16(rt, addr + DUKE_BOT_WALL_TILE);
                 if (!entrance && !tagged_door(tile) &&
@@ -353,7 +362,7 @@ static int choose_goal(Runtime *rt, Navigation *nav, const Routes *routes, int s
             uint32_t spr = item_address(item);
             int tile = recomp_load16(rt, spr + DUKE_BOT_TILE);
             unsigned tag = recomp_load16(rt, spr + DUKE_BOT_SPRITE_TAG);
-            if (use_features && tag && tag != 65535 && !(recomp_load16(rt, spr + 12) & 0x8000) &&
+            if (use_features && tag && tag != DUKE_BOT_EXIT_TAG && !(recomp_load16(rt, spr + 12) & 0x8000) &&
                 switch_tile(tile, recomp_load16(rt, spr + 32), recomp_load8(rt, spr + 37), keys))
                 consider_feature(nav, (Feature){SpriteSwitch, item, sect, position(rt, spr), switch_group(tile, tag)},
                                  routes->depth[sect], from, &score, &feature);
@@ -532,7 +541,7 @@ static void retry_later(Navigation *n) {
 static bool plan(Runtime *rt, Navigation *n, int sect, int sectors, Point from, int target, uint32_t opponent,
                  const Needs *needs, bool combat, unsigned keys) {
     Routes routes;
-    find_routes(rt, sect, sectors, n, &routes);
+    find_routes(rt, sect, sectors, n, needs->fuel, &routes);
     int item = choose_goal(rt, n, &routes, sectors, from, needs, combat && needs->hp <= 45,
                            target >= 0 && target < sectors && routes.depth[target] >= 0,
                            !combat && needs->hp > 45 && needs->ammo >= 6, keys);
@@ -641,12 +650,10 @@ static unsigned control_tile(Runtime *rt, Feature f) {
 }
 #endif
 
-void duke_bot_navigate(Runtime *rt, unsigned bot, uint32_t cmd, bool combat) {
+static void choose_movement(Runtime *rt, unsigned bot, uint32_t cmd, bool combat, int sect, int sectors,
+                            unsigned steroids, unsigned fuel) {
     Navigation *n = brains + bot;
     uint32_t p = DUKE_INPUT_PLAYER + bot * DUKE_BOT_PLAYER_SIZE;
-    int sect = recomp_load16(rt, p + DUKE_BOT_SECTOR), sectors = recomp_load16(rt, DUKE_BOT_NUMSECTORS);
-    if (sect >= sectors || sectors > MaxSectors)
-        return;
     unsigned tick = recomp_load32(rt, DUKE_BOT_CLOCK);
     int level = (int)recomp_load32(rt, DUKE_MUSIC_LOADED_LEVEL);
     if (!n->active || n->level != level || tick < n->tick || tick - n->tick > 32) {
@@ -681,7 +688,7 @@ void duke_bot_navigate(Runtime *rt, unsigned bot, uint32_t cmd, bool combat) {
         n->combat = combat;
     }
     unsigned slot = recomp_load32(rt, DUKE_BOT_GOALS + 4 * bot);
-    uint32_t opponent = slot < recomp_load32(rt, DUKE_BOT_COUNT) && slot < 4 && slot != bot
+    uint32_t opponent = slot < recomp_load32(rt, DUKE_BOT_COUNT) && slot < DUKE_BOT_MAX_PLAYERS && slot != bot
                             ? DUKE_INPUT_PLAYER + slot * DUKE_BOT_PLAYER_SIZE
                             : 0;
     int target =
@@ -717,7 +724,8 @@ void duke_bot_navigate(Runtime *rt, unsigned bot, uint32_t cmd, bool combat) {
     if (n->sector != sect || tick >= n->decision || (n->driving && distance < 120) ||
         (n->item < 0 && n->target != target)) {
         Needs needs = {
-            hp, (int)weapon, ammo, recomp_load16(rt, p + DUKE_BOT_ARMOR), recomp_load16(rt, p + DUKE_BOT_MEDKIT), 0};
+            hp, (int)weapon, ammo, recomp_load16(rt, p + DUKE_BOT_ARMOR), recomp_load16(rt, p + DUKE_BOT_MEDKIT),
+            0,  steroids,    fuel};
         for (int i = 0; i < 15; i++)
             if (recomp_load8(rt, p + DUKE_BOT_WEAPONS + i))
                 needs.owned |= 1u << i;
@@ -812,6 +820,79 @@ void duke_bot_navigate(Runtime *rt, unsigned bot, uint32_t cmd, bool combat) {
     }
 }
 
+// Choose a flight height in Build Z coordinates (smaller values are higher).
+static bool flight_target(Runtime *rt, const Navigation *n, int sect, Point from, double floor, double ceiling,
+                          unsigned steroids, double *z) {
+    if (n->driving && n->wall >= 0) {
+        Point a, b;
+        unsigned next = recomp_load16(rt, wall_address(n->wall) + DUKE_BOT_NEIGHBOR);
+        if (next < recomp_load16(rt, DUKE_BOT_NUMSECTORS) && endpoints(rt, n->wall, &a, &b)) {
+            Point mid = scale(plus(a, b), 0.5);
+            double ledge = surface_z(rt, next, mid, true);
+            if (length(minus(mid, from)) < 1100 && surface_z(rt, sect, mid, true) - ledge > 40 * 256) {
+                *z = ledge - 40 * 256;
+                return true;
+            }
+        }
+    }
+    if (n->combat && !n->driving && !steroids && floor - ceiling >= 100 * 256) {
+        *z = floor - 72 * 256;
+        return true;
+    }
+    return false;
+}
+
+void duke_bot_navigate(Runtime *rt, unsigned bot, uint32_t cmd, bool combat) {
+    uint32_t p = DUKE_INPUT_PLAYER + bot * DUKE_BOT_PLAYER_SIZE;
+    int sect = recomp_load16(rt, p + DUKE_BOT_SECTOR), sectors = recomp_load16(rt, DUKE_BOT_NUMSECTORS);
+    if (sect >= sectors || sectors > MaxSectors)
+        return;
+    unsigned steroids = recomp_load16(rt, p + DUKE_BOT_STEROIDS);
+    unsigned fuel = recomp_load16(rt, p + DUKE_BOT_JETPACK_FUEL);
+    choose_movement(rt, bot, cmd, combat, sect, sectors, steroids, fuel);
+    if ((!fuel && steroids != DUKE_BOT_STEROIDS_READY) || (int16_t)recomp_load16(rt, p + DUKE_BOT_CAMERA_OWNER) != -1)
+        return;
+
+    Navigation *n = &brains[bot];
+    uint32_t bits = recomp_load32(rt, cmd + 8);
+    // cheatkeys consumes this command on the following tick after decrementing its shared input delay.
+    bool ready = recomp_load16(rt, p + DUKE_BOT_INTERFACE_DELAY) <= 1 && !(bits & ((1u << 16) | 0xf00));
+    bool underwater = (recomp_load16(rt, sector_address(sect) + 24) & 0x3fff) == 2;
+    if (fuel && underwater && recomp_load8(rt, p + DUKE_BOT_JETPACK_ON) && ready) {
+        recomp_store32(rt, cmd + 8, bits | (1u << 25));
+        RECOMP_LOG("dukebot", "bot %u switching off jetpack underwater", bot);
+        return;
+    }
+    if (fuel && !underwater) {
+        Point from = position(rt, p + DUKE_BOT_POS_X);
+        double floor = surface_z(rt, sect, from, true), ceiling = surface_z(rt, sect, from, false);
+        double z = (int32_t)recomp_load32(rt, p + DUKE_BOT_POS_Z), target = floor - 40 * 256;
+        bool flying = recomp_load8(rt, p + DUKE_BOT_JETPACK_ON) != 0;
+        bool want = flight_target(rt, n, sect, from, floor, ceiling, steroids, &target);
+        if (flying || want) {
+            if (ready && flying != want && (want || floor - z <= 56 * 256)) {
+                bits |= 1u << 25;
+                RECOMP_LOG("dukebot", "bot %u %s jetpack (%u fuel)", bot, want ? "starting" : "switching off", fuel);
+            }
+            if (flying) {
+                target = fmax(target, ceiling + 18 * 256);
+                bits &= ~3u;
+                if (z > target + 4 * 256)
+                    bits |= 1u;
+                else if (z < target - 4 * 256)
+                    bits |= 2u;
+            }
+            recomp_store32(rt, cmd + 8, bits);
+            return;
+        }
+    }
+    if (ready && !underwater && steroids == DUKE_BOT_STEROIDS_READY && !n->camp_until &&
+        recomp_load8(rt, p + DUKE_INPUT_GROUNDED) && (recomp_load16(rt, cmd + 2) || recomp_load16(rt, cmd + 4))) {
+        recomp_store32(rt, cmd + 8, bits | (1u << 12));
+        RECOMP_LOG("dukebot", "bot %u using steroids for ground movement", bot);
+    }
+}
+
 #ifdef RECOMP_DEBUG
 void duke_bot_trace_command(Runtime *rt, unsigned bot, uint32_t command, bool sidestep) {
     Navigation *n = &brains[bot];
@@ -840,7 +921,8 @@ void duke_bot_trace_command(Runtime *rt, unsigned bot, uint32_t command, bool si
             [28] = "shotgun",         [29] = "missile launcher", [37] = "plasma ammo",    [40] = "pistol ammo",
             [41] = "SMG ammo",        [42] = "missiles",         [44] = "grenades",       [45] = "expander ammo",
             [46] = "shrinker ammo",   [47] = "pipe bombs",       [49] = "shotgun shells", [51] = "small medkit",
-            [52] = "large medkit",    [53] = "first-aid kit",    [54] = "armor",          [100] = "atomic health"};
+            [52] = "large medkit",    [53] = "first-aid kit",    [54] = "armor",          [55] = "steroids",
+            [57] = "jetpack",         [100] = "atomic health"};
         unsigned tile = n->pickup_tile;
         const char *name = tile < sizeof(pickups) / sizeof(*pickups) && pickups[tile] ? pickups[tile] : "pickup";
         snprintf(goal, sizeof(goal), "seeking %s #%d in sector %d", name, n->item, n->destination);

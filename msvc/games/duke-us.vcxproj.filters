@@ -13,6 +13,9 @@
     <ClInclude Include="$(RecompRoot)games\duke-us\bot_navigation.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClCompile Include="$(RecompRoot)games\duke-us\bot_roster.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="$(RecompRoot)games\duke-us\bots.c">
       <Filter>Source Files</Filter>
     </ClCompile>

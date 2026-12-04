@@ -1,5 +1,14 @@
 # Exact US revision 0 ROM. Ordinary SDK calls use the shared native catalog.
 function_wrappers = [
+  {section = ".main", vram = 0x80063f68, size = 0x1d4, sha256 = "87d0bcb76c7ceb07b3f28cf6a8575686d70c4a7328f223dd7a0271afce54857e", handler = "duke_score_text_hook"},
+  {section = ".main", vram = 0x8006413c, size = 0x2dc, sha256 = "fef5bbad3cef6d4284d9a8bd21e24a53f71075f0793ba55270f72293237c3ab5", handler = "duke_score_wins_hook"},
+  {section = ".main", vram = 0x800bd9e4, size = 0x58, sha256 = "68f341c955804a5ebcd0fba8805f775ab9d5e30cc70065f3fe343baf345affa4", handler = "duke_bot_label_hook"},
+  {section = ".main", vram = 0x800abe18, size = 0x14c, sha256 = "09cd583220543714ede863ca180cd6a2f45598fb2424b095cebd75254a3c31b7", handler = "duke_bot_match_hook"},
+  {section = ".main", vram = 0x8009b028, size = 0x234, sha256 = "071c96524803f061ea02257e2b53a22291f872869733acc865e2ea5c9b3da87f", handler = "duke_bot_spawn_hook"},
+  {section = ".main", vram = 0x8005194c, size = 0x78, sha256 = "ef68bce2493ac8dec6612e5d910591241870e861840aa8ca605058398b6aa435", handler = "duke_death_feedback_hook"},
+  {section = ".main", vram = 0x80099568, size = 0x300, sha256 = "d6b8352ac22233458daaad5b3172bfc2f489871d34e2edeb1435bba49d2fb6be", handler = "duke_hud_messages_hook"},
+  {section = ".main", vram = 0x800af77c, size = 0xe04, sha256 = "54d7da9fbc3f9b4e007cd3d2ad464c1fde9bc60b570654f8066e432062582023", handler = "duke_bot_switch_hook"},
+  {section = ".main", vram = 0x80066718, size = 0x224, sha256 = "6d15635e7a133065d208498144509eb27c0d824cb183364c0be5606e3b0d6bc4", handler = "duke_view_tint_hook"},
   {section = ".main", vram = 0x800b5724, size = 0x1f70, sha256 = "68649b5c5f1f8ed401e187e63fa2979c74fdc69c9fb6215521c9d48095f09293", handler = "duke_bot_command_hook"},
   {section = ".main", vram = 0x800ad108, size = 0x144, sha256 = "8a92c04c1973ff309d16bd7d3c416f327fd6818be2e427f901475fa8663c588f", handler = "duke_bot_target_hook"},
   {section = ".main", vram = 0x8006e6b0, size = 0x114, sha256 = "30070a54071cbb30452a4fa6af650c6623cdd25dac8f5be65f33d7231298fd0a", handler = "duke_hud_bounds_hook"},
@@ -14,6 +23,29 @@ function_wrappers = [
   {section = ".main", vram = 0x8006cf8c, size = 0x12d8, sha256 = "31309f8c4dee86fed6d5db388b9fe2ae2c55b515619df3b02700e965f649f97a", handler = "duke_fov_sprite_hook"},
   {section = ".main", vram = 0x800c3130, size = 0x230, sha256 = "6ea2110098cbd38180f77645602c66f985ec23604d1bb6139bb762e8cf9b27d7", handler = "duke_fov_projection_hook"},
   {section = ".main", vram = 0x8005962c, size = 0x6bc, sha256 = "e1f7c8c2ae9e697fa9d9c97edcdbb483fb3fc91d21c852a21148e3d8151c68cf", handler = "duke_fov_visibility_hook"},
+]
+
+# Preserve the original player and input addresses. Their larger arrays occupy the
+# former interpolation buffers and spawn points. Move those buffers and the
+# per-slot score and AI tables above the retail cache end (0x803da800).
+# Each frag row has 16 halfwords so the ROM can keep indexing with a shift.
+translation_operands = [
+  {name = "oldipos", section = ".main", kind = "address", old = 0x802a65a0, new = 0x807f0000, sites = [[0x8007535c, 0x25ce65a0], [0x80075418, 0xac3965a0], [0x8007546c, 0x24a565a0], [0x80075520, 0x271865a0]]},
+  {name = "bakipos", section = ".main", kind = "address", old = 0x802a75a0, new = 0x807f1000, sites = [[0x80075464, 0x254a75a0], [0x80075528, 0x25ce75a0], [0x80075530, 0x269475a0], [0x800755e4, 0x25ef75a0], [0x800755ec, 0x244275a0], [0x800ac758, 0x246375a0]]},
+  {name = "spawn_points", section = ".main", kind = "address", old = 0x802a5630, new = 0x807f2000, sites = [[0x8007e1e0, 0x25ef5630], [0x8007ebc4, 0x256b5630], [0x800ac0dc, 0x27395630], [0x800ac888, 0x258c5630]]},
+  {name = "frags", section = ".main", kind = "address", old = 0x802a95a0, new = 0x807f2200, sites = [[0x8004f200, 0x273995a0], [0x8004f4bc, 0x267395a0], [0x800a3f94, 0x25ce95a0], [0x800ac2cc, 0x273995a0]]},
+  {name = "round_wins", section = ".main", kind = "address", old = 0x801c94d8, new = 0x807f2400, sites = [[0x8004f704, 0x265294d8], [0x8004f71c, 0x265294d8], [0x800abe98, 0x24a594d8]]},
+  {name = "kill_quotes", section = ".main", kind = "address", old = 0x800fed50, new = 0x807f2800, sites = [[0x800a3fb8, 0x8c84ed50], [0x800a3ff8, 0x8c84ed50]]},
+  {name = "goal_x", section = ".main", kind = "address", old = 0x80279770, new = 0x807f2500, sites = [[0x800b6500, 0x25ce9770], [0x800b6a20, 0x25ad9770], [0x800b6d34, 0x25ce9770], [0x800b74a4, 0x8c429770]]},
+  {name = "goal_y", section = ".main", kind = "address", old = 0x80279780, new = 0x807f2540, sites = [[0x800b6518, 0x25ad9780], [0x800b6a2c, 0x25ce9780], [0x800b6d4c, 0x25ef9780], [0x800b74bc, 0x8c639780]]},
+  {name = "goal_z", section = ".main", kind = "address", old = 0x80279790, new = 0x807f2580, sites = [[0x800b651c, 0x25ce9790], [0x800b6a30, 0x27189790], [0x800b6ed4, 0xac2e9790]]},
+  {name = "goal_sector", section = ".main", kind = "address", old = 0x802797a0, new = 0x807f25c0, sites = [[0x800b6238, 0x25ad97a0]]},
+  {name = "goal_wall", section = ".main", kind = "address", old = 0x802797b0, new = 0x807f2600, sites = [[0x800b627c, 0x273997b0]]},
+  {name = "goal_sprite", section = ".main", kind = "address", old = 0x802797c0, new = 0x807f2640, sites = [[0x800b6d38, 0x271897c0], [0x800b706c, 0x25ad97c0]]},
+  {name = "goals", section = ".main", kind = "address", old = 0x802797d0, new = 0x807f2680, sites = [[0x800b5804, 0x271897d0]]},
+  {name = "blocked", section = ".main", kind = "address", old = 0x802797e0, new = 0x807f26c0, sites = [[0x800b7184, 0x25ce97e0], [0x800b7478, 0xac2097e0]]},
+  {name = "frag_row", section = ".main", kind = "shift", old = 0x3, new = 0x5, sites = [[0x8004f208, 0x14c0c0], [0x8004f4e0, 0x1458c0], [0x800a3f8c, 0xec8c0], [0x800ac2bc, 0x2c0c0]]},
+  {name = "clear_players", section = ".main", kind = "limit", old = 0x4, new = 0x9, sites = [[0x800ac300, 0x28810004], [0x800ac310, 0x28410004]]},
 ]
 
 [game]
@@ -238,6 +270,8 @@ final_rom = 0x802aaca0
 
 [bot_adapter]
 functions = [
+  {name = "menus", vram = 0x800b78d0, size = 0x31dc, sha256 = "149c5b183e44afe6464cb161ffcf1f3c6490cc39b7c440164af34524961092ef"},
+  {name = "reset_player_sprites", vram = 0x800abf64, size = 0x344, sha256 = "9d9cd3dbecaab081a7a3481e112200d293a59ef394739ea6ef5876aed57ebded"},
   {name = "checksectors", vram = 0x800b3cd0, size = 0xfa8, sha256 = "07c05f7e4026185314d4f1d23318c4b3e3eed2dc74d5c0a86acf479dc45f50ee"},
   {name = "checkhitswitch", vram = 0x800af77c, size = 0xe04, sha256 = "54d7da9fbc3f9b4e007cd3d2ad464c1fde9bc60b570654f8066e432062582023"},
   {name = "cheatkeys", vram = 0x800b31f8, size = 0xad8, sha256 = "def21b43e9874a6d88d00b99c379952e2c938faa011b6c75ec90da89b401bc85"},
@@ -252,6 +286,13 @@ functions = [
 ]
 data = []
 bindings = [
+  {name = "label_return", kind = "return", value = 0x800b8a00, pcs = [0x800b89f8, 0x800b89fc], words = [0xc02f679, 0xafa80190]},
+  {name = "match_return", kind = "return", value = 0x800ba2cc, pcs = [0x800ba2c4, 0x800ba2c8], words = [0xc02af86, 0x3825]},
+  {name = "spawn_return", kind = "return", value = 0x800abfe0, pcs = [0x800abfd8, 0x800abfdc], words = [0xc026c0a, 0xafaf0020]},
+  {name = "start_head", kind = "address", value = 0x8027286c, pcs = [0x800ac06c, 0x800ac070], words = [0x3c108027, 0x8610286c]},
+  {name = "start_next", kind = "address", value = 0x80275f40, pcs = [0x800ac08c, 0x800ac09c], words = [0x3c138027, 0x86735f40]},
+  {name = "exit_button", kind = "immediate", value = 142, pcs = [0x800b4544], words = [0x2401008e]},
+  {name = "exit_tag", kind = "immediate", value = 65535, pcs = [0x800afec0], words = [0x2401ffff]},
   {name = "use_held", kind = "immediate", value = 0x360, pcs = [0x800b4058], words = [0x92190360]},
   {name = "secrets_found", kind = "immediate", value = 0x366, pcs = [0x800b3dbc], words = [0x92180366]},
   {name = "secret_tag", kind = "immediate", value = 32767, pcs = [0x800b3da4], words = [0x24017fff]},
@@ -265,6 +306,12 @@ bindings = [
   {name = "sector_sprites", kind = "address", value = 0x80272330, pcs = [0x800b692c, 0x800b6934], words = [0x3c148027, 0x86942330]},
   {name = "next_sprite", kind = "address", value = 0x80274fa0, pcs = [0x800b6cc4, 0x800b6ccc], words = [0x3c148027, 0x86944fa0]},
   {name = "selected_weapon", kind = "immediate", value = 0x372, pcs = [0x800b32e0], words = [0x86020372]},
+  {name = "steroids", kind = "immediate", value = 0x320, pcs = [0x800b3560], words = [0x86020320]},
+  {name = "steroids_ready", kind = "immediate", value = 400, pcs = [0x800b3564], words = [0x24010190]},
+  {name = "jetpack_fuel", kind = "immediate", value = 0x31e, pcs = [0x800b3c10], words = [0x860d031e]},
+  {name = "jetpack_on", kind = "immediate", value = 0x341, pcs = [0x800b3c20], words = [0x92030341]},
+  {name = "interface_delay", kind = "immediate", value = 0x316, pcs = [0x800b33e0], words = [0x86020316]},
+  {name = "camera_owner", kind = "immediate", value = 0x2be, pcs = [0x800b3c00], words = [0x860c02be]},
   {name = "armor", kind = "immediate", value = 0x322, pcs = [0x800b3788], words = [0x860f0322]},
   {name = "medkit", kind = "immediate", value = 0x2da, pcs = [0x800b599c], words = [0x872f02da]},
   {name = "ammo", kind = "immediate", value = 0x28e, pcs = [0x800759d8], words = [0x870f028e]},
@@ -299,6 +346,9 @@ bindings = [
 
 [display_adapter]
 functions = [
+  {name = "game_text", vram = 0x80063f68, size = 0x1d4, sha256 = "87d0bcb76c7ceb07b3f28cf6a8575686d70c4a7328f223dd7a0271afce54857e"},
+  {name = "match_scores", vram = 0x8004ecf0, size = 0xc7c, sha256 = "eee7d2e98509e423918f9c90ee5f203d4bf8c3a6ef1f1634a7c43e7a44de8ca1"},
+  {name = "view_tint", vram = 0x80066718, size = 0x224, sha256 = "6d15635e7a133065d208498144509eb27c0d824cb183364c0be5606e3b0d6bc4"},
   {name = "draw_hud", vram = 0x8006ec60, size = 0x2a8, sha256 = "fbaaa58383b246607b28118ecf1b9e56e761dba4359ceb7b74417f6a60a080d0"},
   {name = "draw_panel_backgrounds", vram = 0x8006ef08, size = 0xfc, sha256 = "759d93082d3023fe9ce6f039e711c70a6ee1a1fdd178c5047e78cbe4200f9c03"},
   {name = "draw_panel_overlays", vram = 0x8006f004, size = 0x17c, sha256 = "71fe902ff8068992cbbad158787c0762148edb61007a6716d5a99e7feb945985"},
@@ -317,6 +367,9 @@ bindings = [
   {name = "cursor", kind = "address", value = 0x801c4418, pcs = [0x80066950, 0x80066954], words = [0x3c03801c, 0x24634418]},
   {name = "players", kind = "address", value = 0x800ff624, pcs = [0x8005bc30, 0x8005bc34], words = [0x3c028010, 0x8442f624]},
   {name = "state", kind = "address", value = 0x800d36c8, pcs = [0x800b78e4, 0x800b78e8], words = [0x3c0e800d, 0x81ce36c8]},
+  {name = "view_player", kind = "address", value = 0x8021d6fc, pcs = [0x80066718, 0x8006671c], words = [0x3c0e8022, 0x91ced6fc]},
+  {name = "score_table_first", kind = "return", value = 0x8004ef08, pcs = [0x8004ef00, 0x8004ef04], words = [0xc018fda, 0x24050049]},
+  {name = "score_wins_return", kind = "return", value = 0x8004f840, pcs = [0x8004f838, 0x8004f83c], words = [0xc01904f, 0x2e03025]},
   {name = "hud_bounds_return", kind = "return", value = 0x8006ed30, pcs = [0x8006ed28, 0x8006ed2c], words = [0x0c01b9ac, 0xafb60010]},
   {name = "left_panel_return", kind = "return", value = 0x8006efac, pcs = [0x8006efa4, 0x8006efa8], words = [0x0c01744f, 0x468083a0]},
   {name = "left_overlay_return", kind = "return", value = 0x8006f080, pcs = [0x8006f078, 0x8006f07c], words = [0x0c01744f, 0x468083a0]},
@@ -366,6 +419,8 @@ functions = [
 ]
 data = []
 bindings = [
+  {name = "death_feedback_return", kind = "return", value = 0x800a3e68, pcs = [0x800a3e60, 0x800a3e64], words = [0x0c014653, 0x90846bc3]},
+  {name = "frag_player", kind = "immediate", value = 0x32a, pcs = [0x800a3fdc], words = [0x860f032a]},
   {name = "grounded", kind = "immediate", value = 0x33e, pcs = [0x800a372c], words = [0x9218033e]},
   {name = "command_return", kind = "return", value = 0x80099b40, pcs = [0x80099b38, 0x80099b3c], words = [0x0c0289d5, 0x01002025]},
   {name = "process_return", kind = "return", value = 0x80099ba0, pcs = [0x80099b98, 0x80099b9c], words = [0x0c028d38, 0x03002025]},

@@ -2,11 +2,13 @@
 #include "duke_bot_config.h"
 #include "duke_input_config.h"
 #include "game.h"
+#include "runtime_debug.h"
 #include <math.h>
 #include <stdlib.h>
 
 enum {
-    MaxPlayers = 4,
+    MaxPlayers = DUKE_BOT_MAX_PLAYERS,
+    MaxWalls = 3712,
     MaxSprites = 2000,
     MaxSectors = 657,
     EyeHeight = 48 << 8,
@@ -54,6 +56,26 @@ static int64_t separation(Runtime *rt, uint32_t a, uint32_t b, unsigned axis) {
     return llabs(x - y);
 }
 
+void duke_bot_switch_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    unsigned slot = (uint32_t)mips_reg_a0(ctx);
+    unsigned id = (uint32_t)mips_reg_a1(ctx);
+    bool sprite = (uint32_t)mips_reg_a2(ctx) == 1;
+    if (slot >= recomp_load16(rt, DUKE_INPUT_PLAYERS) && slot < MaxPlayers &&
+        slot < recomp_load32(rt, DUKE_BOT_COUNT) && id < (sprite ? MaxSprites : MaxWalls)) {
+        uint32_t object =
+            sprite ? DUKE_BOT_SPRITES + id * DUKE_BOT_SPRITE_SIZE : DUKE_BOT_WALLS + id * DUKE_BOT_WALL_SIZE;
+        bool nuke = sprite && recomp_load16(rt, object + DUKE_BOT_TILE) == DUKE_BOT_EXIT_BUTTON;
+        if (nuke ||
+            recomp_load16(rt, object + (sprite ? DUKE_BOT_SPRITE_TAG : DUKE_BOT_WALL_TAG)) == DUKE_BOT_EXIT_TAG) {
+            // A handled result also stops checksectors from arming the nuke button itself.
+            mips_reg_v0(ctx) = 1;
+            RECOMP_LOG("dukebot", "bot %u skipped level exit on %s %u", slot, sprite ? "sprite" : "wall", id);
+            return;
+        }
+    }
+    original(rt, ctx);
+}
+
 void duke_bot_target_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     unsigned bot = (uint32_t)mips_reg_a0(ctx);
@@ -87,36 +109,37 @@ void duke_bot_target_hook(Runtime *rt, MipsContext *ctx, RecompFunction original
     }
 }
 
-// Probe a short step on copies of the player's coordinates. clipmove slides
-// along walls, so score progress in the requested direction, including slides.
-static double clearance(Runtime *rt, const MipsContext *ctx, uint32_t player, int dx, int dy) {
-    double length = hypot(dx, dy);
-    double nx = dx / length, ny = dy / length;
+DukeBotPosition duke_bot_clip_step(Runtime *rt, const MipsContext *ctx, DukeBotPosition pos, int32_t vx, int32_t vy) {
     MipsContext call = *ctx;
     uint32_t sp = (uint32_t)mips_reg_sp(ctx) - 56;
-    int32_t x = (int32_t)recomp_load32(rt, player + DUKE_BOT_POS_X);
-    int32_t y = (int32_t)recomp_load32(rt, player + DUKE_BOT_POS_Y);
     mips_reg_sp(&call) = mips_s32(sp);
     mips_reg_a0(&call) = mips_s32(sp + 40);
     mips_reg_a1(&call) = mips_s32(sp + 44);
     mips_reg_a2(&call) = mips_s32(sp + 48);
     mips_reg_a3(&call) = mips_s32(sp + 52);
-    // 384 map units of travel in Build's 14-bit fixed-point velocity.
-    recomp_store32(rt, sp + 16, (uint32_t)(int32_t)(nx * (384 << 14)));
-    recomp_store32(rt, sp + 20, (uint32_t)(int32_t)(ny * (384 << 14)));
+    recomp_store32(rt, sp + 16, (uint32_t)vx);
+    recomp_store32(rt, sp + 20, (uint32_t)vy);
     recomp_store32(rt, sp + 24, 164);
     recomp_store32(rt, sp + 28, 4 << 8);
     recomp_store32(rt, sp + 32, 4 << 8);
     recomp_store32(rt, sp + 36, 0x10001);
-    recomp_store32(rt, sp + 40, (uint32_t)x);
-    recomp_store32(rt, sp + 44, (uint32_t)y);
-    recomp_store32(rt, sp + 48, recomp_load32(rt, player + DUKE_BOT_POS_Z));
-    recomp_store16(rt, sp + 52, recomp_load16(rt, player + DUKE_BOT_SECTOR));
+    recomp_store32(rt, sp + 40, (uint32_t)pos.x);
+    recomp_store32(rt, sp + 44, (uint32_t)pos.y);
+    recomp_store32(rt, sp + 48, (uint32_t)pos.z);
+    recomp_store16(rt, sp + 52, (uint16_t)pos.sector);
     recomp_lookup(rt, DUKE_BOT_CLIPMOVE)(rt, &call);
-    if (recomp_load16(rt, sp + 52) >= MaxSectors)
-        return 0;
-    return ((double)(int32_t)recomp_load32(rt, sp + 40) - x) * nx +
-           ((double)(int32_t)recomp_load32(rt, sp + 44) - y) * ny;
+    return (DukeBotPosition){(int32_t)recomp_load32(rt, sp + 40), (int32_t)recomp_load32(rt, sp + 44),
+                             (int32_t)recomp_load32(rt, sp + 48), (int16_t)recomp_load16(rt, sp + 52)};
+}
+
+// Project the ROM's clipped step onto the direction the bot wants to travel.
+static double clearance(Runtime *rt, const MipsContext *ctx, uint32_t player, int dx, int dy) {
+    double length = hypot(dx, dy), nx = dx / length, ny = dy / length;
+    DukeBotPosition start = {
+        (int32_t)recomp_load32(rt, player + DUKE_BOT_POS_X), (int32_t)recomp_load32(rt, player + DUKE_BOT_POS_Y),
+        (int32_t)recomp_load32(rt, player + DUKE_BOT_POS_Z), (int16_t)recomp_load16(rt, player + DUKE_BOT_SECTOR)};
+    DukeBotPosition end = duke_bot_clip_step(rt, ctx, start, (int32_t)(nx * (384 << 14)), (int32_t)(ny * (384 << 14)));
+    return (unsigned)end.sector < MaxSectors ? (end.x - (double)start.x) * nx + (end.y - (double)start.y) * ny : 0;
 }
 
 static bool steer_around_obstacle(Runtime *rt, const MipsContext *ctx, unsigned bot, uint32_t command) {

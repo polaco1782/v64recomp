@@ -49,6 +49,8 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
     lines = ['/* Verified Duke display operands; generated from profile.toml. */']
     lines.extend(f'#define DUKE_DISPLAY_{b["name"].upper()} UINT32_C(0x{b["value"]:x})'
                  for b in profile['display_adapter']['bindings'])
+    game_text = next(f for f in profile['display_adapter']['functions'] if f['name'] == 'game_text')
+    lines.append(f'#define DUKE_DISPLAY_GAME_TEXT UINT32_C(0x{game_text["vram"]:x})')
     weapon = next(d for d in profile['display_adapter']['data'] if d['name'] == 'weapon_drawers')
     lines.extend([f'#define DUKE_DISPLAY_WEAPON_START UINT32_C(0x{weapon["vram"]:x})',
                   f'#define DUKE_DISPLAY_WEAPON_END UINT32_C(0x{weapon["vram"] + weapon["size"]:x})'])
@@ -56,7 +58,15 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
 
     bot = profile['bot_adapter']
     lines = ['/* Verified DukeBot commands and world state. */']
-    lines.extend(f'#define DUKE_BOT_{b["name"].upper()} UINT32_C(0x{b["value"]:x})' for b in bot['bindings'])
+    moves = {g['name']: g for g in profile['translation_operands'] if g['kind'] == 'address'}
+    for b in bot['bindings']:
+        value = moves[b['name']]['new'] if b['name'] in moves else b['value']
+        lines.append(f'#define DUKE_BOT_{b["name"].upper()} UINT32_C(0x{value:x})')
+    quotes = moves['kill_quotes']
+    lines.append(f'#define DUKE_BOT_ROM_QUOTES UINT32_C(0x{quotes["old"]:x})')
+    lines.append(f'#define DUKE_BOT_QUOTES UINT32_C(0x{quotes["new"]:x})')
+    slots = next(g['new'] for g in profile['translation_operands'] if g['name'] == 'clear_players')
+    lines.append(f'#define DUKE_BOT_MAX_PLAYERS {slots}')
     lines.extend(f'#define DUKE_BOT_{f["name"].upper()} UINT32_C(0x{f["vram"]:x})'
                  for f in bot['functions'] if f['name'] in ('cansee', 'clipmove'))
     (output / 'duke_bot_config.h').write_text('\n'.join(lines) + '\n')

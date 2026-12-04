@@ -18,13 +18,20 @@ static void clear(void) {
     yaw_remainder = pitch_remainder = 0;
 }
 
-bool duke_input_playable(Runtime *rt) {
+static bool first_person_view(Runtime *rt) {
     return recomp_load8(rt, DUKE_INPUT_GAME_STATE) == 2 && !recomp_load8(rt, DUKE_INPUT_INACTIVE) &&
            recomp_load16(rt, DUKE_INPUT_PLAYERS) == 1 && !recomp_load16(rt, DUKE_INPUT_USER + DUKE_INPUT_PAUSED) &&
            !recomp_load8(rt, DUKE_INPUT_USER + DUKE_INPUT_OVERHEAD) &&
-           (int16_t)recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_HEALTH) > 0 &&
            !recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_FIST) &&
            (int16_t)recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_NEW_OWNER) < 0;
+}
+
+static bool player_alive(Runtime *rt) {
+    return (int16_t)recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_HEALTH) > 0;
+}
+
+bool duke_input_playable(Runtime *rt) {
+    return first_person_view(rt) && player_alive(rt);
 }
 
 void duke_input_init(void (*poll)(Runtime *, void *)) {
@@ -62,14 +69,17 @@ void duke_input_submit(RecompMouseFrame frame) {
 
 bool duke_input_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
     gamepad_active = false;
-    bool playable = duke_input_playable(rt);
+    bool view = first_person_view(rt);
+    bool playable = view && player_alive(rt);
     recomp_renderer_gamepad_camera_mode(renderer, gamepad_enabled && playable);
-    recomp_renderer_mouse_mode(renderer, enabled, enabled && playable);
+    recomp_renderer_mouse_mode(renderer, enabled, enabled && view);
     if (!recomp_renderer_input(renderer, pad)) {
         duke_input_submit((RecompMouseFrame){0});
         return false;
     }
     RecompMouseFrame frame = recomp_renderer_mouse_frame(renderer);
+    if (!playable)
+        frame = (RecompMouseFrame){0}; // Discard death-camera motion and pass native respawn buttons through.
     duke_input_submit(frame);
     look_stick = recomp_renderer_camera_stick(renderer);
     gamepad = *pad;

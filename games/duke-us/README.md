@@ -21,11 +21,23 @@ python3 tools/build.py duke-us --debug
 
 ## DukeMatch bots
 
+With one local player, **Number of DukeBots** offers **2**, **4**, or **8**
+computer opponents. The highest setting puts nine players in the arena.
+If a map has fewer starts than players, the game looks for free space near its
+existing starts and checks the placement against the map walls. The results
+screen shows kills, deaths and wins for every participant.
+
 DukeBots search the reachable map for weapons, ammo for their current gun,
 health and armor. A bot with a starting pistol values a shotgun or chaingun
 more highly than a spare weapon. A badly hurt bot can head for health while
 keeping its aim on an opponent. A well-equipped bot gives chase. If it loses
 sight of its target, it checks for another visible opponent.
+
+Bots seek steroids and jetpacks when they have none. They use steroids while
+running on the ground. With fuel, a bot can fly over a ledge beyond jumping
+height or hover during a firefight in a tall room. It descends before
+switching the jetpack off. Debug builds log each inventory command with
+the `[dukebot]` prefix.
 
 Bots plan a route through connected sectors and transporters, with intermediate
 waypoints around corners and islands. They use doors, jump ledges and duck under
@@ -38,7 +50,8 @@ Between fights, bots can take a detour to a wall switch, a sprite button or an
 undiscovered secret. They face the control and press Use. Linked switches get
 a cooldown so a second bot does not immediately undo the first one's action.
 Keycard panels require the matching card. Bots open hidden doors along their
-route and earn secret credit by entering the room.
+route and earn secret credit by entering the room. Only human players can
+activate a level-exit button.
 
 Bots sometimes crouch while moving. A healthy bot with ammunition can also
 stop on dry ground and camp crouched for a few seconds. It leaves early when
@@ -47,7 +60,9 @@ from a navigation stall and reports switch presses and discovered secrets.
 
 Bots line up their pistol, alternate pistol, shotgun and chaingun shots before
 firing in bursts. Higher skill settings keep the trigger down longer. The game
-handles pickups, weapon changes, damage and respawns.
+handles pickups, weapon changes, damage and respawns. Bot deaths appear at
+the top of the screen, including kills by another bot. The numbers match
+the player slots on the scoreboard.
 
 Debug builds print `[dukebot]` lines to the console during DukeMatch. Each line
 identifies the bot. Decision reports show its goal, movement or combat command,

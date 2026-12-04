@@ -26,7 +26,9 @@ and Release and uses the shared renderer's relative mouse/capture transport.
 WASD uses the original digital movement speed. Inventory selection and other
 unmapped native controls remain available with capture released and a controller.
 While captured, mouse/keyboard own gameplay input and preserve Start from the
-shared controller state. Focus loss and overlays release capture automatically.
+shared controller state. The death camera stays visible and keeps the mouse
+captured while waiting to respawn. Focus loss and overlays release capture
+automatically.
 
 Set `RECOMP_DUKE_MOUSE=0` to restore the ordinary keyboard/controller mapping.
 `RECOMP_MOUSE_SENSITIVITY` defaults to `0.08` degrees per mouse count, range
@@ -62,8 +64,9 @@ controller replay disables both live adapters and preserves original pad
 semantics. Active mouse capture takes priority over dual-stick input.
 
 Capture requires game state 2, no inactive/demo flag, one local player, no pause
-or overhead map, positive player health, no fist/exit sequence and no remote
-camera owner. These state gates prevent capture in menus, demos and death.
+or overhead map, no fist/exit sequence and no remote camera owner. Positive
+health enables mouse look and movement. At zero health the original controller
+path handles the respawn prompt and mouse motion is discarded.
 Debug `--input` controller replay disables the adapter.
 
 ## Native command boundary

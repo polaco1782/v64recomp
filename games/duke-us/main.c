@@ -5,6 +5,7 @@
 #include "audio.h"
 #include "fov.h"
 #include "duke_input.h"
+#include "bot_navigation.h"
 #ifndef __EMSCRIPTEN__
 #include "music.h"
 #endif
@@ -140,6 +141,7 @@ int main(int argc, char **argv) {
     uint8_t *rom = recomp_game_rom(&rt, &options, BOOT_ROM_SIZE, boot_sha1);
     rt.prepare_call = prepare_call;
     recomp_copy_to_ram(&rt, BOOT_INITIAL_LOAD_ADDRESS, rom + BOOT_INITIAL_ROM_OFFSET, BOOT_INITIAL_LOAD_SIZE);
+    duke_bot_init_quotes(&rt);
     for (size_t i = 0; i < sizeof(boot_parameters) / sizeof(boot_parameters[0]); i++)
         recomp_store(&rt, boot_parameters[i][0], boot_parameters[i][1], 4);
     RecompClockConfig clock = {.ticks_per_second = BOOT_COUNTER_HZ, .now_ns = guest_time};

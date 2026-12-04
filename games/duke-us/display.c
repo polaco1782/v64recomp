@@ -1,8 +1,94 @@
+#include "duke_bot_config.h"
 #include "duke_display_config.h"
+#include "duke_input_config.h"
 #include "game.h"
+#include <stdio.h>
 #include <string.h>
 
 enum { Menu = 1, Gameplay = 2, Paused = 3, ScreenWidth = 320, ScreenHeight = 240, InsetX = 22, InsetY = 16 };
+
+// One line per bot keeps simultaneous deaths visible through respawn.
+static struct {
+    char text[32];
+    uint32_t tick;
+} death_messages[DUKE_BOT_MAX_PLAYERS];
+
+void duke_death_feedback_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    unsigned victim = (uint32_t)mips_reg_a0(ctx);
+    unsigned humans = recomp_load16(rt, DUKE_DISPLAY_PLAYERS);
+    unsigned count = recomp_load32(rt, DUKE_BOT_COUNT);
+    if ((uint32_t)mips_reg_ra(ctx) == DUKE_INPUT_DEATH_FEEDBACK_RETURN && !recomp_load8(rt, DUKE_INPUT_INACTIVE) &&
+        victim >= humans && victim < count && count <= DUKE_BOT_MAX_PLAYERS) {
+        uint32_t player = DUKE_INPUT_PLAYER + victim * DUKE_BOT_PLAYER_SIZE;
+        unsigned killer = recomp_load16(rt, player + DUKE_INPUT_FRAG_PLAYER);
+        char *text = death_messages[victim].text;
+        if (killer < count && killer != victim)
+            snprintf(text, sizeof(death_messages[victim].text), "%s %u KILLED BOT %u",
+                     killer < humans ? "PLAYER" : "BOT", killer + 1, victim + 1);
+        else
+            snprintf(text, sizeof(death_messages[victim].text), "BOT %u DIED", victim + 1);
+        death_messages[victim].tick = recomp_load32(rt, DUKE_BOT_CLOCK);
+    }
+    original(rt, ctx);
+}
+
+void duke_hud_messages_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    original(rt, ctx);
+    uint32_t now = recomp_load32(rt, DUKE_BOT_CLOCK);
+    unsigned row = 0;
+    for (unsigned i = 0; i < DUKE_BOT_MAX_PLAYERS; i++) {
+        char *text = death_messages[i].text;
+        if (!*text)
+            continue;
+        if (now - death_messages[i].tick >= 720) {
+            *text = 0;
+            continue;
+        }
+        // Guest gametext uses the o32 argument area and reads a NUL-terminated guest string.
+        MipsContext call = *ctx;
+        uint32_t sp = (uint32_t)mips_reg_sp(ctx) - 48;
+        recomp_copy_to_ram(rt, sp + 16, (const uint8_t *)text, strlen(text) + 1);
+        mips_reg_sp(&call) = mips_s32(sp);
+        mips_reg_a0(&call) = mips_s32(UINT32_MAX);
+        mips_reg_a1(&call) = 46 + 11 * row++;
+        mips_reg_a2(&call) = mips_s32(sp + 16);
+        recomp_lookup(rt, DUKE_DISPLAY_GAME_TEXT)(rt, &call);
+    }
+}
+
+// Fit the frag matrix, deaths row and wins column between the title and the winner.
+void duke_score_text_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    uint32_t caller = (uint32_t)mips_reg_ra(ctx);
+    if (caller >= DUKE_DISPLAY_SCORE_TABLE_FIRST && caller <= DUKE_DISPLAY_SCORE_WINS_RETURN) {
+        int count = (int)recomp_load32(rt, DUKE_BOT_COUNT);
+        if (count > 4 && count <= DUKE_BOT_MAX_PLAYERS) {
+            int x = (int16_t)mips_reg_a0(ctx), y = (int16_t)mips_reg_a1(ctx);
+            int relative = x - (ScreenWidth - 55 - 25 * count) / 2;
+            int left = (ScreenWidth - 140 - 17 * (count - 1)) / 2;
+            if (relative < 0)
+                x = left;
+            else if (relative == 0)
+                x = left + 20;
+            else
+                x = left + 60 + (relative - 20) * 17 / 25;
+            mips_reg_a0(ctx) = mips_s32((uint32_t)x);
+            if (y >= 86) {
+                int row = (y - (caller == DUKE_DISPLAY_SCORE_WINS_RETURN ? 86 : 90)) / 17;
+                mips_reg_a1(ctx) = 84 + row * 8;
+            }
+        }
+    }
+    original(rt, ctx);
+}
+
+void duke_score_wins_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    if ((uint32_t)mips_reg_ra(ctx) == DUKE_DISPLAY_SCORE_WINS_RETURN && recomp_load32(rt, DUKE_BOT_COUNT) > 4) {
+        // Use the same small digits as the other cells in the expanded matrix.
+        recomp_lookup(rt, DUKE_DISPLAY_GAME_TEXT)(rt, ctx);
+        return;
+    }
+    original(rt, ctx);
+}
 
 static inline uint64_t rdp_scissor(uint64_t left, uint64_t top, uint64_t right, uint64_t bottom) {
     /* G_SETSCISSOR stores each coordinate in unsigned 10.2 fixed point. */
@@ -11,6 +97,8 @@ static inline uint64_t rdp_scissor(uint64_t left, uint64_t top, uint64_t right, 
 
 void duke_display_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     unsigned state = recomp_load8(rt, DUKE_DISPLAY_STATE);
+    if (state != Gameplay && state != Paused)
+        memset(death_messages, 0, sizeof(death_messages));
     if (state != Menu && ((state != Gameplay && state != Paused) || recomp_load16(rt, DUKE_DISPLAY_PLAYERS) != 1)) {
         original(rt, ctx);
         return;
@@ -35,6 +123,13 @@ void duke_display_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
             scissor == rdp_scissor(21, 16, 299, 224))
             recomp_ram_store64(rt->rdram, address, rdp_scissor(0, 0, ScreenWidth, ScreenHeight));
     }
+}
+
+void duke_view_tint_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    unsigned slot = recomp_load8(rt, DUKE_DISPLAY_VIEW_PLAYER);
+    if (slot < 4 && recomp_load16(rt, DUKE_INPUT_PLAYER + slot * DUKE_BOT_PLAYER_SIZE + DUKE_BOT_DEAD))
+        return;
+    original(rt, ctx);
 }
 
 void duke_perimeter_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
