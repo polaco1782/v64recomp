@@ -7,6 +7,12 @@
     <ClInclude Include="$(RecompRoot)games\quake-us\audio.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <None Include="$(RecompRoot)games\quake-us\bot_program.py">
+      <Filter>Source Files</Filter>
+    </None>
+    <ClInclude Include="$(RecompRoot)games\quake-us\bot_world.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)games\quake-us\controls.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -25,6 +31,12 @@
     <None Include="$(RecompRoot)games\quake-us\profile.toml">
       <Filter>Configuration</Filter>
     </None>
+    <ClCompile Include="$(RecompRoot)games\quake-us\reaper.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)games\quake-us\reaper.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompRoot)games\quake-us\reflections.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -34,6 +46,12 @@
     <None Include="$(RecompRoot)games\quake-us\startup-entries.json">
       <Filter>Configuration</Filter>
     </None>
+    <ClCompile Include="$(RecompRoot)games\quake-us\zeus.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)games\quake-us\zeus.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClCompile Include="$(RecompBuildDir)\generated\quake-us\cpu-*.c">
       <Filter>Generated Code</Filter>
     </ClCompile>

@@ -3,6 +3,14 @@ function_wrappers = [
   {section = ".main", vram = 0x800574f0, size = 0x68, sha256 = "03ca5c9b65e3dd35735e964902dadacca9222a0c90c53d81bbaf9cb1e3a264b1", handler = "quake_frustum_hook"},
   {section = ".main", vram = 0x80028378, size = 0x50, sha256 = "5da917c9177a78e4d37efd2e8bf253c1ae59d768a3780ef6925f7490e3965d2f", handler = "quake_render_hook"},
   {section = ".main", vram = 0x80027378, size = 0x164, sha256 = "4dad58c464ec0815d432a33ea601c6c77fe55af4374d7e752958baa743c7af57", handler = "quake_planes_hook"},
+  # Reset the campaign companion when ED_LoadFromFile creates a new entity pool.
+  {section = ".main", vram = 0x80041f90, size = 0x1c0, sha256 = "5d708f0673bcd943203a626a6fa7f207928237a011523268aad44655c2e68bf1", handler = "quake_zeus_level_hook"},
+  # Feed confirmed health, armor, weapon, ammunition and powerup pickups to ReaperBot.
+  {section = ".main", vram = 0x8000cb44, size = 0x208, sha256 = "213b4fee4cf6eb03dcc30ef769adbb6a7a3b207f371d93c41b6d7559f5866658", handler = "quake_reaper_pickup_hook"},
+  {section = ".main", vram = 0x8000cddc, size = 0x1d0, sha256 = "1d8308cdefd3d55435de22a0b9c495c02feafed9f5c427273bde0c206ca80d6b", handler = "quake_reaper_pickup_hook"},
+  {section = ".main", vram = 0x8000d360, size = 0x264, sha256 = "32c149dc93b8d66e1cebfdaa77906209d60a8fe97dfa04a8c961c42f8431a389", handler = "quake_reaper_pickup_hook"},
+  {section = ".main", vram = 0x8000daa4, size = 0x278, sha256 = "c51f637f72167cca67e17335163377c9168cebeee483c43734d90bf62a807239", handler = "quake_reaper_pickup_hook"},
+  {section = ".main", vram = 0x8000e9f0, size = 0x240, sha256 = "d814b7b731876b0149b08d1c18b712c2a0b78d21f8ef8165910040c8aecc6963", handler = "quake_reaper_pickup_hook"},
 ]
 
 # Exact US revision 0 ROM. Shared catalog recognizes identical SDK bodies.

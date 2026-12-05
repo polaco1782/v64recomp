@@ -1,4 +1,6 @@
 #include "controls.h"
+#include "reaper.h"
+#include "zeus.h"
 #include "quake_controls_config.h"
 #include "fov_control.h"
 #include "game.h"
@@ -36,9 +38,10 @@ static bool valid(Runtime *rt, uint32_t address, uint32_t size) {
            (address & 0x1fffffff) <= rt->rdram_size - size;
 }
 
-static uint32_t live_entity(Runtime *rt) {
+static uint32_t live_entity(Runtime *rt, bool allow_multiplayer) {
+    uint32_t players = recomp_load32(rt, Q_CTL_PLAYERS);
     if (recomp_load32(rt, Q_CTL_RUNNING) != 1 || recomp_load32(rt, Q_CTL_PHASE) ||
-        recomp_load32(rt, Q_CTL_PLAYERS) != 1 || recomp_load32(rt, Q_CTL_INTERMISSION) ||
+        (players != 1 && !(allow_multiplayer && players == 2)) || recomp_load32(rt, Q_CTL_INTERMISSION) ||
         recomp_load32(rt, Q_CTL_CLIENTS + Q_CTL_CONTROLLER))
         return 0;
     uint32_t entity = recomp_load32(rt, Q_CTL_CLIENTS + Q_CTL_ENTITY_POINTER);
@@ -49,7 +52,7 @@ static uint32_t live_entity(Runtime *rt) {
 }
 
 bool quake_single_player_view(Runtime *rt) {
-    return live_entity(rt) != 0;
+    return live_entity(rt, false) != 0;
 }
 
 void quake_controls_init(void (*poll)(Runtime *, void *)) {
@@ -86,9 +89,10 @@ void quake_fov_adjust(int steps) {
 }
 
 bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) {
-    bool playable = (enabled || gamepad_enabled) && live_entity(rt);
+    bool playable = (enabled || gamepad_enabled) && live_entity(rt, enabled);
+    bool dual_stick = gamepad_enabled && playable && recomp_load32(rt, Q_CTL_PLAYERS) == 1;
     gamepad_active = false;
-    recomp_renderer_gamepad_camera_mode(renderer, gamepad_enabled && playable);
+    recomp_renderer_gamepad_camera_mode(renderer, dual_stick);
     recomp_renderer_mouse_mode(renderer, enabled, enabled && playable);
     if (!recomp_renderer_input(renderer, pad)) {
         recomp_mouse_clear(&mouse);
@@ -100,7 +104,7 @@ bool quake_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad) 
         // Native Start/pause remains available; the guest command owns actions.
         pad->buttons &= 0x1000;
         pad->stick_x = pad->stick_y = 0;
-    } else if (gamepad_enabled && playable) {
+    } else if (dual_stick) {
         RecompCameraStick look = recomp_renderer_camera_stick(renderer);
         if (look.active) {
             gamepad_active = true;
@@ -135,7 +139,7 @@ static void gamepad_command(Runtime *rt, MipsContext *ctx, RecompFunction origin
     for (unsigned i = 0; i < 4; ++i)
         recomp_store32(rt, Q_CTL_CONTROL_MAP + axes[i], saved[i]);
     recomp_store32(rt, Q_CTL_LOOK_STRAFE, strafe);
-    if (live_entity(rt) != entity)
+    if (live_entity(rt, false) != entity)
         return;
 
     uint32_t command = Q_CTL_CLIENTS + Q_CTL_COMMAND;
@@ -146,10 +150,18 @@ static void gamepad_command(Runtime *rt, MipsContext *ctx, RecompFunction origin
 }
 
 void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
-    uint32_t entity = live_entity(rt);
-    if ((!enabled && !gamepad_enabled) || !entity || (uint32_t)mips_reg_ra(ctx) != Q_CTL_COMMAND_RETURN ||
-        recomp_load32(rt, Q_CTL_CURRENT_CLIENT) != Q_CTL_CLIENTS || recomp_load32(rt, Q_CTL_CURRENT_ENTITY) != entity) {
+    quake_zeus_command(rt, ctx);
+    if (quake_reaper_command(rt, ctx, original))
+        return;
+    uint32_t entity = live_entity(rt, enabled);
+    if ((!enabled && !gamepad_enabled) || !entity) {
         recomp_mouse_clear(&mouse);
+        original(rt, ctx);
+        return;
+    }
+    // The ROM builds both players' commands in sequence. Only player one owns the mouse buffer.
+    if ((uint32_t)mips_reg_ra(ctx) != Q_CTL_COMMAND_RETURN ||
+        recomp_load32(rt, Q_CTL_CURRENT_CLIENT) != Q_CTL_CLIENTS || recomp_load32(rt, Q_CTL_CURRENT_ENTITY) != entity) {
         original(rt, ctx);
         return;
     }
@@ -166,7 +178,7 @@ void quake_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) 
     float yaw = read_float(rt, entity + (fixed ? Q_CTL_MODEL_YAW : Q_CTL_YAW));
     uint32_t previous = recomp_load32(rt, command + Q_CTL_PREVIOUS);
     original(rt, ctx);
-    if (!frame.active || live_entity(rt) != entity || !isfinite(pitch) || !isfinite(yaw) || !isfinite(frame.dx) ||
+    if (!frame.active || live_entity(rt, true) != entity || !isfinite(pitch) || !isfinite(yaw) || !isfinite(frame.dx) ||
         !isfinite(frame.dy)) {
         recomp_mouse_clear(&mouse);
         return;
@@ -239,7 +251,7 @@ static void projection(Runtime *rt, double scale) {
 
 void quake_render_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     bool previous = wide_render;
-    wide_render = projection_valid && recomp_fov_enabled(&fov) && live_entity(rt) &&
+    wide_render = projection_valid && recomp_fov_enabled(&fov) && quake_single_player_view(rt) &&
                   recomp_load32(rt, Q_CTL_CURRENT_CLIENT) == Q_CTL_CLIENTS;
     projection(rt, wide_render ? tan(fov.horizontal * radians / 2) : 1);
     original(rt, ctx);
@@ -300,7 +312,7 @@ void quake_torch_lights(Runtime *rt, RecompTorchLights *lights) {
      * The flame spawn functions at 800109a4..80010aec set flag 0x10. */
     uint32_t count = recomp_load32(rt, 0x8008a028);
     RecompTorchCamera camera;
-    uint32_t player = live_entity(rt);
+    uint32_t player = live_entity(rt, false);
     if (!count || count > 40 || !player ||
         !recomp_torch_camera(rt, Q_CTL_PROJECTION_MATRIX, 0x800781a0, 0x8006c2d0, &camera, lights))
         return;

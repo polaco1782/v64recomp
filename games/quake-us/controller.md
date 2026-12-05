@@ -1,6 +1,6 @@
 # Quake 64 US controls and camera
 
-Default Debug/Release controls for normal single-player gameplay:
+Default Debug/Release controls for player 1 in single-player and split-screen gameplay:
 
 | Input | Action while captured |
 | --- | --- |
@@ -19,8 +19,8 @@ Default Debug/Release controls for normal single-player gameplay:
 
 Capture starts automatically in live gameplay. Focus loss, pause, intermission,
 death and inactive gameplay discard queued motion. Menus retain arrow keys,
-Enter/A and E/B. Start remains native while captured. Multiplayer retains original
-input/camera behavior. Controller bindings and Pak data are not rewritten.
+Enter/A and E/B. Start remains native while captured. In split-screen, WASD and
+mouse look control the top view. Player 2 uses the cartridge controls or ReaperBot.
 The reviewed table has no separate crouch, reload, use or status action.
 
 The Steam Deck launcher enables `RECOMP_QUAKE_GAMEPAD=1` with mouse capture
@@ -74,10 +74,11 @@ commands before physics. The speed button doubles both components. Quake's
 autorun option doubles forward and backward movement.
 
 Capture/injection require running `0x8006caa8 == 1`, phase `0x8006caa4 == 0`,
-one player at `0x80086ecc`, no intermission at
+one or two players at `0x80086ecc`, no intermission at
 `0x800774c8`, controller zero and an aligned live entity with a nonzero movement
 type and positive health. Injection also requires the gameplay return PC and
-matching current client/entity pointers. Pause restores running 1/phase 0 on
+matching player 1 client/entity pointers. The FOV and dual-stick adapters require
+single-player gameplay. Pause restores running 1/phase 0 on
 resume.
 
 `0x8006caa0` is the difficulty selector, initialized to 1 (Normal), rather than

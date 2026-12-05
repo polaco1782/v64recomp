@@ -15,8 +15,9 @@ python3 tools/build.py quake-us --debug
 
 Default [WASD/mouse controls](controller.md) provide native movement, direct
 mouse look, left-click fire, Space/right-click jump and wheel weapon cycling.
-Tab pauses; Escape releases the mouse and F4 recaptures. Menus, inactive
-gameplay and multiplayer retain original controls. Mouse sensitivity/inversion
+In split-screen deathmatch these controls drive player 1 in the top view.
+Tab pauses, Escape releases the mouse and F4 recaptures it during play. Menus use
+the original controls. Mouse sensitivity and inversion
 use the shared settings. The Steam Deck package enables dual-stick controls:
 the left stick walks and strafes proportionally, and the right stick turns and
 looks. Quake's sensitivity, invert-look setting and button bindings still apply.
@@ -27,6 +28,62 @@ Keypad `+` / `-` adjusts horizontal FOV live from the original **90 degrees** to
 at the original FOV; lowering to the minimum restores it exactly. No FOV
 environment variable is read. CPU clip planes expand with the GPU projection;
 native depth and camera transformations remain intact.
+
+## Play the campaign with ZeusBot
+
+Enable ZeusBot to start each single-player level with one companion. Zeus follows
+the player, engages visible monsters with a shotgun, and switches to an axe
+when the shells run out. After a death, Zeus rejoins near the player when
+there is room. The campaign uses the original full-screen view and one controller.
+
+Place the original standard ZeusBot 2.05 archive at `local/zeus205s.zip`.
+From the repository root, run
+
+```sh
+cmake --preset quake-us -B build/quake-us-release -DCMAKE_BUILD_TYPE=Release -DQUAKE_ZEUS_ARCHIVE:FILEPATH="$PWD/local/zeus205s.zip"
+cmake --build build/quake-us-release --target quake-us
+RECOMP_QUAKE_ZEUSBOT=1 ./build/quake-us-release/bin/quake-us
+```
+
+Choose **Single Player**. Omit the environment variable for a solo campaign.
+Zeus and Reaper can be included in the same build. Each runs in its own game mode.
+
+The shared translator verifies the original program and compiles its companion
+decisions, animation, targeting, swimming and shooting routines to C. The adapter
+connects them to the cartridge's entity allocator, collision, audio and damage
+routines. Pickups are left for the human player. The PC mod's HUD, chat, optional
+weapons and multiplayer bots are outside the campaign port. Jonathan E. Wright
+authored ZeusBot. The original archive and generated bot code stay in the
+private build. [Standard release](https://raw.githubusercontent.com/Jason2Brownlee/QuakeBotArchive/main/bin/zeus205s.zip)
+and [author's source release and terms](https://raw.githubusercontent.com/Jason2Brownlee/QuakeBotArchive/main/bin/zeus_src.zip).
+
+## Play against ReaperBot
+
+A private build can give the second split-screen deathmatch slot to Steven Polge’s
+ReaperBot 0.81. From the repository root, put the intact original archive at
+`local/reaprb81.zip` and run:
+
+```sh
+cmake --preset quake-us -B build/quake-us-release -DCMAKE_BUILD_TYPE=Release -DQUAKE_REAPER_ARCHIVE:FILEPATH="$PWD/local/reaprb81.zip"
+cmake --build build/quake-us-release --target quake-us
+RECOMP_QUAKE_REAPERBOT=1 ./build/quake-us-release/bin/quake-us
+```
+
+Choose **Multiplayer**, select an arena, and choose **Begin Game**. Player 1
+controls the top view and ReaperBot plays in the bottom view. The controller
+Pak prompts for both slots can be answered with controller 1.
+
+The build verifies the SHA-256 of `PROGS.DAT` and translates the bot’s QuakeC
+bytecode into native C functions in `generated/quake-us/reaper_program.inc` in
+the build directory. The adapter supplies live map entities, collision traces
+and player commands. The cartridge handles pickups, weapons, damage and frags.
+The bot runs at skill 1. The PC console and its bot administration commands
+are outside this integration.
+
+Polge’s distribution terms permit redistribution of the complete original
+archive and restrict public or commercial derivatives. Keep the generated
+source and bot-enabled executable private. [Original release and terms](https://www.gamers.org/pub/idgames2/quakec/bots/reaper/reaprb81.txt)
+and [original archive](https://www.gamers.org/pub/idgames2/quakec/bots/reaper/reaprb81.zip).
 
 ## Ray-traced reflections
 

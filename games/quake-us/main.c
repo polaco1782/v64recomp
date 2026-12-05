@@ -4,6 +4,8 @@
 #include "renderer.h"
 #include "audio.h"
 #include "controls.h"
+#include "reaper.h"
+#include "zeus.h"
 #include "reflections.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,7 +68,8 @@ int main(int argc, char **argv) {
     recomp_game_require(recomp_clock_init(&rt, &clock) && recomp_scheduler_init(&rt, &scheduler) &&
                             recomp_platform_init(&rt, &platform),
                         "Quake 64 native services init failed", 0);
-    RecompIOConfig io = {.connected_mask = 1, .pak_mask = 1, .pak_paths = {options.save}};
+    quake_zeus_init();
+    RecompIOConfig io = {.connected_mask = quake_reaper_enabled() ? 3 : 1, .pak_mask = 1, .pak_paths = {options.save}};
     RecompTaskBackend backend = {.submit = submit, .raw_sp_dma = recomp_rsp_raw_dma};
     recomp_game_require(recomp_io_init(&rt, &io) && recomp_tasks_init(&rt, &backend), "Quake 64 IO/task init failed",
                         0);
