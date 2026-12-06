@@ -220,6 +220,7 @@ void *create(const RecompRdpCreateInfo *info) {
                                ? info->texture_pack
                                : std::getenv("RECOMP_TEXTURE_PACK");
         if (pack && *pack) {
+#ifdef RECOMP_RT64_TEXTURE_PACK
             // Rice filenames use the cartridge header title, including its internal spaces.
             std::string title;
             for (unsigned i = 0x20; i < 0x34; ++i)
@@ -233,6 +234,10 @@ void *create(const RecompRdpCreateInfo *info) {
                 std::fprintf(stderr, "RT64 could not load texture pack: %s\n", pack);
                 return nullptr;
             }
+#else
+            std::fprintf(stderr, "RT64: this checkout does not support --texture-pack: %s\n", pack);
+            return nullptr;
+#endif
         }
         s->app->swapChain->setVsyncEnabled(false);
         s->app->presentQueue->presentWaitEnabled = false;

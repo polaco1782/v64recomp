@@ -12,6 +12,7 @@ From PowerShell at the repository root:
 
 Setup creates `.venv`, installs `requirements.txt`, installs the pinned vcpkg
 manifest (OpenSSL, SDL2, libcurl, ANGLE and PThreads4W), and updates `v64recomp.sln`.
+vcpkg removes its temporary build and package files after installing dependencies.
 It uses Visual Studio's CMake and vcpkg when available. Set `VCPKG_ROOT` or pass
 `-VcpkgRoot` for another checkout; `-Python C:\path\to\python.exe` overrides Python.
 
@@ -19,14 +20,13 @@ Open **v64recomp.sln** at the project root. It contains:
 
 - **Recomp**: shared recompiler tools, runtime, public headers and backends.
 - **Games**: one project per registered game, with its own C/C++ sources,
-  headers, Debug/Release entry points, profile and generation helpers.
+  headers, entry point, profile and generation helpers.
 
 The projects and filters are kept under `msvc/`, with relative paths and stable
 project IDs. Sources are visible even before a ROM is imported. No separate
 SDL or OpenSSL projects appear in the main solution. Each game references
 Recomp; building it invokes the common CMake pipeline, which generates its CPU
-code, compiles the correct configuration and links all required libraries.
-Dependency DLLs and license notices are copied beside the executable.
+code and links against the runtime and renderer libraries for the selected mode.
 
 **Source Files** and **Header Files** show repository code. Game projects also
 show translated C and generated headers under **Generated Code** once generated;
@@ -64,11 +64,24 @@ msbuild .\v64recomp.sln /m:4 /p:Configuration=Release /p:Platform=x64
 msbuild .\v64recomp.sln /m:4 /p:Configuration=Debug /p:Platform=x64
 ```
 
-Each project/configuration has an isolated build tree under
-`build/msvc/<game-or-recomp>/<release-or-debug>/`. For example:
+Windows executables, PDBs, runtime DLLs, renderer plugins, and license notices
+are grouped under `build/bin/Debug/` and `build/bin/Release/`. Games in each mode
+share a CMake tree under `build/msvc/debug/` or `build/msvc/release/`, with one
+copy of the compiled runtime and renderer libraries. Build commands for the same
+mode take turns selecting and building their game in that tree. Cleaning or
+rebuilding a game leaves the other games' executable files in place.
+
+Interactive game launches open a Windows renderer picker for GLES3, RT64,
+paraLLEl-RDP, and Software. The picker disables options whose DLLs are missing
+from the executable's folder. Pass `--rdp` to select a renderer directly.
+Frame-limited runs with `--frames` also skip the picker and use the default
+`gles3.dll` unless `--rdp` is supplied. Release games launch as Windows GUI
+applications. Debug games open a console for diagnostic output.
+See [RDP backends](rdp-plugins.md) for building the optional `rt64.dll` and
+`parallel-rdp.dll` modules for your configuration.
 
 ```powershell
-.\build\msvc\sm64-us\release\bin\Release\sm64-us.exe --frames 300 --mute
+.\build\bin\Release\sm64-us.exe --frames 300 --mute
 ```
 
 `-Configuration Debug -Build` selects Debug in setup. Running
@@ -91,13 +104,13 @@ select the Windows MSVC helper automatically. It locates Visual Studio's CMake
 and vcpkg, so a Developer PowerShell session is unnecessary. Configure tasks use
 `tools/build_msvc_project.ps1 -Action Configure` without compiling. Windows
 launches use the Visual Studio debugger (`cppvsdbg`) and the same
-`build/msvc/<game>/<mode>/bin/Debug|Release/<game>.exe` outputs as the solution.
+`build/bin/Debug|Release/<game>.exe` outputs as the solution.
 Build errors appear in the Problems panel through the MSVC problem matcher.
 
 The **(Linux)** launch configurations use GDB and the existing Ninja presets.
 Some Debug entry points require diagnostic arguments; edit the launch entry's
 `args` according to the game's README. Generated Windows CPU sources are under
-`build/msvc/<game>/debug/generated/<game>/` for source breakpoints.
+`build/msvc/debug/generated/<game>/` for source breakpoints.
 
 ROMs stay private in ignored `local/`. Builds explicitly disable ROM embedding;
 setup never downloads ROMs. Exclude `local/` when distributing source or binaries.

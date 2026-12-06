@@ -23,6 +23,24 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#if defined(_WIN32) && !defined(RECOMP_DEBUG)
+int main(int argc, char **argv);
+
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, int show) {
+    (void)instance;
+    (void)previous;
+    (void)command_line;
+    (void)show;
+    return main(__argc, __argv);
+}
+#endif
+
+#ifndef RECOMP_HAS_RSP_PROGRAM
+void recomp_gles2_configure_game(RecompRenderer *renderer) {
+    (void)renderer;
+}
+#endif
+
 static const char *crash_dir;
 static uint8_t rom_sha1[20];
 #ifdef RECOMP_DEBUG
@@ -144,7 +162,7 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             printf("usage: %s [--rom FILE] [--data DIR] [--save FILE] [--crash-dir DIR] [--frames N] [--mute] "
                    "\n"
 #ifndef __EMSCRIPTEN__
-                   "  --rdp LIB              Choose software, builtin (if available), or a plugin filename\n"
+                   "  --rdp LIB              Choose software or a renderer plugin filename\n"
                    "  --texture-pack ZIP     Load a Rice/GLideN64 PNG archive\n"
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
@@ -309,6 +327,13 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #ifndef __EMSCRIPTEN__
     if (rdp && !recomp_renderer_select(rdp))
         return -1;
+#if defined(_WIN32) && !defined(RECOMP_NO_RDP_PICKER)
+    if (!rdp && !o->frames) {
+        int choice = recomp_renderer_choose_windows();
+        if (choice)
+            return choice;
+    }
+#endif
 #endif
     directory(o->data);
     directory(o->crash_dir);
@@ -560,6 +585,16 @@ static void failure(const RecompFailureInfo *info, void *opaque) {
     bool okay = !ferror(f);
     okay = fclose(f) == 0 && okay;
     fprintf(stderr, "%s report %s: %s\n", info->warning ? "Warning" : "Crash", okay ? "written" : "incomplete", path);
+#if defined(_WIN32) && !defined(RECOMP_DEBUG)
+    if (!info->warning && GetFileType(GetStdHandle(STD_ERROR_HANDLE)) == FILE_TYPE_UNKNOWN) {
+        char message[8192];
+        snprintf(message, sizeof(message), "%s\n\n%s\n%s", info->message,
+                 okay ? "Crash report" : "Incomplete crash report", path);
+        wchar_t *text = recomp_wide_path(message);
+        MessageBoxW(NULL, text ? text : L"The game stopped unexpectedly.", L"v64recomp", MB_OK | MB_ICONERROR);
+        free(text);
+    }
+#endif
 }
 
 uint8_t *recomp_game_rom(Runtime *rt, const RecompGameOptions *o, size_t bytes, const uint8_t sha1[20]) {
@@ -578,14 +613,16 @@ uint8_t *recomp_game_rom(Runtime *rt, const RecompGameOptions *o, size_t bytes, 
     directory(crash_dir);
     if (rt->section_count == recomp_section_count)
         rt->code_regions = recomp_code_regions;
+    rt->live_patch_game = RECOMP_GAME_ID;
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     rt->live_patch_dir = RECOMP_DEFAULT_LIVE_PATCH_DIR;
     rt->live_patch_python = RECOMP_DEFAULT_LIVE_PYTHON;
     rt->live_patch_script = RECOMP_DEFAULT_LIVE_SCRIPT;
-    rt->live_patch_game = RECOMP_GAME_ID;
     rt->live_patch_build_dir = RECOMP_DEFAULT_LIVE_BUILD_DIR;
     const char *live_override = getenv("RECOMP_LIVE_PATCH_DIR");
     if (!live_override || (*live_override && strcmp(live_override, "off")))
         directory(live_override ? live_override : rt->live_patch_dir);
+#endif
     memcpy(rom_sha1, sha1, sizeof(rom_sha1));
     recomp_set_failure_handler(failure, rt);
 #ifdef RECOMP_EMBED_ROM

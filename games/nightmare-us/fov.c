@@ -6,7 +6,7 @@
 #include <string.h>
 
 static const double radians = 0.017453292519943295;
-static const double stock_aspect = 4.0 / 3.0;
+static const double stock_aspect = 1.3333333333333333; /* 4:3 */
 static const double stock_vertical = 52.0;
 static RecompFov fov;
 static uint32_t requested_vertical;

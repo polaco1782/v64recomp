@@ -367,11 +367,13 @@ for the stick, A/X/Z for N64 A/B/Z, S for Start, C/V for L/R, and I/J/K/L for
 C-buttons. See the [individual control guides](#controls-that-feel-familiar)
 for the WASD layouts.
 
-On desktop, `--rdp software` draws raw RDP commands on the CPU at native resolution. It samples native textures and applies HQ2x to the completed frame before display.
+On desktop, `--rdp software` rasterizes raw RDP geometry on the CPU at twice the
+native width and height for display and writes native-resolution results to guest RAM.
 `--rdp gles3.so` selects the GLES module and `--rdp parallel-rdp.so`
 selects paraLLEl-RDP. An optional build from the patched RT64 fork adds
-`--rdp rt64.so`. With no flag, the built-in GLES renderer is used. See
-[RDP plugins](docs/rdp-plugins.md) for build and compatibility details.
+`--rdp rt64.so`. GLES3 is the default module when no renderer is selected. On
+Windows, interactive launches open the renderer picker. See [RDP plugins](docs/rdp-plugins.md)
+for build and compatibility details.
 
 ROMs, saves, texture packs and crash dumps stay in ignored `local/`. Editor replacements go in the data directory under `texture-overrides/`. The [cheat menu](docs/cheats.md)
 downloads ROM-specific codes from Mupen64Plus and Project64 and caches them for
@@ -552,7 +554,7 @@ VS Code build/launch entries, the Visual Studio `bad-apple` project, or:
 ```powershell
 # Windows
 .\tools\build_msvc_project.ps1 -Game bad-apple -Configuration Release
-.\build\msvc\bad-apple\release\bin\Release\bad-apple.exe
+.\build\bin\Release\bad-apple.exe
 ```
 
 ```sh

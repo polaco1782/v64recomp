@@ -27,7 +27,7 @@ before building. The ROM and music stay external; embedding is disabled.
 
 ```powershell
 .\tools\build_msvc_project.ps1 -Game media-player -Configuration Release
-.\build\msvc\media-player\release\bin\Release\media-player.exe
+.\build\bin\Release\media-player.exe
 ```
 
 The **N64 MP3 Player** VS Code tasks/launches and the Visual Studio
@@ -51,7 +51,7 @@ To select a track at launch:
 
 ```powershell
 $env:RECOMP_MEDIA_FILE = 'C:\Music\track.mp3'
-.\build\msvc\media-player\release\bin\Release\media-player.exe
+.\build\bin\Release\media-player.exe
 ```
 
 Input is streamed through a 64 KiB buffer. Stereo PCM is queued with a 200 ms
@@ -102,7 +102,7 @@ existing audio, while interactive playback continues. Set
 ```powershell
 .\tools\build_msvc_project.ps1 -Game media-player -Configuration Debug
 $env:RECOMP_MEDIA_FILE = "C:\Music\example.mp3"
-.\build\msvc\media-player\debug\bin\Debug\media-player.exe --frames 120 --wav capture.wav
+.\build\bin\Debug\media-player.exe --frames 120 --wav capture.wav
 ```
 
 `main.c` contains the SDL player and its small Debug PCM-capture blocks.

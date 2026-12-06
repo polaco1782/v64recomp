@@ -44,6 +44,10 @@ void recomp_gles2_configure_game(RecompRenderer *renderer);
 RecompRenderer *recomp_renderer_create_named(Runtime *, const char *data_path, const char *window_title);
 #ifndef __EMSCRIPTEN__
 bool recomp_renderer_select(const char *module_path);
+#ifdef _WIN32
+/* Like game option parsing: zero on success, positive on cancel, negative on error. */
+int recomp_renderer_choose_windows(void);
+#endif
 void recomp_renderer_enable_texture_editor(bool enabled);
 #endif
 

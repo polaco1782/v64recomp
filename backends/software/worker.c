@@ -45,3 +45,42 @@ void software_worker_destroy(SoftwareWorker *w) {
         SDL_DestroySemaphore(w->done);
     *w = (SoftwareWorker){0};
 }
+
+static void draw_rows(void *opaque) {
+    SoftwareRasterJob *job = opaque;
+    job->draw_rows(job->draw, job->first, job->end);
+}
+
+void software_raster_workers_create(SoftwareRasterWorkers *workers) {
+    int cpus = SDL_GetCPUCount();
+    for (unsigned i = 1; i < SOFTWARE_RASTER_THREADS && (int)i < cpus; i++) {
+        SoftwareWorker *worker = &workers->jobs[i - 1].worker;
+        if (!software_worker_create(worker, "Software RDP raster", draw_rows, &workers->jobs[i - 1])) {
+            software_worker_destroy(worker);
+            break;
+        }
+        workers->count++;
+    }
+}
+
+void software_raster_workers_draw(SoftwareRasterWorkers *workers, SoftwareRasterRows draw_rows, void *draw,
+                                  const unsigned *rows, unsigned bands) {
+    unsigned helpers = bands - 1;
+    for (unsigned i = 0; i < helpers; i++) {
+        SoftwareRasterJob *job = &workers->jobs[i];
+        job->draw_rows = draw_rows;
+        job->draw = draw;
+        job->first = rows[i];
+        job->end = rows[i + 1];
+        software_worker_submit(&job->worker);
+    }
+    draw_rows(draw, rows[helpers], rows[bands]);
+    for (unsigned i = 0; i < helpers; i++)
+        software_worker_ready(&workers->jobs[i].worker, true);
+}
+
+void software_raster_workers_destroy(SoftwareRasterWorkers *workers) {
+    for (unsigned i = 0; i < workers->count; i++)
+        software_worker_destroy(&workers->jobs[i].worker);
+    workers->count = 0;
+}

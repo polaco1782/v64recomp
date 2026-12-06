@@ -1,5 +1,4 @@
 #include "rdp.h"
-#include <math.h>
 
 /* RGBA32 splits RG and BA across TMEM's two banks. On odd lines the
  * two 32-bit halves of each 64-bit word exchange places. */
@@ -18,9 +17,7 @@ static unsigned source_byte(const SoftwareRdp *s, uint64_t offset) {
 }
 
 static void store_tmem(SoftwareRdp *s, unsigned dst, unsigned value) {
-    dst &= 4095;
-    s->tmem[dst] = (uint8_t)value;
-    s->tmem_image[dst / 8] = s->image.address;
+    s->tmem[dst & 4095] = (uint8_t)value;
 }
 
 void software_rdp_load(SoftwareRdp *s, Tile *t, uint32_t w0, uint32_t w1) {
@@ -85,9 +82,16 @@ static Color decode_texel(const SoftwareRdp *s, const Tile *t, unsigned x, unsig
 
 /* Shift to tile-local texels, then apply clamp before the mask and mirror. */
 static unsigned tile_coord(float coord, unsigned shift, unsigned low, unsigned high, unsigned mode, unsigned mask) {
-    if (shift)
-        coord = ldexpf(coord, shift <= 10 ? -(int)shift : 16 - (int)shift);
-    int pos = (int)floorf(fminf(16777215, fmaxf(-16777216, coord - low * 0.25f)));
+    static const float scale[16] = {0x1p0f,  0x1p-1f, 0x1p-2f,  0x1p-3f, 0x1p-4f, 0x1p-5f, 0x1p-6f, 0x1p-7f,
+                                    0x1p-8f, 0x1p-9f, 0x1p-10f, 0x1p5f,  0x1p4f,  0x1p3f,  0x1p2f,  0x1p1f};
+    coord *= scale[shift];
+    float local = coord - low * 0.25f;
+    /* Clamp before conversion and round toward negative infinity. This also
+     * maps NaN to the lower limit, as the previous fmaxf clamp did. */
+    local = local > -16777216.f ? local : -16777216.f;
+    local = local < 16777215.f ? local : 16777215.f;
+    int pos = (int)local;
+    pos -= pos > local;
     if (!mask || (mode & 2)) {
         int last = high < low ? 0 : (int)((high - low) / 4);
         pos = pos < 0 ? 0 : pos > last ? last : pos;

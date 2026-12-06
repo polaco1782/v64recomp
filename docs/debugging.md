@@ -27,7 +27,7 @@ For the current Quake II slowdown investigation:
 
 ```powershell
 $env:RECOMP_TIMING = "build/quake2-debug-$(Get-Date -Format yyyyMMdd-HHmmss).csv"
-.\build\msvc\quake2-us\debug\bin\Debug\quake2-us.exe
+.\build\bin\Debug\quake2-us.exe
 Remove-Item Env:RECOMP_TIMING
 ```
 

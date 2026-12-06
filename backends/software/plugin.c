@@ -1,32 +1,32 @@
 #include "rdp.h"
 #include "worker.h"
-#include "hq2x.h"
 #include "rdp_plugin.h"
 #include "renderer_input.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef enum { FULL_RENDERING, COLORED_WIREFRAME, COLORED_POLYGONS } SoftwareView;
+#ifdef SOFTWARE_RDP_SSE2
+#include <emmintrin.h>
+#endif
 
 typedef struct {
     SoftwareRdp rdp;
-    SoftwareView view;
     RecompSdlInput *controls;
     SDL_Window *window;
-    uint32_t *native_rgba;
-    SDL_Surface *filtered, *filter_target;
-    SoftwareWorker raster, filter;
+    SDL_Surface *frame;
+    SoftwareWorker raster;
+    SoftwareRasterWorkers workers;
     uint8_t *guest_ram, *snapshot;
     uint64_t *write_mask;
     const uint32_t *words;
     size_t count;
-    bool pending;
+    bool pending, ram_scanout, scanout_deferred;
     RecompViRegisters vi;
     uint32_t base;
     uint64_t elapsed;
-    void (*fail)(const char *, uint32_t);
 } SoftwareBackend;
+
+static bool scanout(SoftwareBackend *s);
 
 static void draw_batch(void *opaque) {
     SoftwareBackend *s = opaque;
@@ -39,7 +39,7 @@ static void draw_batch(void *opaque) {
 static void submit(void *opaque, const uint32_t *words, size_t count, bool parked) {
     SoftwareBackend *s = opaque;
     if (s->pending)
-        s->fail("Software RDP batch submitted before collection", 0);
+        s->rdp.fail("Software RDP batch submitted before collection", 0);
     s->pending = true;
     s->words = words; /* The plugin ABI keeps these immutable through collection. */
     s->count = count;
@@ -65,7 +65,7 @@ static bool ready(void *opaque, bool wait) {
 static void collect(void *opaque, uint64_t *elapsed, uint64_t *cpu) {
     SoftwareBackend *s = opaque;
     if (!ready(s, true))
-        s->fail("Software RDP collection without submission", 0);
+        s->rdp.fail("Software RDP collection without submission", 0);
     /* A guest store to an untouched byte in the same word must survive.
      * Publish even RDP stores whose value equals the initial snapshot. */
     if (s->rdp.written) {
@@ -85,14 +85,10 @@ static void collect(void *opaque, uint64_t *elapsed, uint64_t *cpu) {
         }
     }
     s->pending = false;
+    if (s->scanout_deferred && !scanout(s))
+        s->rdp.fail("Software RDP scanout failed", s->vi.origin);
     *elapsed = s->elapsed;
     *cpu = 0;
-}
-
-static void filter_frame(void *opaque) {
-    SoftwareBackend *s = opaque;
-    SDL_Surface *dst = s->filter_target;
-    recomp_hq2x((const uint8_t *)s->native_rgba, dst->w / 2, dst->h / 2, false, false, dst->pixels);
 }
 
 static void destroy(void *opaque) {
@@ -102,14 +98,16 @@ static void destroy(void *opaque) {
         collect(s, &elapsed, &cpu);
     }
     software_worker_destroy(&s->raster);
-    software_worker_destroy(&s->filter);
+    software_raster_workers_destroy(&s->workers);
     free(s->snapshot);
     free(s->write_mask);
-    SDL_FreeSurface(s->filter_target);
+    if (s->rdp.pages) {
+        for (size_t i = 0; i < s->rdp.page_count; i++)
+            free(s->rdp.pages[i]);
+        free(s->rdp.pages);
+    }
     recomp_sdl_input_destroy(s->controls);
-    free(s->rdp.owners);
-    free(s->native_rgba);
-    SDL_FreeSurface(s->filtered);
+    SDL_FreeSurface(s->frame);
     SDL_DestroyWindow(s->window);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     free(s);
@@ -124,22 +122,22 @@ static void *create(const RecompRdpCreateInfo *info) {
     s->guest_ram = info->rdram;
     s->rdp.ram = info->rdram;
     s->rdp.ram_size = info->rdram_size;
-    s->fail = info->fail;
+    s->rdp.fail = info->fail;
     SDL_SetMainReady();
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0) {
         fprintf(stderr, "Software RDP: SDL video initialization failed: %s\n", SDL_GetError());
         free(s);
         return NULL;
     }
-    s->rdp.owners = calloc(info->rdram_size / 2, sizeof(*s->rdp.owners));
-    if (!s->rdp.owners) {
+    s->rdp.page_count = (info->rdram_size / 4 + SOFTWARE_RDP_PAGE_WORDS - 1) / SOFTWARE_RDP_PAGE_WORDS;
+    s->rdp.pages = calloc(s->rdp.page_count, sizeof(*s->rdp.pages));
+    if (!s->rdp.pages) {
         destroy(s);
         return NULL;
     }
     s->window = SDL_CreateWindow(info->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720,
                                  SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    /* Let SDL provide a texture-backed window surface on drivers such as Wayland.
-     * Rasterization and HQ2x still write ordinary CPU memory. */
+    /* SDL may provide a texture-backed window surface on drivers such as Wayland. */
     if (!s->window || !SDL_GetWindowSurface(s->window)) {
         fprintf(stderr, "Software RDP: %s window initialization failed: %s\n", SDL_GetCurrentVideoDriver(),
                 SDL_GetError());
@@ -156,15 +154,16 @@ static void *create(const RecompRdpCreateInfo *info) {
     if (!threaded || strcmp(threaded, "0")) {
         s->snapshot = malloc(info->rdram_size);
         s->write_mask = calloc((info->rdram_size + 63) / 64, sizeof(*s->write_mask));
-        if (!s->snapshot || !s->write_mask || !software_worker_create(&s->raster, "Software RDP", draw_batch, s) ||
-            !software_worker_create(&s->filter, "VI HQ2x", filter_frame, s)) {
+        if (!s->snapshot || !s->write_mask || !software_worker_create(&s->raster, "Software RDP", draw_batch, s)) {
             fprintf(stderr, "Software RDP: using synchronous rendering after worker setup failed\n");
             software_worker_destroy(&s->raster);
-            software_worker_destroy(&s->filter);
             free(s->snapshot);
             free(s->write_mask);
             s->snapshot = NULL;
             s->write_mask = NULL;
+        } else {
+            software_raster_workers_create(&s->workers);
+            s->rdp.workers = &s->workers;
         }
     }
     return s;
@@ -180,38 +179,40 @@ static void set_vi(void *opaque, const RecompViRegisters *vi, uint32_t base) {
     s->base = base;
 }
 
-/* The ID covers one original RDP primitive, including all of its decoded
- * scanline bands. Internal triangulation edges never appear in the outline. */
-static Color geometry_color(const SoftwareBackend *s, uint32_t address, unsigned x, unsigned y, unsigned width,
-                            unsigned height, unsigned pitch, unsigned bytes) {
-    const uint32_t *owner = s->rdp.owners + address / 2;
-    unsigned id = *owner, step = bytes / 2;
-    if (!id)
-        return rgba32(0x000000ff);
-    if (s->view == COLORED_WIREFRAME && x && y && x + 1 < width && y + 1 < height && owner[-(int)step] == id &&
-        owner[step] == id && owner[-(int)(pitch * step)] == id && owner[pitch * step] == id)
-        return rgba32(0x000000ff);
-    return rgba16(id >> 16, false);
+static void set_ram_scanout(void *opaque) {
+    ((SoftwareBackend *)opaque)->ram_scanout = true;
 }
 
-static void swap_filtered(SoftwareBackend *s) {
-    SDL_Surface *previous = s->filtered;
-    s->filtered = s->filter_target;
-    s->filter_target = previous;
+#ifdef SOFTWARE_RDP_SSE2
+_Static_assert(SOFTWARE_RDP_SCALE == 2, "SSE2 scanout packs a 2x2 pixel block");
+
+static inline __m128i expand_5bit(__m128i channel) {
+    return _mm_or_si128(_mm_slli_epi32(channel, 3), _mm_srli_epi32(channel, 2));
 }
 
-static SDL_Surface *frame_surface(unsigned w, unsigned h) {
-    return SDL_CreateRGBSurfaceWithFormat(0, (int)(w * 2), (int)(h * 2), 32, SDL_PIXELFORMAT_RGBA32);
-}
-
-/* Use native active pixels and the VI pitch. The frontend supplies the
- * pre-field-offset base for a progressive view of the guest framebuffer. */
-static bool scanout(SoftwareBackend *s) {
-    if (s->filter.busy) {
-        if (!software_worker_ready(&s->filter, false))
-            return true; /* Redisplay the last completed frame. */
-        swap_filtered(s);
+/* Pack the four subpixels of one native pixel into RGBA32 for SDL. */
+static inline __m128i scanout_samples(const SoftwareRdpWord *word, uint32_t native, unsigned bytes, unsigned shift) {
+    __m128i samples = word ? _mm_loadu_si128((const __m128i *)word->samples) : _mm_set1_epi32((int32_t)native);
+    __m128i red, green, blue;
+    if (bytes == 2) {
+        samples = _mm_srl_epi32(samples, _mm_cvtsi32_si128((int)shift));
+        const __m128i mask = _mm_set1_epi32(31);
+        red = expand_5bit(_mm_and_si128(_mm_srli_epi32(samples, 11), mask));
+        green = _mm_slli_epi32(expand_5bit(_mm_and_si128(_mm_srli_epi32(samples, 6), mask)), 8);
+        blue = _mm_slli_epi32(expand_5bit(_mm_and_si128(_mm_srli_epi32(samples, 1), mask)), 16);
+    } else {
+        red = _mm_srli_epi32(samples, 24);
+        green = _mm_and_si128(_mm_srli_epi32(samples, 8), _mm_set1_epi32(0x0000ff00));
+        blue = _mm_and_si128(_mm_slli_epi32(samples, 8), _mm_set1_epi32(0x00ff0000));
     }
+    return _mm_or_si128(_mm_or_si128(red, green), _mm_or_si128(blue, _mm_set1_epi32((int32_t)0xff000000u)));
+}
+#endif
+
+/* The frontend supplies the progressive VI base and native pitch. Scan out
+ * the corresponding 2x samples and use native pixels for CPU-drawn areas.
+ * Only scan the shadow after collection, when the worker no longer owns it. */
+static bool scanout(SoftwareBackend *s) {
     const RecompViRegisters *vi = &s->vi;
     int dots = (int)(vi->h_start & 1023) - (int)((vi->h_start >> 16) & 1023);
     int lines = (int)(vi->v_start & 1023) - (int)((vi->v_start >> 16) & 1023);
@@ -224,50 +225,54 @@ static bool scanout(SoftwareBackend *s) {
     uint32_t address = (s->base ? s->base : vi->origin) & 0xffffff;
     bool visible = format >= 2 && width && height && !(address & (bytes - 1)) &&
                    (uint64_t)address + (((uint64_t)height - 1) * pitch + width) * bytes <= s->rdp.ram_size;
+    /* Keep the completed image while a draw owns the shadow. Collection
+     * refreshes it using the most recent VI configuration. */
+    s->scanout_deferred = visible && s->pending && !s->ram_scanout;
+    if (s->scanout_deferred)
+        return true;
     if (!visible)
         width = height = 1;
-    bool resized = !s->filtered || s->filtered->w != (int)(width * 2) || s->filtered->h != (int)(height * 2);
-    if (resized) {
-        free(s->native_rgba);
-        SDL_FreeSurface(s->filtered);
-        s->native_rgba = malloc((size_t)width * height * sizeof(*s->native_rgba));
-        SDL_FreeSurface(s->filter_target);
-        s->filtered = frame_surface(width, height);
-        s->filter_target = frame_surface(width, height);
-        if (!s->native_rgba || !s->filtered || !s->filter_target ||
-            s->filter_target->pitch != (int)(width * 2 * sizeof(uint32_t)))
+    int output_width = (int)(width * SOFTWARE_RDP_SCALE), output_height = (int)(height * SOFTWARE_RDP_SCALE);
+    if (!s->frame || s->frame->w != output_width || s->frame->h != output_height) {
+        SDL_FreeSurface(s->frame);
+        s->frame = SDL_CreateRGBSurfaceWithFormat(0, output_width, output_height, 32, SDL_PIXELFORMAT_RGBA32);
+        if (!s->frame || SDL_SetSurfaceBlendMode(s->frame, SDL_BLENDMODE_NONE) != 0)
             return false;
     }
-    if (!visible) {
-        memset(s->native_rgba, 0, sizeof(*s->native_rgba));
-        return SDL_FillRect(s->filtered, NULL, SDL_MapRGBA(s->filtered->format, 0, 0, 0, 255)) == 0;
-    }
-    bool changed = resized;
+    if (!visible)
+        return SDL_FillRect(s->frame, NULL, SDL_MapRGBA(s->frame->format, 0, 0, 0, 255)) == 0;
+
     for (unsigned y = 0; y < height; y++) {
-        uint32_t *dst = s->native_rgba + y * width;
+        unsigned output_y = y * SOFTWARE_RDP_SCALE;
         uint32_t src = address + y * pitch * bytes;
+#ifdef SOFTWARE_RDP_SSE2
+        Color *top = (Color *)((uint8_t *)s->frame->pixels + output_y * s->frame->pitch);
+        Color *bottom = (Color *)((uint8_t *)top + s->frame->pitch);
+#endif
         for (unsigned x = 0; x < width; x++, src += bytes) {
-            Color c;
-            if (s->view == FULL_RENDERING)
-                c = bytes == 2 ? rgba16(recomp_ram_load16(s->guest_ram, src), false)
-                               : rgba32(recomp_ram_load32(s->guest_ram, src));
-            else
-                c = geometry_color(s, src, x, y, width, height, pitch, bytes);
-            /* VI scanout is opaque. Guest coverage bits do not describe display edges. */
-            c.c[3] = 255;
-            uint32_t pixel;
-            memcpy(&pixel, c.c, sizeof(pixel));
-            if (!changed && dst[x] != pixel)
-                changed = true;
-            dst[x] = pixel;
-        }
-    }
-    if (changed) {
-        if (s->filter.thread && !resized)
-            software_worker_submit(&s->filter);
-        else {
-            filter_frame(s);
-            swap_filtered(s);
+            unsigned output_x = x * SOFTWARE_RDP_SCALE;
+            uint32_t native = recomp_ram_load32(s->guest_ram, src & ~3u);
+            const SoftwareRdpWord *word =
+                s->ram_scanout ? NULL : software_rdp_scanout_word(&s->rdp, src, bytes, native);
+            unsigned shift = software_rdp_pixel_shift(src, bytes);
+#ifdef SOFTWARE_RDP_SSE2
+            __m128i rgba = scanout_samples(word, native, bytes, shift);
+            _mm_storel_epi64((__m128i *)(top + output_x), rgba);
+            _mm_storel_epi64((__m128i *)(bottom + output_x), _mm_srli_si128(rgba, 8));
+#else
+            uint32_t mask = software_rdp_pixel_mask(bytes);
+            for (unsigned dy = 0; dy < SOFTWARE_RDP_SCALE; dy++) {
+                Color *row = (Color *)((uint8_t *)s->frame->pixels + (output_y + dy) * s->frame->pitch);
+                for (unsigned dx = 0; dx < SOFTWARE_RDP_SCALE; dx++) {
+                    unsigned sample = software_rdp_sample_index(dx, dy);
+                    uint32_t value = word ? word->samples[sample] : native;
+                    uint32_t pixel = (value >> shift) & mask;
+                    Color color = bytes == 2 ? rgba16(pixel, false) : rgba32(pixel);
+                    color.c[3] = 255;
+                    row[output_x + dx] = color;
+                }
+            }
+#endif
         }
     }
     return true;
@@ -277,24 +282,26 @@ static bool present(void *opaque) {
     SoftwareBackend *s = opaque;
     SDL_Surface *window = SDL_GetWindowSurface(s->window);
     if (!window || !scanout(s))
-        s->fail("Software RDP scanout failed", s->vi.origin);
+        s->rdp.fail("Software RDP scanout failed", s->vi.origin);
     int w = window->w, h = window->h;
     if ((int64_t)w * 3 > (int64_t)h * 4)
         w = h * 4 / 3;
     else
         h = w * 3 / 4;
     SDL_Rect dst = {(window->w - w) / 2, (window->h - h) / 2, w, h};
-    if (SDL_FillRect(window, NULL, 0) || SDL_BlitScaled(s->filtered, NULL, window, &dst) ||
+    /* An opaque frame that covers the window also clears it. */
+    bool letterbox = !s->frame || w != window->w || h != window->h;
+    if ((letterbox && SDL_FillRect(window, NULL, 0)) || (s->frame && SDL_BlitScaled(s->frame, NULL, window, &dst)) ||
         SDL_UpdateWindowSurface(s->window))
-        s->fail("Software RDP window update failed", s->vi.origin);
+        s->rdp.fail("Software RDP window update failed", s->vi.origin);
     return false;
 }
 
 static bool capture(void *opaque, const char *path) {
-    SDL_Surface *filtered = ((SoftwareBackend *)opaque)->filtered;
-    if (!filtered)
+    SDL_Surface *frame = ((SoftwareBackend *)opaque)->frame;
+    if (!frame)
         return false;
-    SDL_Surface *rgb = SDL_ConvertSurfaceFormat(filtered, SDL_PIXELFORMAT_RGB24, 0);
+    SDL_Surface *rgb = SDL_ConvertSurfaceFormat(frame, SDL_PIXELFORMAT_RGB24, 0);
     if (!rgb)
         return false;
     FILE *f = fopen(path, "wb");
@@ -309,21 +316,9 @@ static bool capture(void *opaque, const char *path) {
     return fclose(f) == 0 && ok;
 }
 
-static RecompInputEvent view_event(void *opaque, const SDL_Event *event) {
-    if (event->type != SDL_KEYDOWN || event->key.keysym.scancode != SDL_SCANCODE_F6)
-        return RECOMP_INPUT_CONTINUE;
-    if (!event->key.repeat) {
-        SoftwareBackend *s = opaque;
-        static const char *const names[] = {"full rendering", "colored wireframe", "colored polygons"};
-        s->view = (SoftwareView)((s->view + 1) % (sizeof(names) / sizeof(names[0])));
-        fprintf(stderr, "Software RDP: %s\n", names[s->view]);
-    }
-    return RECOMP_INPUT_CONSUMED;
-}
-
 static bool input(void *opaque, RecompPad *pad) {
     SoftwareBackend *s = opaque;
-    if (!recomp_sdl_input_events(s->controls, view_event, s))
+    if (!recomp_sdl_input_events(s->controls, NULL, NULL))
         return false;
     const RecompRdpInputConfig *config = recomp_sdl_input_config(s->controls);
     if (config->aspect_update)
@@ -349,8 +344,8 @@ static RecompRumbleOutput rumble_output(void *opaque) {
 }
 
 static bool can_present_pending(void *opaque) {
-    /* Debug views read the rasterizer's primitive IDs, which become stable at collection. */
-    return ((SoftwareBackend *)opaque)->view == FULL_RENDERING;
+    (void)opaque;
+    return true;
 }
 
 RECOMP_RDP_EXPORT const RecompRdpPlugin *recomp_rdp_plugin_v1(void) {
@@ -370,6 +365,7 @@ RECOMP_RDP_EXPORT const RecompRdpPlugin *recomp_rdp_plugin_v1(void) {
                                            .set_input_config = configure_input,
                                            .mouse_frame = mouse_frame,
                                            .camera_stick = camera_stick,
+                                           .set_ram_scanout = set_ram_scanout,
                                            .rumble_output = rumble_output,
                                            .can_present_pending = can_present_pending};
     return &plugin;

@@ -17,15 +17,15 @@ FOV, audible accuracy and save/reload acceptance are not yet established.
 ```powershell
 .\.venv\Scripts\python.exe tools/import_rom.py --profile games/twine-us/profile.toml --rom 'C:\tools\007 - The World Is Not Enough (USA).n64'
 .\tools\build_msvc_project.ps1 -Game twine-us -Configuration Debug
-.\build\msvc\twine-us\debug\bin\Debug\twine-us.exe --frames 900 --mute --capture-every 120
+.\build\bin\Debug\twine-us.exe --frames 900 --mute --capture-every 120
 .\tools\build_msvc_project.ps1 -Game twine-us -Configuration Release
-.\build\msvc\twine-us\release\bin\Release\twine-us.exe --frames 900
+.\build\bin\Release\twine-us.exe --frames 900
 ```
 
 Linux uses `python3 tools/build.py twine-us --debug` or `python3 tools/build.py twine-us --release`.
 Debug supports the shared `--input`, `--wav`, `--capture-every` and
 `--trace-calls` options. Replays use zero-based frame numbers. Optional
-captures live under `build/msvc/twine-us/debug/debug-output/twine-us/` on Windows.
+captures live under `build/msvc/debug/debug-output/twine-us/` on Windows.
 
 ```sh
 python3 tools/build.py twine-us --debug --gles

@@ -122,8 +122,8 @@ and containing function with the disassembler. For example, Duke's matrix at
 `0x8026ec70` has signed low half `-0x1390`:
 
 ```powershell
-rg -n -C 4 -- '-0x1390' build/msvc/duke-us/debug/generated/duke-us
-.venv/Scripts/python.exe tools/analyze.py disassemble recomp_s0_8006cb30 --game duke-us --metadata build/msvc/duke-us/debug/generated/duke-us/symbols.json --arch mips
+rg -n -C 4 -- '-0x1390' build/msvc/debug/generated/duke-us
+.venv/Scripts/python.exe tools/analyze.py disassemble recomp_s0_8006cb30 --game duke-us --metadata build/msvc/debug/generated/duke-us/symbols.json --arch mips
 ```
 
 Many unrelated addresses can share that low half. In this consumer,

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const double radians = 3.14159265358979323846 / 180.0;
+static const double radians = 0.017453292519943295; /* pi / 180 */
 static RecompMouseBuffer mouse;
 static RecompFov fov;
 static double sensitivity = 0.08, invert_y = -1.0;

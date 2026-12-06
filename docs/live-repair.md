@@ -1,6 +1,6 @@
 # Live code repair
 
-Live repair is a Debug or Release diagnostic workflow for a **running**
+Live repair is a Linux diagnostic workflow for a **running** Debug or Release
 game. A missing function, unsupported-function boundary, or indirect transfer
 can pause the guest before it aborts. Edit the game's checked profile or entry
 inventory, compile a native shared module, and let the paused process

@@ -38,7 +38,7 @@ media. The external link/download is not a redistribution license.
 
 ```powershell
 .\tools\build_msvc_project.ps1 -Game bad-apple -Configuration Release
-.\build\msvc\bad-apple\release\bin\Release\bad-apple.exe
+.\build\bin\Release\bad-apple.exe
 ```
 
 ```sh

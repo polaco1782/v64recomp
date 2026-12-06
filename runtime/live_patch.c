@@ -24,7 +24,7 @@ static void note_live_discovery(Runtime *rt, uint32_t section, uint32_t address,
         rt->live_discoveries_incomplete = true;
 }
 
-#ifndef __EMSCRIPTEN__
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <dlfcn.h>
 #include <errno.h>
 #include <spawn.h>
@@ -275,7 +275,7 @@ static bool wait_for_repair(Runtime *rt, uint32_t address, uint32_t site, uint32
 }
 
 #else
-/* Browsers cannot launch native repair helpers or load native shared objects. */
+/* The repair tool builds ELF modules and resolves symbols from the host executable. */
 typedef struct LiveModule {
     const RecompLiveManifest *manifest;
 } LiveModule;
@@ -385,7 +385,7 @@ bool recomp_live_boundary(Runtime *rt, MipsContext *ctx, uint32_t address) {
 }
 
 void recomp_live_destroy(Runtime *rt) {
-#ifndef __EMSCRIPTEN__
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
     LiveModule *module = rt->live_modules;
     while (module) {
         LiveModule *next = module->next;

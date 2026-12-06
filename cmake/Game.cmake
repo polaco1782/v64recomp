@@ -3,9 +3,11 @@ set(RECOMP_GAME_DIR "${CMAKE_SOURCE_DIR}/games/${RECOMP_GAME}")
 if(NOT DEFINED RECOMP_OPTIMIZE_DEBUG_DEFAULT)
     set(RECOMP_OPTIMIZE_DEBUG_DEFAULT OFF)
 endif()
-option(RECOMP_OPTIMIZE_DEBUG "Optimize Debug game/runtime code while retaining diagnostics and symbols"
-    ${RECOMP_OPTIMIZE_DEBUG_DEFAULT})
-option(RECOMP_EMBED_ROM "Embed verified ROM content in the game executable" OFF)
+set(RECOMP_OPTIMIZE_DEBUG AUTO CACHE STRING "Optimize Debug game/runtime code (AUTO, ON, or OFF)")
+set_property(CACHE RECOMP_OPTIMIZE_DEBUG PROPERTY STRINGS AUTO ON OFF)
+if(RECOMP_OPTIMIZE_DEBUG STREQUAL "AUTO")
+    set(RECOMP_OPTIMIZE_DEBUG ${RECOMP_OPTIMIZE_DEBUG_DEFAULT})
+endif()
 option(RECOMP_STRIP_EMBEDDED_ROM "Erase verified CPU instructions from embedded ROM content" ON)
 set(RECOMP_OPT_LEVEL "2" CACHE STRING "Optimization level for release game code")
 if(NOT RECOMP_OPT_LEVEL MATCHES "^(2|3)$")
@@ -78,7 +80,7 @@ if(EMSCRIPTEN)
         "import html,sys,tomllib; print(html.escape(tomllib.load(open(sys.argv[1], 'rb'))['game']['name']))"
         "${RECOMP_GAME_DIR}/profile.toml" OUTPUT_VARIABLE RECOMP_WEB_TITLE
         OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-    configure_file("${RECOMP_ROM}" "${CMAKE_BINARY_DIR}/bin/${RECOMP_GAME}.z64" COPYONLY)
+    configure_file("${RECOMP_ROM}" "${RECOMP_PACKAGE_DIRECTORY}/${RECOMP_GAME}.z64" COPYONLY)
     get_filename_component(RECOMP_WEB_SAVE "${RECOMP_SAVE}" NAME)
     if(RECOMP_WEB_SAVE)
         set(RECOMP_SAVE "/saves/${RECOMP_WEB_SAVE}")
@@ -88,16 +90,18 @@ if(EMSCRIPTEN)
     set(RECOMP_DEBUG_OUTPUT_DIR "/debug-output/${RECOMP_GAME}")
 endif()
 configure_file("${CMAKE_SOURCE_DIR}/cmake/game_defaults.h.in" "${RECOMP_GENERATED}/game_defaults.h" @ONLY)
-if(RECOMP_RSP_SOURCE)
-    target_compile_definitions(recomp_renderer PRIVATE RECOMP_HAS_RSP_PROGRAM)
-endif()
 add_executable(${RECOMP_GAME} "${RECOMP_GAME_DIR}/main.c" ${RECOMP_CPU_SOURCES} ${RECOMP_RSP_SOURCE} ${RECOMP_AUDIO_RSP_SOURCE} ${RECOMP_JPEG_RSP_SOURCE} ${RECOMP_FIXED_RSP_SOURCE}
     "${CMAKE_SOURCE_DIR}/runtime/game.c" ${RECOMP_GAME_SOURCES})
+if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Release")
+    set_property(TARGET ${RECOMP_GAME} PROPERTY WIN32_EXECUTABLE TRUE)
+endif()
+if(RECOMP_RSP_SOURCE)
+    target_compile_definitions(${RECOMP_GAME} PRIVATE RECOMP_HAS_RSP_PROGRAM)
+endif()
 file(GLOB RECOMP_GAME_BROWSE CONFIGURE_DEPENDS "${RECOMP_GAME_DIR}/*.h"
     "${RECOMP_GAME_DIR}/*.toml" "${RECOMP_GAME_DIR}/*.py")
 target_sources(${RECOMP_GAME} PRIVATE ${RECOMP_GAME_BROWSE} ${RECOMP_GENERATED_HEADERS}
     "${RECOMP_GENERATED}/game_defaults.h" "${CMAKE_SOURCE_DIR}/include/game.h")
-set_target_properties(${RECOMP_GAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 # PIC previously enabled -fPIE for CPU objects without enabling PIE at link
 # time. Check both drivers because games can include C++ graphics adapters.
 include(CheckPIESupported)
@@ -166,32 +170,7 @@ if(EMSCRIPTEN)
         -sMAXIMUM_MEMORY=1073741824 -sMODULARIZE=1 -sEXPORT_NAME=createGame
         -sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain -sFORCE_FILESYSTEM=1
         -sEXIT_RUNTIME=1 -sENVIRONMENT=web,worker -lidbfs.js)
-    configure_file("${CMAKE_SOURCE_DIR}/web/index.html.in" "${CMAKE_BINARY_DIR}/bin/index.html" @ONLY)
-endif()
-if(WIN32)
-    if(VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
-        # SDL loads EGL/GLES dynamically. Deploy both ANGLE DLLs even with cheats disabled.
-        set(angle_bin "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<$<CONFIG:Debug>:debug/>bin")
-        add_custom_command(TARGET ${RECOMP_GAME} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${angle_bin}/libEGL.dll" "${angle_bin}/libGLESv2.dll" "$<TARGET_FILE_DIR:${RECOMP_GAME}>" VERBATIM)
-    endif()
-    add_custom_command(TARGET ${RECOMP_GAME} POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/LICENSE" "${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
-            "$<TARGET_FILE_DIR:${RECOMP_GAME}>"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_BINARY_DIR}/bin/licenses"
-            "$<TARGET_FILE_DIR:${RECOMP_GAME}>/licenses"
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_SOURCE_DIR}/licenses"
-            "$<TARGET_FILE_DIR:${RECOMP_GAME}>/licenses" VERBATIM)
-    foreach(dependency angle openssl sdl2 curl pthreads zlib)
-        set(notice "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${dependency}/copyright")
-        if(EXISTS "${notice}")
-            add_custom_command(TARGET ${RECOMP_GAME} POST_BUILD
-                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${notice}"
-                    "$<TARGET_FILE_DIR:${RECOMP_GAME}>/licenses/${dependency}.txt" VERBATIM)
-        endif()
-    endforeach()
+    configure_file("${CMAKE_SOURCE_DIR}/web/index.html.in" "${RECOMP_PACKAGE_DIRECTORY}/index.html" @ONLY)
 endif()
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/debug-output/${RECOMP_GAME}")

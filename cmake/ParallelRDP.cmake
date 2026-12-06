@@ -14,6 +14,14 @@ set(GRANITE_VULKAN_DXGI_INTEROP OFF CACHE BOOL "" FORCE)
 set(GRANITE_TOOLS OFF CACHE BOOL "" FORCE)
 set(GRANITE_INSTALL_TARGETS OFF CACHE BOOL "" FORCE)
 set(GRANITE_SHADER_COMPILER_OPTIMIZE OFF CACHE BOOL "" FORCE)
+if(MSVC)
+    # Shaderc defaults to the static CRT, including its bundled SPIR-V libraries.
+    set(_shaderc_shared_crt OFF)
+    if(CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "DLL")
+        set(_shaderc_shared_crt ON)
+    endif()
+    set(SHADERC_ENABLE_SHARED_CRT ${_shaderc_shared_crt} CACHE BOOL "Match the renderer's MSVC runtime" FORCE)
+endif()
 # Older bundled dependencies advertise a pre-3.5 minimum.
 if(NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM OR CMAKE_POLICY_VERSION_MINIMUM VERSION_LESS 3.5)
     set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
@@ -71,12 +79,12 @@ endif()
 set_target_properties(recomp_rdp_parallel_module PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 recomp_rdp_module_output(recomp_rdp_parallel_module parallel-rdp)
 install(TARGETS recomp_rdp_parallel_module DESTINATION . COMPONENT parallel-rdp)
-configure_file("${RECOMP_PARALLEL_RDP_SOURCE_DIR}/LICENSE" "${CMAKE_BINARY_DIR}/bin/licenses/parallel-rdp.txt" COPYONLY)
-configure_file("${RECOMP_PARALLEL_RDP_SOURCE_DIR}/Granite/LICENSE" "${CMAKE_BINARY_DIR}/bin/licenses/Granite.txt" COPYONLY)
+configure_file("${RECOMP_PARALLEL_RDP_SOURCE_DIR}/LICENSE" "${RECOMP_PACKAGE_DIRECTORY}/licenses/parallel-rdp.txt" COPYONLY)
+configure_file("${RECOMP_PARALLEL_RDP_SOURCE_DIR}/Granite/LICENSE" "${RECOMP_PACKAGE_DIRECTORY}/licenses/Granite.txt" COPYONLY)
 
 set(_notices
-    "${CMAKE_BINARY_DIR}/bin/licenses/parallel-rdp.txt"
-    "${CMAKE_BINARY_DIR}/bin/licenses/Granite.txt")
+    "${RECOMP_PACKAGE_DIRECTORY}/licenses/parallel-rdp.txt"
+    "${RECOMP_PACKAGE_DIRECTORY}/licenses/Granite.txt")
 set(_deps "${RECOMP_PARALLEL_RDP_SOURCE_DIR}/Granite/third_party")
 foreach(_license
         "glslang/LICENSE.txt" "shaderc/LICENSE" "spirv-tools/LICENSE"
@@ -84,7 +92,7 @@ foreach(_license
         "khronos/vulkan-headers/LICENSE.md" "khronos/vulkan-headers/LICENSES/Apache-2.0.txt"
         "khronos/vulkan-headers/LICENSES/MIT.txt")
     string(REPLACE "/" "-" _notice "${_license}")
-    configure_file("${_deps}/${_license}" "${CMAKE_BINARY_DIR}/bin/licenses/${_notice}" COPYONLY)
-    list(APPEND _notices "${CMAKE_BINARY_DIR}/bin/licenses/${_notice}")
+    configure_file("${_deps}/${_license}" "${RECOMP_PACKAGE_DIRECTORY}/licenses/${_notice}" COPYONLY)
+    list(APPEND _notices "${RECOMP_PACKAGE_DIRECTORY}/licenses/${_notice}")
 endforeach()
 install(FILES ${_notices} DESTINATION licenses COMPONENT parallel-rdp)

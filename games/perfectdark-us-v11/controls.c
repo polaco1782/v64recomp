@@ -23,9 +23,9 @@ enum {
     PD_C_RIGHT = 0x0001,
 };
 
-static const double radians_per_degree = 3.14159265358979323846 / 180;
+static const double radians_per_degree = 0.017453292519943295; /* pi / 180 */
 static const double stock_vertical = 60;
-static const double reference_aspect = 4.0 / 3.0;
+static const double reference_aspect = 1.3333333333333333; /* 4:3 */
 static RecompFov fov;
 static double tangent_scale;
 static bool desktop;

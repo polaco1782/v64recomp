@@ -29,4 +29,4 @@ target_include_directories(recomp_softfloat PUBLIC "${softfloat_SOURCE_DIR}/sour
     PRIVATE "${CMAKE_SOURCE_DIR}/cmake/softfloat" "${softfloat_SOURCE_DIR}/source/8086-SSE")
 target_compile_definitions(recomp_softfloat PUBLIC SOFTFLOAT_FAST_INT64 THREAD_LOCAL=_Thread_local
     PRIVATE INLINE_LEVEL=0)
-configure_file("${softfloat_SOURCE_DIR}/COPYING.txt" "${CMAKE_BINARY_DIR}/bin/licenses/SoftFloat.txt" COPYONLY)
+configure_file("${softfloat_SOURCE_DIR}/COPYING.txt" "${RECOMP_PACKAGE_DIRECTORY}/licenses/SoftFloat.txt" COPYONLY)

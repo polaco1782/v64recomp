@@ -36,7 +36,8 @@ try {
     Invoke-Checked '.venv\Scripts\python.exe' @('-m', 'pip', 'install', '-r', 'requirements.txt')
     Invoke-Checked "$env:VCPKG_ROOT\vcpkg.exe" @('install', '--triplet', 'x64-windows',
         '--x-install-root=build/vcpkg_installed', '--downloads-root=build/deps/downloads',
-        '--x-buildtrees-root=build/deps/buildtrees', '--x-packages-root=build/deps/packages', '--binarysource=clear')
+        '--x-buildtrees-root=build/deps/buildtrees', '--x-packages-root=build/deps/packages', '--binarysource=clear',
+        '--clean-after-build')
     Invoke-Checked '.venv\Scripts\python.exe' @('tools/msvc_solution.py', '--root', $repo, '--game', $Game)
     if ($Build) {
         & (Join-Path $PSScriptRoot 'build_msvc_project.ps1') -Game $Game -Configuration $Configuration

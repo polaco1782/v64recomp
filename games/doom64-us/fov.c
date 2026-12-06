@@ -4,7 +4,7 @@
 #include "game.h"
 #include <math.h>
 
-static const double radians = 3.14159265358979323846 / 180.0;
+static const double radians = 0.017453292519943295; /* pi / 180 */
 static RecompFov fov;
 static int32_t selected_scale = 65536, world_scale = 65536, visibility_scale = 65536;
 static double mouse_pitch, pitch_limit = 35;

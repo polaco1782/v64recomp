@@ -33,8 +33,8 @@ enum {
     N64_A = 0x8000,
 };
 
-static const double degrees = 180.0 / 3.14159265358979323846;
-static const double stock_vertical = 45.0, stock_aspect = 4.0 / 3.0;
+static const double degrees = 57.29577951308232; /* 180 / pi */
+static const double stock_vertical = 45.0, stock_aspect = 1.3333333333333333; /* 4:3 */
 static RecompFov fov;
 static double fov_scale = 1.0;
 static double sensitivity = 0.08;

@@ -3,6 +3,14 @@
 #ifndef __EMSCRIPTEN__
 #include "gles2/plugin_host.h"
 #include <SDL.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <commctrl.h>
+#ifdef _MSC_VER
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' " \
+                        "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+#endif
+#endif
 #endif
 #include "game.h"
 #include "runtime_debug.h"
@@ -34,52 +42,46 @@ struct RecompRenderer {
 
 static bool rumble_enabled = true;
 
-#ifdef RECOMP_GLES_BUILTIN
+#ifdef __EMSCRIPTEN__
 const RecompRdpPlugin *recomp_rdp_builtin_gles(void);
-#endif
-#ifndef __EMSCRIPTEN__
+#else
 static bool texture_editor_enabled;
 static const RecompRdpPlugin *selected;
+
+static char *sibling_module_path(const char *filename) {
+    char *base = SDL_GetBasePath();
+    if (!base)
+        return NULL;
+    size_t bytes = strlen(base) + strlen(filename) + 1;
+    char *path = malloc(bytes);
+    if (path)
+        snprintf(path, bytes, "%s%s", base, filename);
+    else
+        SDL_OutOfMemory();
+    SDL_free(base);
+    return path;
+}
 
 /* Pin the selected module for the process lifetime. The backend may have
  * installed worker TLS destructors or loaded a graphics driver. Destroy its
  * instances normally, but don't invalidate those code addresses. */
 bool recomp_renderer_select(const char *path) {
-    if (!strcmp(path, "builtin")) {
-#ifdef RECOMP_GLES_BUILTIN
-        selected = NULL;
-        return true;
-#else
-        fprintf(stderr, "--rdp: this build has no built-in GLES backend\n");
-        return false;
-#endif
-    }
-
     if (!strcmp(path, "software"))
         path = "software" RECOMP_MODULE_SUFFIX;
 
-    char *base = NULL;
     char *sibling = NULL;
     if (!strchr(path, '/') && !strchr(path, '\\') && !strchr(path, ':')) {
-        base = SDL_GetBasePath();
-        if (!base) {
-            fprintf(stderr, "--rdp: can't locate executable directory: %s\n", SDL_GetError());
-            return false;
-        }
-        size_t bytes = strlen(base) + strlen(path) + 1;
-        sibling = malloc(bytes);
+        sibling = sibling_module_path(path);
         if (!sibling) {
-            SDL_free(base);
+            fprintf(stderr, "--rdp: can't locate %s: %s\n", path, SDL_GetError());
             return false;
         }
-        snprintf(sibling, bytes, "%s%s", base, path);
         path = sibling;
     }
     void *module = SDL_LoadObject(path);
     if (!module)
         fprintf(stderr, "--rdp: %s: %s\n", path, SDL_GetError());
     free(sibling);
-    SDL_free(base);
     if (!module)
         return false;
 
@@ -91,13 +93,92 @@ bool recomp_renderer_select(const char *path) {
     if (!rdp || rdp->abi != RECOMP_RDP_ABI_V1 || rdp->size < offsetof(RecompRdpPlugin, rumble_output) || !rdp->name ||
         !rdp->create || !rdp->destroy || !rdp->submit || !rdp->ready || !rdp->collect || !rdp->full_sync ||
         !rdp->set_vi || !rdp->present) {
-        fprintf(stderr, "--rdp: not a compatible v64recomp RDP plugin (expected ABI %u)\n", RECOMP_RDP_ABI_V1);
         SDL_UnloadObject(module);
+        SDL_SetError("The DLL is not a compatible v64recomp RDP plugin (expected ABI %u).", RECOMP_RDP_ABI_V1);
+        fprintf(stderr, "--rdp: %s\n", SDL_GetError());
         return false;
     }
     selected = rdp;
     return true;
 }
+
+#ifdef _WIN32
+enum { RENDERER_BUTTON_FIRST = 100 };
+static const struct {
+    const char *module;
+    const wchar_t *label;
+} windows_renderers[] = {
+    {"gles3.dll", L"GLES3"},
+    {"rt64.dll", L"RT64"},
+    {"parallel-rdp.dll", L"paraLLEl-RDP"},
+    {"software.dll", L"Software"},
+};
+
+static bool renderer_dll_exists(const char *module) {
+    char *path = sibling_module_path(module);
+    wchar_t *native = path ? recomp_wide_path(path) : NULL;
+    DWORD attributes = native ? GetFileAttributesW(native) : INVALID_FILE_ATTRIBUTES;
+    free(native);
+    free(path);
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static HRESULT CALLBACK renderer_dialog_created(HWND window, UINT notification, WPARAM wparam, LPARAM lparam,
+                                                LONG_PTR data) {
+    (void)wparam;
+    (void)lparam;
+    if (notification == TDN_CREATED) {
+        const bool *available = (const bool *)data;
+        for (unsigned i = 0; i < SDL_arraysize(windows_renderers); i++)
+            SendMessageW(window, TDM_ENABLE_BUTTON, RENDERER_BUTTON_FIRST + i, available[i]);
+    }
+    return S_OK;
+}
+
+int recomp_renderer_choose_windows(void) {
+    for (;;) {
+        TASKDIALOG_BUTTON buttons[SDL_arraysize(windows_renderers)];
+        bool available[SDL_arraysize(windows_renderers)];
+        int default_button = IDCANCEL;
+        bool missing = false;
+        for (unsigned i = 0; i < SDL_arraysize(windows_renderers); i++) {
+            buttons[i] = (TASKDIALOG_BUTTON){RENDERER_BUTTON_FIRST + (int)i, windows_renderers[i].label};
+            available[i] = renderer_dll_exists(windows_renderers[i].module);
+            missing |= !available[i];
+            if (available[i] && default_button == IDCANCEL)
+                default_button = buttons[i].nButtonID;
+        }
+        const TASKDIALOGCONFIG dialog = {
+            .cbSize = sizeof(dialog),
+            .dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION,
+            .dwCommonButtons = TDCBF_CANCEL_BUTTON,
+            .pszWindowTitle = L"v64recomp",
+            .pszMainInstruction = L"Choose a renderer",
+            .cButtons = SDL_arraysize(buttons),
+            .pButtons = buttons,
+            .nDefaultButton = default_button,
+            .pszFooter = missing ? L"Unavailable renderers need their DLLs beside the executable." : NULL,
+            .pfCallback = renderer_dialog_created,
+            .lpCallbackData = (LONG_PTR)available,
+        };
+        int choice;
+        HRESULT result = TaskDialogIndirect(&dialog, &choice, NULL, NULL);
+        if (FAILED(result)) {
+            fprintf(stderr, "Could not open renderer selection (0x%08lx)\n", (unsigned long)result);
+            MessageBoxW(NULL, L"Could not open the renderer selection dialog.", L"v64recomp", MB_OK | MB_ICONERROR);
+            return -1;
+        }
+        if (choice == IDCANCEL)
+            return 1;
+        unsigned index = (unsigned)choice - RENDERER_BUTTON_FIRST;
+        if (index >= SDL_arraysize(windows_renderers) || !available[index])
+            return 1;
+        if (recomp_renderer_select(windows_renderers[index].module))
+            return 0;
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not load renderer", SDL_GetError(), NULL);
+    }
+}
+#endif
 
 #define GLES_SLOT(ret, name, proto, args) .name = name,
 #define GLES_VOID_SLOT(name, proto, args) GLES_SLOT(void, name, proto, args)
@@ -114,14 +195,10 @@ void recomp_renderer_enable_texture_editor(bool enabled) {
 #endif
 
 static const RecompRdpPlugin *selected_rdp(void) {
-#ifndef __EMSCRIPTEN__
-    if (selected)
-        return selected;
-#endif
-#ifdef RECOMP_GLES_BUILTIN
+#ifdef __EMSCRIPTEN__
     return recomp_rdp_builtin_gles();
 #else
-    return NULL;
+    return selected;
 #endif
 }
 
@@ -163,11 +240,11 @@ static bool submit_dp_words(void *opaque, const uint32_t *words, size_t count);
 
 RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path, const char *title) {
     const RecompRdpPlugin *rdp = selected_rdp();
-#if !defined(__EMSCRIPTEN__) && !defined(RECOMP_GLES_BUILTIN)
+#ifndef __EMSCRIPTEN__
     if (!rdp) {
         if (!recomp_renderer_select("gles3" RECOMP_MODULE_SUFFIX))
             return NULL;
-        rdp = selected_rdp();
+        rdp = selected;
     }
 #endif
     size_t title_length = strlen(rdp->name);
@@ -217,9 +294,7 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
     rt->submit_dp_words = submit_dp_words;
     rt->dp_renderer = s;
     fprintf(stderr, "RDP backend: %s\n", s->rdp->name);
-#ifdef RECOMP_HAS_RSP_PROGRAM
     recomp_gles2_configure_game(s);
-#endif
     return s;
 }
 

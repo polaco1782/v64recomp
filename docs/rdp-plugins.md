@@ -1,56 +1,49 @@
 # RDP backends
 
-The default is the built-in GLES3 renderer (WebGL 2 in the browser). Desktop games
-can opt into a native module without changing the recompiled game or RSP:
+Desktop games load a renderer module at runtime. GLES3 is the default and loads
+from the game executable's directory. The Windows picker lists the modules in that
+directory. Pass `--rdp` to select a module directly:
 
 ```sh
 ./duke-us --rdp software
 ./duke-us --rdp gles3.so
 ./duke-us --rdp parallel-rdp.so
 ./duke-us --rdp ./plugins/parallel-rdp.so
-./duke-us --rdp builtin
 ```
 
-Use `.dll` on Windows. A bare filename is resolved next to the game executable;
-paths with a directory are used as supplied. An explicitly requested module
-that can't load, rejects the ABI or fails to initialize is an error, not a silent
-fallback. Modules run native code inside the game process; only load ones you
-trust. The browser has no dynamic loader. The GLES module must come from the
-same v64recomp build as the game; it uses a separate, private host bridge for
-features such as cheats and texture editing.
+Use `.dll` on Windows. The loader resolves a bare filename next to the game
+executable and uses paths with a directory as supplied. If the selected module
+fails to load or initialize, the game reports an error. Modules run native code
+inside the game process, so only load ones you trust. Use the GLES module from
+the same v64recomp build as the game because features such as cheats and texture
+editing rely on a private host interface.
 
-For a desktop executable with no GLES renderer linked in, configure with
-`-DRECOMP_GLES_BUILTIN=OFF`. With no flag it loads the adjacent `gles3` module;
-`--rdp builtin` is unavailable in that build. This option does not affect WASM,
-which always links its GLES renderer and never builds a module.
+The WASM build links GLES directly and renders through WebGL 2.
 
 ## Software rendering
 
 Run a desktop game with `--rdp software`. The game loads the adjacent `software.so`
 (`software.dll` on Windows). A CPU worker rasterizes graphics tasks while the game
-continues running. The worker reads a snapshot of guest memory. At task completion
+continues running. Large triangles and rectangles can use up to four CPU threads
+on independent scanline bands. Small draws and overlapping color/depth memory use
+one thread. Input polling continues and SDL can present the last completed frame
+while drawing uses its guest-memory snapshot. At task completion
 the main thread publishes the color and depth bytes the RDP wrote, then delivers
 the DP event for a full sync. Direct DPC submissions remain synchronous.
-Set `RECOMP_SOFTWARE_RENDER_THREAD=0` to run drawing and frame filtering on the main thread.
+Set `RECOMP_SOFTWARE_RENDER_THREAD=0` for single-threaded drawing on the main thread.
 
-The rasterizer point-samples native texels from TMEM and writes native-resolution
-color and depth pixels to guest RDRAM.
-A second worker applies HQ2x to changed VI frames at twice their native width and
-height. SDL presents the most recently filtered frame on the main thread. If the
-filter is busy, the window repeats the previous frame. Debug captures contain the
-displayed frame. Headless
+The rasterizer tests geometry coverage and evaluates color and depth at twice the
+native width and height. A 320 × 240 VI frame produces a 640 × 480 capture. The
+native raster pass still supplies guest RDRAM, including framebuffer reads and
+render-to-texture. Both passes point-sample native texels from TMEM. SDL fits the
+2× scanout into a resizable 960 × 720 window by default. Games that request live
+RDRAM scanout display the native framebuffer, including CPU-drawn video. Headless
 runs can use `SDL_VIDEODRIVER=dummy`.
-
-Press **F6** to cycle from full rendering through colored wireframes and solid
-colored polygons, then back to full rendering. Textured surfaces keep a color
-keyed to their texture image. Untextured draws use their fill or shading color.
-Wireframes outline individual primitives against black, including adjacent
-primitives that share a material.
 
 The rasterizer supports fill and textured rectangles, shaded and perspective-textured
 triangles, TMEM tile/block and palette loads, basic one- and two-cycle color
 combining, alpha blending and depth compare/update. The rasterizer uses one
-coverage sample per pixel and progressive VI scanout. Hardware coverage and
+coverage sample per output pixel and progressive VI scanout. Hardware coverage and
 depth-delta rules, texture LOD and hardware three-point filtering, YUV conversion, dither and VI
 postprocessing are outside this mode's current scope.
 
@@ -69,9 +62,8 @@ python3 tools/build.py quake-us --release
 
 Use `--parallel-rdp-source DIR` (or `RECOMP_PARALLEL_RDP_SOURCE_DIR`) to reuse a
 recursive checkout. Use `--without-parallel-rdp` to skip Vulkan in an offline
-build. Neither option changes the built-in renderer. The old `--gles` flag still
-works as an alias for `--desktop`, but build directory names no longer contain
-`-gles`. Existing build directories are not moved.
+build. The old `--gles` flag works as an alias for `--desktop`. Current build
+directory names omit `-gles`. Existing build directories stay in place.
 
 ### Manual CMake build
 
@@ -95,7 +87,7 @@ still needs a compatible Vulkan driver; see
 [paraLLEl-RDP's requirements](https://github.com/Themaister/parallel-rdp#vulkan-driver-requirements).
 Keep the accompanying files in `bin/licenses/` when redistributing.
 
-The paraLLEl-RDP backend defaults to native 1× scale. It uses blocking RDP
+The paraLLEl-RDP backend defaults to 4× internal resolution. It uses blocking RDP
 execution and an aligned RDRAM mirror with explicit writeback. It uses
 paraLLEl-RDP's VI scanout and copies the resulting image to an SDL texture. This
 costs extra memory transfers and is not the low-latency presentation path.
@@ -106,19 +98,18 @@ texture editing, cheats, effects and widescreen are not part of paraLLEl-RDP.
 
 ### Internal resolution
 
-Try 2× first, or 4× if your GPU can handle the extra work:
+Use 2× or native 1× to reduce GPU load:
 
 ```sh
 RECOMP_PARALLEL_RDP_SCALE=2 ./build/quake-us-release/bin/quake-us --rdp parallel-rdp.so
-RECOMP_PARALLEL_RDP_SCALE=4 ./build/quake-us-release/bin/quake-us --rdp parallel-rdp.so
+RECOMP_PARALLEL_RDP_SCALE=1 ./build/quake-us-release/bin/quake-us --rdp parallel-rdp.so
 ```
 
 The scale raises the RDP rendering and VI scanout resolution, not just the
 window size. It leaves aspect ratio and the game's VI filters unchanged. The
 native rendering pass still supplies guest-visible RDRAM; smaller off-screen
-buffers and some UI draws may still use native resolution. 4× is more
-expensive, especially with software Vulkan. Set the value to `1` or leave it
-unset to use native resolution. This variable does not affect GLES or WASM.
+buffers and some UI draws may still use native resolution. Set the value to `4`
+or leave it unset to use the default. This variable does not affect GLES or WASM.
 
 ## Interface
 
@@ -159,6 +150,8 @@ direct CMake builds, use `-DRECOMP_BUILD_RT64=ON` and
 `-DRECOMP_RT64_SOURCE_DIR=/path/to/rt64-v64`. The script caches RT64 separately
 from paraLLEl-RDP. No RT64 dependency is fetched for a regular build or for
 WASM. The Linux module uses X11/XWayland and Vulkan.
+Using `--texture-pack` with RT64 requires a fork revision that provides the
+`loadTexturePack` API.
 
 RT64 recognizes supported microcodes by their task text and data. Its GBI
 interpreter reads the original display list from guest RDRAM, preserving the
@@ -215,3 +208,5 @@ SDL_VIDEODRIVER=x11 \
 The test submits a raw RDP list with FULL_SYNC, verifies the color image in
 RDRAM and an untouched sentinel, and checks the center pixel after VI
 presentation. A subsequent list without FULL_SYNC must not report a sync.
+The `software` run also checks subpixel triangle coverage, depth and a guest
+framebuffer write in the 2× scanout.

@@ -93,15 +93,13 @@ void *create(const RecompRdpCreateInfo *info) {
     }
     RDP::CommandProcessorFlags flags{};
     const char *scale = std::getenv("RECOMP_PARALLEL_RDP_SCALE");
-    if (scale && std::strcmp(scale, "1") != 0) {
-        if (std::strcmp(scale, "2") == 0)
-            flags = RDP::COMMAND_PROCESSOR_FLAG_UPSCALING_2X_BIT;
-        else if (std::strcmp(scale, "4") == 0)
-            flags = RDP::COMMAND_PROCESSOR_FLAG_UPSCALING_4X_BIT;
-        else {
-            std::fprintf(stderr, "RECOMP_PARALLEL_RDP_SCALE must be 1, 2 or 4\n");
-            return nullptr;
-        }
+    if (!scale || std::strcmp(scale, "4") == 0)
+        flags = RDP::COMMAND_PROCESSOR_FLAG_UPSCALING_4X_BIT;
+    else if (std::strcmp(scale, "2") == 0)
+        flags = RDP::COMMAND_PROCESSOR_FLAG_UPSCALING_2X_BIT;
+    else if (std::strcmp(scale, "1") != 0) {
+        std::fprintf(stderr, "RECOMP_PARALLEL_RDP_SCALE must be 1, 2 or 4\n");
+        return nullptr;
     }
 
     try {

@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef RECOMP_GLES_MODULE
+#ifndef __EMSCRIPTEN__
 #include "plugin_host.h"
 static const RecompGlesHost *host;
 
@@ -26,7 +26,7 @@ _Noreturn void recomp_fail(const char *message, uint32_t address) {
 #endif
 
 static void *create(const RecompRdpCreateInfo *info) {
-#ifdef RECOMP_GLES_MODULE
+#ifndef __EMSCRIPTEN__
     const RecompGlesHost *bridge = info->gles_host;
     if (!bridge || bridge->size != sizeof(*bridge) || bridge->runtime_size != sizeof(Runtime))
         return NULL;
@@ -109,10 +109,10 @@ static const RecompRdpPlugin api = {
     .rumble_output = rumble_output,
 };
 
-#ifdef RECOMP_GLES_MODULE
-RECOMP_RDP_EXPORT const RecompRdpPlugin *recomp_rdp_plugin_v1(void) {
-#else
+#ifdef __EMSCRIPTEN__
 const RecompRdpPlugin *recomp_rdp_builtin_gles(void) {
+#else
+RECOMP_RDP_EXPORT const RecompRdpPlugin *recomp_rdp_plugin_v1(void) {
 #endif
     return &api;
 }

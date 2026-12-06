@@ -8,7 +8,7 @@
 static bool enabled;
 static RecompFov fov;
 static double tangent_scale;
-static float world_aspect = 4.0f / 3.0f;
+static float world_aspect = 1.3333334f; /* 4:3 */
 
 void goldeneye_fov_init(void) {
     float native;
