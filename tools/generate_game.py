@@ -159,7 +159,8 @@ def _generate(game: str, output: Path, report_only: bool, progress: GenerationPr
     # issues and unresolved boundaries; partial ports select registered code.
     names=None if getattr(generator,'REQUIRE_COMPLETE_INVENTORY',False) else [f['name'] for f in metadata['functions']]
     progress.stage('Analyzing CPU coverage' if report_only else 'Translating CPU functions to C')
-    report=translate(rom,metadata,profile,output,names=names,report_only=report_only)
+    report = translate(rom, metadata, profile, output, names=names, report_only=report_only,
+                       customize_instructions=getattr(generator, 'customize_instructions', None))
     print(f"{game}: {report['summary']}; {report['instruction_count']} instruction words",flush=True)
     progress.stage('Writing reports and game configuration')
     report_files = []

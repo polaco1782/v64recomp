@@ -23,6 +23,7 @@ python3 tools/build.py duke-us --debug
 
 With one local player, **Number of DukeBots** offers **2**, **4**, or **8**
 computer opponents. The highest setting puts nine players in the arena.
+Extra players reuse the four original DukeMatch sprite palettes.
 If a map has fewer starts than players, the game looks for free space near its
 existing starts and checks the placement against the map walls. The results
 screen shows kills, deaths and wins for every participant.

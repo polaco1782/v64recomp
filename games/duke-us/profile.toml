@@ -25,29 +25,6 @@ function_wrappers = [
   {section = ".main", vram = 0x8005962c, size = 0x6bc, sha256 = "e1f7c8c2ae9e697fa9d9c97edcdbb483fb3fc91d21c852a21148e3d8151c68cf", handler = "duke_fov_visibility_hook"},
 ]
 
-# Preserve the original player and input addresses. Their larger arrays occupy the
-# former interpolation buffers and spawn points. Move those buffers and the
-# per-slot score and AI tables above the retail cache end (0x803da800).
-# Each frag row has 16 halfwords so the ROM can keep indexing with a shift.
-translation_operands = [
-  {name = "oldipos", section = ".main", kind = "address", old = 0x802a65a0, new = 0x807f0000, sites = [[0x8007535c, 0x25ce65a0], [0x80075418, 0xac3965a0], [0x8007546c, 0x24a565a0], [0x80075520, 0x271865a0]]},
-  {name = "bakipos", section = ".main", kind = "address", old = 0x802a75a0, new = 0x807f1000, sites = [[0x80075464, 0x254a75a0], [0x80075528, 0x25ce75a0], [0x80075530, 0x269475a0], [0x800755e4, 0x25ef75a0], [0x800755ec, 0x244275a0], [0x800ac758, 0x246375a0]]},
-  {name = "spawn_points", section = ".main", kind = "address", old = 0x802a5630, new = 0x807f2000, sites = [[0x8007e1e0, 0x25ef5630], [0x8007ebc4, 0x256b5630], [0x800ac0dc, 0x27395630], [0x800ac888, 0x258c5630]]},
-  {name = "frags", section = ".main", kind = "address", old = 0x802a95a0, new = 0x807f2200, sites = [[0x8004f200, 0x273995a0], [0x8004f4bc, 0x267395a0], [0x800a3f94, 0x25ce95a0], [0x800ac2cc, 0x273995a0]]},
-  {name = "round_wins", section = ".main", kind = "address", old = 0x801c94d8, new = 0x807f2400, sites = [[0x8004f704, 0x265294d8], [0x8004f71c, 0x265294d8], [0x800abe98, 0x24a594d8]]},
-  {name = "kill_quotes", section = ".main", kind = "address", old = 0x800fed50, new = 0x807f2800, sites = [[0x800a3fb8, 0x8c84ed50], [0x800a3ff8, 0x8c84ed50]]},
-  {name = "goal_x", section = ".main", kind = "address", old = 0x80279770, new = 0x807f2500, sites = [[0x800b6500, 0x25ce9770], [0x800b6a20, 0x25ad9770], [0x800b6d34, 0x25ce9770], [0x800b74a4, 0x8c429770]]},
-  {name = "goal_y", section = ".main", kind = "address", old = 0x80279780, new = 0x807f2540, sites = [[0x800b6518, 0x25ad9780], [0x800b6a2c, 0x25ce9780], [0x800b6d4c, 0x25ef9780], [0x800b74bc, 0x8c639780]]},
-  {name = "goal_z", section = ".main", kind = "address", old = 0x80279790, new = 0x807f2580, sites = [[0x800b651c, 0x25ce9790], [0x800b6a30, 0x27189790], [0x800b6ed4, 0xac2e9790]]},
-  {name = "goal_sector", section = ".main", kind = "address", old = 0x802797a0, new = 0x807f25c0, sites = [[0x800b6238, 0x25ad97a0]]},
-  {name = "goal_wall", section = ".main", kind = "address", old = 0x802797b0, new = 0x807f2600, sites = [[0x800b627c, 0x273997b0]]},
-  {name = "goal_sprite", section = ".main", kind = "address", old = 0x802797c0, new = 0x807f2640, sites = [[0x800b6d38, 0x271897c0], [0x800b706c, 0x25ad97c0]]},
-  {name = "goals", section = ".main", kind = "address", old = 0x802797d0, new = 0x807f2680, sites = [[0x800b5804, 0x271897d0]]},
-  {name = "blocked", section = ".main", kind = "address", old = 0x802797e0, new = 0x807f26c0, sites = [[0x800b7184, 0x25ce97e0], [0x800b7478, 0xac2097e0]]},
-  {name = "frag_row", section = ".main", kind = "shift", old = 0x3, new = 0x5, sites = [[0x8004f208, 0x14c0c0], [0x8004f4e0, 0x1458c0], [0x800a3f8c, 0xec8c0], [0x800ac2bc, 0x2c0c0]]},
-  {name = "clear_players", section = ".main", kind = "limit", old = 0x4, new = 0x9, sites = [[0x800ac300, 0x28810004], [0x800ac310, 0x28410004]]},
-]
-
 [game]
 name = "Duke Nukem 64 (US)"
 rom_sha1 = "98d6778004becc672eba0a5e887f6e3f3d1b5c15"

@@ -76,42 +76,6 @@ def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, l
     return result
 
 
-def apply_operand_layout(layout, decoded, sections, replaced, relocated):
-    """Retarget checked data operands while keeping ROM discovery and call ownership intact."""
-    if not layout:
-        return
-    wanted = {(group['section'], pc) for group in layout for pc, _ in group['sites']}
-    by_pc = {}
-    for key, instructions in decoded.items():
-        for ins in instructions:
-            site = (sections[key[0]], ins.pc)
-            if site in wanted:
-                by_pc.setdefault(site, []).append((key, ins))
-    seen = set()
-    for group in layout:
-        for pc, word in group['sites']:
-            site = (group['section'], pc)
-            matches = by_pc.get(site, [])
-            if len(matches) != 1 or site in seen:
-                raise RecompError(f'missing, duplicate or ambiguous layout operand at {pc:#x}')
-            seen.add(site)
-            key, ins = matches[0]
-            if key in replaced or pc in relocated or ins.word != word:
-                raise RecompError(f'layout operand does not match the translated ROM at {pc:#x}')
-            old, new = group['old'], group['new']
-            if group['kind'] == 'address' and ins.opcode in ('addiu', 'lw', 'sw', 'lh', 'sh', 'lb', 'sb', 'lbu', 'lhu'):
-                if (word & 0xffff) != (old & 0xffff):
-                    raise RecompError(f'layout address mismatch at {pc:#x}')
-                ins.immediate += new - old
-            elif group['kind'] == 'shift' and ins.opcode == 'sll' and ins.shift == old and 0 <= new < 32:
-                ins.shift = new
-            elif group['kind'] == 'limit' and ins.opcode == 'slti' and ins.immediate == old and 0 < new < 32768:
-                ins.immediate = new
-            else:
-                raise RecompError(f'invalid layout operand at {pc:#x}')
-            ins.assembly += f' (native layout {group["name"]})'
-
-
 def transfer_sites(function, instructions, registry):
     transfers = {t['pc']: t for t in function.get('indirect_transfers', [])}
     relocated = set(function.get('relocation_pcs', ()))
@@ -159,7 +123,8 @@ def native_address_argument(rom, function, offsets):
 
 def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
               names: list[str] | None = None, report_only: bool = False,
-              live_mode: bool = False) -> dict:
+              live_mode: bool = False, *, customize_instructions=None,
+              resume_function: tuple[int, int] | None = None) -> dict:
     profile = dict(profile, hooks=resolve_native_hooks(rom, profile))
     output.mkdir(parents=True, exist_ok=True)
     previous={}
@@ -332,9 +297,6 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     load_groups = resolve_word_load_hooks(rom, profile, functions, section_names, replaced)
     word_loads = checked_word_hooks(load_groups, functions, decoded, section_names,
                                     rom, replaced, load=True)
-    if profile.get('translation_operands'):
-        relocated = {pc for f in functions for pc in f.get('relocation_pcs', [])}
-        apply_operand_layout(profile['translation_operands'], decoded, section_names, replaced, relocated)
     yield_sites = {}
     checkpoints = profile.get('checkpoints', [])
     for site in checkpoints:
@@ -359,6 +321,8 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
               'metadata_issues': metadata.get('issues', []), 'functions': results,
               'code_inventory':metadata.get('code_inventory'),
               'checkpoints': checkpoints, 'generated': False}
+    if customize_instructions is not None:
+        report.update(customize_instructions(metadata, decoded, replaced))
     # Unlike the analysis image hash, the cartridge hash also identifies a run
     # of a game with decompressed overlays. Bind section IDs to their mappings.
     layout = [(s['id'], s['vram'], s['size'], s['sha256']) for s in metadata['sections']]
@@ -369,8 +333,6 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
     report['transfer_sites'] = [site for f in functions if (f['section'], f['vram']) not in native
                                 for site in transfer_sites(f, decoded[f['section'], f['vram']], registry)]
     report['function_wrappers'] = profile.get('function_wrappers', [])
-    if profile.get('translation_operands'):
-        report['translation_operands'] = profile['translation_operands']
     if word_loads:
         report['word_load_hooks'] = load_groups
     if word_results:
@@ -456,6 +418,9 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
             source.append(emit_function(f, decoded[key], registry, yield_sites.get(key), bindings, direct_targets,
                                         word_results=word_results.get(key), word_loads=word_loads.get(key),
                                         yield_targets=yield_targets))
+            if key == resume_function:
+                source.append(emit_function(f, decoded[key], registry, direct_targets={}, resume_entry=True,
+                                            word_results=word_results.get(key), word_loads=word_loads.get(key)))
             if key in wrappers:
                 thunk = bindings[key]
                 header.extend([f'void {thunk}(Runtime *, MipsContext *);',
@@ -503,7 +468,13 @@ def main() -> int:
     profile = load_profile(args.profile)
     game = profile['game']
     rom, _ = load_rom(args.rom or game['rom'], game['rom_sha1'], game['rom_size'])
-    report = translate(rom, load_metadata(args.metadata, rom), profile, args.output, args.functions, args.report_only)
+    from generate_game import GAMES, PROJECT, load_generator
+    path = args.profile.resolve()
+    generator = None
+    if path.parent.name in GAMES and path == PROJECT / 'games' / path.parent.name / 'profile.toml':
+        generator = load_generator(path.parent.name)
+    report = translate(rom, load_metadata(args.metadata, rom), profile, args.output, args.functions, args.report_only,
+                       customize_instructions=getattr(generator, 'customize_instructions', None))
     print(f"Coverage: {report['summary']}; {report['instruction_count']} instructions")
     if report['generated']:
         print(f"Generated {report['generated_function_count']} C functions in {args.output}")

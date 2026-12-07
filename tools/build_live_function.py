@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -21,9 +20,9 @@ import uuid
 
 from common import RecompError, load_metadata, load_profile, load_rom, write_json
 from discover import discover
-from emit import FunctionRegistry, analyze, cname, decode, decode_function, emit_function, instruction_addresses, resolve_function, target
-from generate_game import GAMES, PROJECT
-from translate import translate, word_binding
+from emit import FunctionRegistry, analyze, cname, decode, decode_function, instruction_addresses, resolve_function, target
+from generate_game import GAMES, PROJECT, load_generator
+from translate import translate
 
 
 def verified_leaf_table_reference(rom: bytes, metadata: dict, candidate: dict) -> bool:
@@ -217,12 +216,7 @@ def build(game: str, address: int, build_dir: Path, patch_dir: Path,
     token = uuid.uuid4().hex
     output = patch_dir / '.build' / f'{address:08x}-{token}'
     output.mkdir(parents=True)
-    sys.path.insert(0, str(base))
-    spec = importlib.util.spec_from_file_location(f'live_{game.replace("-", "_")}', base / 'generate.py')
-    if spec is None or spec.loader is None:
-        raise RecompError('game generate.py cannot be loaded')
-    generator = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(generator)
+    generator = load_generator(game)
     rom, prepared = original_rom, profile
     if hasattr(generator, 'prepare'):
         rom, prepared = generator.prepare(rom, prepared, output)
@@ -269,22 +263,12 @@ def build(game: str, address: int, build_dir: Path, patch_dir: Path,
     if root and site is None:
         baseline = load_metadata(build_dir / 'generated' / game / 'symbols.json', rom)
         functions = live_call_tree(rom, function, metadata, baseline, registry, prepared['game'].get('fpu_fr', 0))
-    report = translate(rom, metadata, prepared, output, names=[f['name'] for f in functions], live_mode=True)
+    report = translate(rom, metadata, prepared, output, names=[f['name'] for f in functions], live_mode=True,
+                       customize_instructions=getattr(generator, 'customize_instructions', None),
+                       resume_function=(function['section'], function['vram']) if resume else None)
     selected = [f for f in report['functions'] if f['selected']]
     if len(selected) != len(functions) or any(f['status'] != 'ready' for f in selected):
         raise RecompError('selected live functions did not pass translation checks')
-    if resume:
-        section_name = next(s['name'] for s in metadata['sections'] if s['id'] == function['section'])
-        def site_handlers(name):
-            return {entry['pc']: word_binding(group, entry) for group in report.get(name, [])
-                    if group['vram'] == function['vram'] and group['section'] == section_name
-                    for entry in group['sites']}
-
-        resume_code = emit_function(function, decode_function(rom, function), registry,
-                                    direct_targets={}, resume_entry=True, word_results=site_handlers('word_result_hooks'),
-                                    word_loads=site_handlers('word_load_hooks'))
-        with (output / 'functions.c').open('a') as stream:
-            stream.write('\n\n' + resume_code + '\n')
     exported = {(f['section'], f['vram']) for f in functions}
     calls = set()
     for caller in metadata['functions']:

@@ -458,6 +458,11 @@ thread addresses, timing calibration and audio profile are Duke-specific.
    `finalize_metadata` or `configure_translation` only when needed, with checks.
    The shared driver calls preparation before discovery, finalization before
    saving metadata, and translation configuration only for actual generation.
+   A game that needs to adjust decoded operands can export
+   `customize_instructions(metadata, decoded, replaced)`. It checks the original
+   instruction words and edits the decoded instructions in place for normal
+   generation, coverage reports and live modules. It returns any additional
+   coverage fields. Duke uses this hook for its expanded DukeMatch player tables.
    An optional `write_report(rom, profile, metadata, report, output)` writes
    game-specific analysis after translation in both generation and report mode.
    Set `REQUIRE_COMPLETE_INVENTORY = True` only for a complete CPU inventory;
