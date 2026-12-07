@@ -169,6 +169,13 @@ old_buttons = 0x8006314c
 # calls P_MovePlayer at 0x80022f78 after teleport/death checks. Actor yaw is
 # the u32 at +0x38 written by P_MovePlayer at 0x80022854.
 player = 0x80063240
+# P_PlayerThink reads pending (+0x74), then ready (+0x70) for the sentinel 11
+# at 0x80022d8c..0x80022d9c. Its forward cycle checks ten owned words at
+# player+0x78 and stores the chosen index back to pending at 0x80022e84.
+ready_weapon = 0x800632b0
+pending_weapon = 0x800632b4
+weapon_owned = 0x800632b8
+no_weapon_change = 11
 
 [graphics]
 # The two OSTask templates at ROM 0x5b190 and 0x5b1d0 default to F3DEX.NoN.

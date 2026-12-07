@@ -69,10 +69,29 @@ bool doom64_controls_poll(Runtime *rt, RecompRenderer *renderer, RecompPad *pad)
     RecompMouseFrame frame = recomp_renderer_mouse_frame(renderer);
     if (confirm)
         frame = (RecompMouseFrame){0};
-    pressed = frame.active ? pressed | (frame.actions & ~down) : 0;
+    pressed = frame.active ? pressed | (frame.actions & ~down & ~RECOMP_MOUSE_NUMBER_MASK) : 0;
     down = frame.actions;
     recomp_mouse_submit(&mouse, frame);
     return true;
+}
+
+static void select_weapon(Runtime *rt, unsigned key) {
+    enum { Chainsaw, Fist, Pistol, Shotgun, SuperShotgun, Chaingun, RocketLauncher, Plasma, BFG, Unmaker };
+
+    static const uint8_t weapons[] = {Fist,   Pistol, Shotgun, Chaingun, RocketLauncher,
+                                      Plasma, BFG,    Unmaker, Chainsaw, SuperShotgun};
+    if (!key || key > sizeof(weapons) / sizeof(weapons[0]))
+        return;
+    uint32_t current = recomp_load32(rt, DOOM_INPUT_PENDING_WEAPON);
+    if (current == DOOM_INPUT_NO_WEAPON_CHANGE)
+        current = recomp_load32(rt, DOOM_INPUT_READY_WEAPON);
+    unsigned weapon = weapons[key - 1];
+    if (weapon == Fist && current != Chainsaw && recomp_load32(rt, DOOM_INPUT_WEAPON_OWNED + 4 * Chainsaw))
+        weapon = Chainsaw;
+    if (weapon == Shotgun && current != SuperShotgun && recomp_load32(rt, DOOM_INPUT_WEAPON_OWNED + 4 * SuperShotgun))
+        weapon = SuperShotgun;
+    if (weapon != current && recomp_load32(rt, DOOM_INPUT_WEAPON_OWNED + 4 * weapon))
+        recomp_store32(rt, DOOM_INPUT_PENDING_WEAPON, weapon);
 }
 
 void doom64_player_tick(Runtime *rt, MipsContext *ctx, RecompFunction original) {
@@ -81,6 +100,7 @@ void doom64_player_tick(Runtime *rt, MipsContext *ctx, RecompFunction original) 
     pressed = 0;
     uint32_t current = recomp_load32(rt, DOOM_INPUT_BUTTONS);
     if (frame.active && playing(rt) && !(current & UINT32_C(0x10000000))) {
+        select_weapon(rt, (frame.actions & RECOMP_MOUSE_NUMBER_MASK) >> RECOMP_MOUSE_NUMBER_SHIFT);
         // Doom's menu can reassign every action. Use the game's current
         // BT_DATA bindings so movement, weapons and the automap see real pad bits.
         uint32_t layout = recomp_load32(rt, DOOM_INPUT_BUTTON_LAYOUT);

@@ -27,7 +27,12 @@ level at the original FOV. At 140° FOV the limit is about 16°. Weapons use
 Doom’s original auto-aim.
 
 **Left click** fires, **E** or **right click** uses a door or switch, and the
-**mouse wheel** or **Q/R** changes weapons. **F** cycles the automap. **Tab** pauses.
+**mouse wheel** or **Q/R** cycles weapons. Use the top-row number keys to select
+a weapon you own. **1** toggles fists/chainsaw, **2** selects the pistol, and
+**3** toggles shotgun/super shotgun. **4** selects the chaingun, **5** the rocket
+launcher, **6** the plasma rifle, **7** the BFG, and **8** the Unmaker. **9** and
+**0** select the chainsaw and super shotgun directly. **F** cycles the automap.
+**Tab** pauses.
 
 In Doom’s menus, use **WASD** or the **arrow keys** to move the selection.
 **Enter** or **left click** confirms, including saving or loading the selected

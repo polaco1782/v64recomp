@@ -86,6 +86,12 @@ bool recomp_sdl_input_events(RecompSdlInput *s, RecompInputEventHook hook, void 
         if (key == SDL_SCANCODE_F10)
             return false;
         if (!event.key.repeat) {
+            if (s->mouse_captured && !s->input_config.menu_confirm &&
+                event.key.windowID == SDL_GetWindowID(s->window) && key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_0) {
+                unsigned number = (unsigned)(key - SDL_SCANCODE_1) + 1;
+                s->mouse_frame.actions =
+                    (s->mouse_frame.actions & ~RECOMP_MOUSE_NUMBER_MASK) | (number << RECOMP_MOUSE_NUMBER_SHIFT);
+            }
             if (key == SDL_SCANCODE_F1 && event.key.windowID == SDL_GetWindowID(s->window) && s->toggle_rumble) {
                 RecompRumbleOutput output = recomp_input_rumble_output(s->input);
                 s->toggle_rumble(s->runtime, 0, &output);
@@ -246,6 +252,7 @@ RecompMouseFrame recomp_sdl_input_mouse_frame(RecompSdlInput *s) {
     RecompMouseFrame result = s->mouse_frame;
     s->mouse_frame.dx = s->mouse_frame.dy = 0;
     s->mouse_frame.wheel = 0;
+    s->mouse_frame.actions &= ~RECOMP_MOUSE_NUMBER_MASK;
     return result;
 }
 

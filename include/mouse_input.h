@@ -15,6 +15,10 @@ enum RecompMouseAction {
     RECOMP_MOUSE_DEFEND = 1u << 8,
 };
 
+/* Top-row keydown in the existing plugin action word: 1..9, then 10 for 0. */
+#define RECOMP_MOUSE_NUMBER_SHIFT 16
+#define RECOMP_MOUSE_NUMBER_MASK (15u << RECOMP_MOUSE_NUMBER_SHIFT)
+
 /* Host submits while guest execution is parked. The selected guest update
  * consumes deltas once; held movement/buttons survive successive consumes.
  * No SDL or guest addresses here, so other games can reuse this transport. */
@@ -23,7 +27,7 @@ typedef struct RecompMouseFrame {
     int8_t move_x, move_y;
     bool active;
     int32_t wheel;    /* Positive = up. Queued detents, not held input. */
-    uint32_t actions; /* Held host actions; each game selects its own semantics. */
+    uint32_t actions; /* Held actions plus the most recent number-key press. */
 } RecompMouseFrame;
 
 typedef struct RecompMouseBuffer {
@@ -40,6 +44,8 @@ static inline void recomp_mouse_submit(RecompMouseBuffer *buffer, RecompMouseFra
         frame.dx += buffer->pending.dx;
         frame.dy += buffer->pending.dy;
         frame.wheel = recomp_mouse_wheel_sum(buffer->pending.wheel, frame.wheel);
+        if (!(frame.actions & RECOMP_MOUSE_NUMBER_MASK))
+            frame.actions |= buffer->pending.actions & RECOMP_MOUSE_NUMBER_MASK;
     }
     if (!frame.active) {
         RecompMouseFrame empty = {0, 0, 0, 0, false, 0, 0};
@@ -51,6 +57,7 @@ static inline void recomp_mouse_submit(RecompMouseBuffer *buffer, RecompMouseFra
 static inline RecompMouseFrame recomp_mouse_consume(RecompMouseBuffer *buffer) {
     RecompMouseFrame frame = buffer->pending;
     buffer->pending.dx = buffer->pending.dy = 0;
+    buffer->pending.actions &= ~RECOMP_MOUSE_NUMBER_MASK;
     // Deliver each detent once, including when several arrive between updates.
     frame.wheel = (frame.wheel > 0) - (frame.wheel < 0);
     buffer->pending.wheel -= frame.wheel;
