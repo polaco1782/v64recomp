@@ -265,16 +265,6 @@ void recomp_gles2_blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint 
 /* Seed partial I8 draws from RAM. Fill mode repeats the four guest-order
  * bytes in the fill register at their absolute framebuffer byte positions. */
 void recomp_gles2_upload_i8(RecompRDPGles2 *s, unsigned x0, unsigned y0, unsigned x1, unsigned y1, bool fill) {
-    if (fill) {
-        if (x0 < s->scissor[0])
-            x0 = s->scissor[0];
-        if (y0 < s->scissor[1])
-            y0 = s->scissor[1];
-        if (x1 > s->scissor[2])
-            x1 = s->scissor[2];
-        if (y1 > s->scissor[3])
-            y1 = s->scissor[3];
-    }
     if (x1 > s->width)
         x1 = s->width;
     if (y1 > s->height)

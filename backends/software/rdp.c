@@ -1,4 +1,5 @@
 #include "rdp.h"
+#include "rdp_commands.h"
 #include "rdp_triangle.h"
 #include "worker.h"
 #include <math.h>
@@ -677,41 +678,41 @@ static void command(SoftwareRdp *s, unsigned op, const uint32_t *words) {
     uint32_t a = words[0], b = words[1];
     Tile *t = &s->tiles[(b >> 24) & 7];
     switch (op) {
-        case 0x24:
-        case 0x25:
-        case 0x36:
-            rectangle(s, words, op != 0x36, op == 0x25);
+        case RDP_CMD_TEX_RECT:
+        case RDP_CMD_TEX_RECT_FLIP:
+        case RDP_CMD_FILL_RECT:
+            rectangle(s, words, op != RDP_CMD_FILL_RECT, op == RDP_CMD_TEX_RECT_FLIP);
             break;
-        case 0x29:
+        case RDP_CMD_FULL_SYNC:
             s->sync = true;
             break;
-        case 0x2d:
+        case RDP_CMD_SET_SCISSOR:
             s->x0 = (a >> 12) & 4095;
             s->y0 = a & 4095;
             s->x1 = (b >> 12) & 4095;
             s->y1 = b & 4095;
             break;
-        case 0x2e:
+        case RDP_CMD_SET_PRIM_DEPTH:
             s->primitive_z = ((b >> 16) & 32767) / 32768.f;
             break;
-        case 0x2f:
+        case RDP_CMD_SET_OTHER_MODES:
             s->high = a & 0xffffff;
             s->low = b;
             break;
-        case 0x30:
-        case 0x33:
-        case 0x34:
+        case RDP_CMD_LOAD_TLUT:
+        case RDP_CMD_LOAD_BLOCK:
+        case RDP_CMD_LOAD_TILE:
             software_rdp_load(s, t, a, b);
-            if (op != 0x34)
+            if (op != RDP_CMD_LOAD_TILE)
                 break;
             /* fall through: LoadTile latches sampling bounds */
-        case 0x32:
+        case RDP_CMD_SET_TILE_SIZE:
             t->sl = (a >> 12) & 4095;
             t->tl = a & 4095;
             t->sh = (b >> 12) & 4095;
             t->th = b & 4095;
             break;
-        case 0x35:
+        case RDP_CMD_SET_TILE:
             t->fmt = (a >> 21) & 7;
             t->siz = (a >> 19) & 3;
             t->line = (a >> 9) & 511;
@@ -724,23 +725,23 @@ static void command(SoftwareRdp *s, unsigned op, const uint32_t *words) {
             t->ms = (b >> 4) & 15;
             t->ss = b & 15;
             break;
-        case 0x37:
+        case RDP_CMD_SET_FILL_COLOR:
             s->fill = b;
             break;
-        case 0x38:
+        case RDP_CMD_SET_FOG_COLOR:
             s->fog = rgba32(b);
             break;
-        case 0x39:
+        case RDP_CMD_SET_BLEND_COLOR:
             s->blend = rgba32(b);
             break;
-        case 0x3a:
+        case RDP_CMD_SET_PRIM_COLOR:
             s->prim = rgba32(b);
             s->prim_lod = a & 255;
             break;
-        case 0x3b:
+        case RDP_CMD_SET_ENV_COLOR:
             s->env = rgba32(b);
             break;
-        case 0x3c:
+        case RDP_CMD_SET_COMBINE:
             s->combine[0] = (CombineCycle){.a = (a >> 20) & 15,
                                            .b = b >> 28,
                                            .mul = (a >> 15) & 31,
@@ -760,10 +761,10 @@ static void command(SoftwareRdp *s, unsigned op, const uint32_t *words) {
             prepare_combiner(&s->combine[0]);
             prepare_combiner(&s->combine[1]);
             break;
-        case 0x3d:
-        case 0x3f: {
+        case RDP_CMD_SET_TEXTURE_IMAGE:
+        case RDP_CMD_SET_COLOR_IMAGE: {
             RdpImage image = {b & 0x03ffffff, (a & 4095) + 1, (a >> 19) & 3, (a >> 21) & 7};
-            if (op == 0x3d)
+            if (op == RDP_CMD_SET_TEXTURE_IMAGE)
                 s->image = image;
             else {
                 if (image.size >= 2)
@@ -775,7 +776,7 @@ static void command(SoftwareRdp *s, unsigned op, const uint32_t *words) {
             }
             break;
         }
-        case 0x3e:
+        case RDP_CMD_SET_DEPTH_IMAGE:
             s->depth_address = b & 0x03fffffe;
             s->depth_set = true;
             break;
@@ -786,11 +787,11 @@ void software_rdp_draw(SoftwareRdp *s, const uint32_t *words, size_t count) {
     s->sync = false;
     for (size_t i = 0; i < count;) {
         uint32_t first = words[i] | 0xc0000000u;
-        unsigned op = (first >> 24) & 63;
+        unsigned op = first >> 24;
         size_t triangle_words = recomp_rdp_triangle_words(first);
-        size_t length = triangle_words ? triangle_words : op == 0x24 || op == 0x25 ? 4 : 2;
+        size_t length = triangle_words ? triangle_words : op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP ? 4 : 2;
         if (length > count - i) {
-            fprintf(stderr, "Software RDP: truncated opcode %02x at word %zu\n", op, i);
+            fprintf(stderr, "Software RDP: truncated opcode %02x at word %zu\n", op & 0x3f, i);
             break;
         }
         if (triangle_words) {

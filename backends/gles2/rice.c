@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // RiceVideo / GLideN64 replacement checksums. See licenses/GLideN64.txt.
 #include "rice.h"
+#include "rdp_commands.h"
 #include <SDL.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -37,10 +38,10 @@ void rice_record_load(RiceState *state, uint64_t serial, const Tile *tile, uint3
     r->tile.tl = w0 & 4095;
     r->tile.sh = w1 >> 12 & 4095;
     r->tile.th = w1 & 4095;
-    r->opcode = (w0 >> 24) | 0xc0;
+    r->opcode = rdp_opcode(w0);
     r->image_width = image_width;
     r->image_size = image_size;
-    if (r->opcode == 0xf0) {
+    if (r->opcode == RDP_CMD_LOAD_TLUT) {
         // TexFilterPalette starts at SETTIMG. The RDP may use an offset in that image.
         capture_palette(&state->glide, tile->tmem, dma->width * dma->rows, serial, ram, ram_size, address);
         for (unsigned y = 0; y < dma->rows; ++y)
@@ -50,8 +51,9 @@ void rice_record_load(RiceState *state, uint64_t serial, const Tile *tile, uint3
     }
     uint64_t row = (dma->row_bits + (dma->first_bit & 7) + 7) / 8, stride = dma->stride_bits / 8;
     uint64_t span = (dma->rows - 1) * stride + row, start = address + dma->first_bit / 8;
-    uint64_t origin = address + (((uint64_t)(r->tile.sl >> 2) << image_size) >> 1) +
-                      (((uint64_t)image_width << image_size) >> 1) * (r->opcode == 0xf3 ? r->tile.tl : r->tile.tl >> 2);
+    uint64_t origin =
+        address + (((uint64_t)(r->tile.sl >> 2) << image_size) >> 1) +
+        (((uint64_t)image_width << image_size) >> 1) * (r->opcode == RDP_CMD_LOAD_BLOCK ? r->tile.tl : r->tile.tl >> 2);
     if (!row || start != origin || (dma->rows > 1 && (dma->stride_bits & 7)) || span > 65536 || start > ram_size ||
         span > ram_size - start)
         return;
@@ -136,7 +138,7 @@ bool rice_keys(const RiceState *state, const Tile *tile, unsigned tlut, const Gl
                 return false;
         }
     unsigned width, height, stride;
-    if (r->opcode == 0xf3) {
+    if (r->opcode == RDP_CMD_LOAD_BLOCK) {
         unsigned w = extent(tile->sl, tile->sh), h = extent(tile->tl, tile->th);
         width = tile->ms ? 1u << tile->ms : w;
         height = tile->mt ? 1u << tile->mt : h;

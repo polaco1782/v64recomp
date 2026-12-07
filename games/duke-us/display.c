@@ -2,6 +2,7 @@
 #include "duke_display_config.h"
 #include "duke_input_config.h"
 #include "game.h"
+#include "rdp_commands.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -92,7 +93,7 @@ void duke_score_wins_hook(Runtime *rt, MipsContext *ctx, RecompFunction original
 
 static inline uint64_t rdp_scissor(uint64_t left, uint64_t top, uint64_t right, uint64_t bottom) {
     /* G_SETSCISSOR stores each coordinate in unsigned 10.2 fixed point. */
-    return (UINT64_C(0xed) << 56) | (left << 46) | (top << 34) | (right << 14) | (bottom << 2);
+    return ((uint64_t)RDP_CMD_SET_SCISSOR << 56) | (left << 46) | (top << 34) | (right << 14) | (bottom << 2);
 }
 
 void duke_display_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
@@ -116,7 +117,7 @@ void duke_display_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     for (uint32_t offset = 0; offset < end - start; offset += 8) {
         uint32_t address = physical + offset;
         uint32_t first = recomp_ram_load32(rt->rdram, address);
-        if ((first >> 24) != 0xed)
+        if ((first >> 24) != RDP_CMD_SET_SCISSOR)
             continue;
         uint64_t scissor = ((uint64_t)first << 32) | recomp_ram_load32(rt->rdram, address + 4);
         if (scissor == rdp_scissor(22, 16, 298, 224) || scissor == rdp_scissor(21, 15, 299, 225) ||

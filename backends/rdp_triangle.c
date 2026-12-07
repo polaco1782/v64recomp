@@ -1,10 +1,11 @@
 #include "rdp_triangle.h"
+#include "rdp_commands.h"
 #include <math.h>
 #include <string.h>
 
 size_t recomp_rdp_triangle_words(uint32_t first) {
     unsigned opcode = first >> 24;
-    if (opcode < 0xc8 || opcode > 0xcf)
+    if (opcode < RDP_CMD_TRI_FILL || opcode > RDP_CMD_TRI_SHADE_TEX_Z)
         return 0;
     return 8 + ((opcode & 4) ? 16 : 0) + ((opcode & 2) ? 16 : 0) + ((opcode & 1) ? 4 : 0);
 }

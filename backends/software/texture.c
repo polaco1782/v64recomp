@@ -1,4 +1,5 @@
 #include "rdp.h"
+#include "rdp_commands.h"
 
 /* RGBA32 splits RG and BA across TMEM's two banks. On odd lines the
  * two 32-bit halves of each 64-bit word exchange places. */
@@ -21,11 +22,11 @@ static void store_tmem(SoftwareRdp *s, unsigned dst, unsigned value) {
 }
 
 void software_rdp_load(SoftwareRdp *s, Tile *t, uint32_t w0, uint32_t w1) {
-    unsigned op = (w0 >> 24) & 63;
+    unsigned op = rdp_opcode(w0);
     TextureTransfer dma = rdp_texture_transfer(s->image.width, s->image.size, t->siz, w0, w1);
     if (!dma.rows || !s->image.width)
         return;
-    if (op == 0x33) {
+    if (op == RDP_CMD_LOAD_BLOCK) {
         unsigned dxt = w1 & 4095;
         for (unsigned i = 0; i < dma.row_bits / 8; i++) {
             unsigned row = (i / 8 * dxt) >> 11;
@@ -35,13 +36,13 @@ void software_rdp_load(SoftwareRdp *s, Tile *t, uint32_t w0, uint32_t w1) {
         }
         return;
     }
-    unsigned bits = op == 0x30 ? 16 : 4u << s->image.size;
+    unsigned bits = op == RDP_CMD_LOAD_TLUT ? 16 : 4u << s->image.size;
     for (unsigned y = 0; y < dma.rows; y++) {
         uint64_t first = dma.first_bit + y * dma.stride_bits;
         unsigned base = (t->tmem + y * t->line) * 8;
         for (unsigned x = 0; x < dma.width; x++) {
             uint64_t bit = first + x * bits;
-            if (op == 0x30) {
+            if (op == RDP_CMD_LOAD_TLUT) {
                 unsigned dst = t->tmem * 8 + y * t->line * 32 + x * 8;
                 for (unsigned b = 0; b < 8; b++)
                     store_tmem(s, dst + b, source_byte(s, bit / 8 + (b & 1)));

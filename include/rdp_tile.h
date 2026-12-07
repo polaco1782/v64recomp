@@ -1,6 +1,6 @@
 #ifndef RECOMP_RDP_TILE_H
 #define RECOMP_RDP_TILE_H
-#include <stdint.h>
+#include "rdp_commands.h"
 #include <stdbool.h>
 
 typedef struct Tile {
@@ -17,15 +17,15 @@ static inline TextureTransfer rdp_texture_transfer(unsigned image_width, unsigne
                                                    uint32_t w0, uint32_t w1) {
     unsigned sl = (w0 >> 12) & 4095, tl = w0 & 4095, sh = (w1 >> 12) & 4095, th = w1 & 4095;
     unsigned bits = 4u << image_siz;
-    unsigned op = (w0 >> 24) | 0xc0;
-    if (sh < sl || (op != 0xf3 && th < tl))
+    unsigned op = rdp_opcode(w0);
+    if (sh < sl || (op != RDP_CMD_LOAD_BLOCK && th < tl))
         return (TextureTransfer){0};
-    if (op == 0xf3) {
+    if (op == RDP_CMD_LOAD_BLOCK) {
         unsigned words = ((sh - sl) >> (4 - tile_siz)) + 1;
         return (TextureTransfer){((uint64_t)tl * image_width + sl) * bits, 0, words * 64, 1, 0};
     }
     unsigned width = (sh - sl) / 4 + 1, height = (th - tl) / 4 + 1;
-    if (op == 0xf0) {
+    if (op == RDP_CMD_LOAD_TLUT) {
         width = (sh >> 2) - (sl >> 2) + 1;
         height = (th >> 2) - (tl >> 2) + 1;
         bits = 16;

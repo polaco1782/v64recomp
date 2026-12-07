@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "rdp_commands.h"
 #include "rdp_triangle.h"
 #include <float.h>
 #include <math.h>
@@ -334,33 +335,33 @@ static void clear_color(RecompRDPGles2 *s, const Surface *f) {
 
 static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
     unsigned op = w0 >> 24;
-    if (op != 0xc0)
+    if (op != RDP_CMD_NO_OP)
         recomp_gles2_flush(s);
     switch (op) {
-        case 0xc0:
-        case 0xe6:
-        case 0xe7:
-        case 0xe8:
+        case RDP_CMD_NO_OP:
+        case RDP_CMD_LOAD_SYNC:
+        case RDP_CMD_PIPE_SYNC:
+        case RDP_CMD_TILE_SYNC:
             return true;
-        case 0xe9:
+        case RDP_CMD_FULL_SYNC:
             s->full_sync = true;
             return true;
-        case 0xee:
+        case RDP_CMD_SET_PRIM_DEPTH:
             s->primitive_depth = (float)((w1 >> 16) & 0x7fff) / 32768;
             return true;
-        case 0xef:
+        case RDP_CMD_SET_OTHER_MODES:
             s->other_high = w0 & 0xffffff;
             s->other_low = w1;
             s->textures_dirty = true;
             return true;
-        case 0xed: {
-            unsigned scissor[] = {((w0 >> 12) & 4095) / 4, (w0 & 4095) / 4, ((w1 >> 12) & 4095) / 4, (w1 & 4095) / 4};
-            if (scissor[2] < scissor[0] || scissor[3] < scissor[1])
-                return false;
-            memcpy(s->scissor, scissor, sizeof(scissor));
+        case RDP_CMD_SET_SCISSOR:
+            s->scissor[2] = ((w1 >> 12) & 4095) / 4;
+            s->scissor[3] = (w1 & 4095) / 4;
+            /* Crossed edges clip every pixel. Give GL a zero extent on that axis. */
+            s->scissor[0] = SDL_min(((w0 >> 12) & 4095) / 4, s->scissor[2]);
+            s->scissor[1] = SDL_min((w0 & 4095) / 4, s->scissor[3]);
             return true;
-        }
-        case 0xf5: {
+        case RDP_CMD_SET_TILE: {
             Tile *t = &s->tiles[(w1 >> 24) & 7];
             t->fmt = (w0 >> 21) & 7;
             t->siz = (w0 >> 19) & 3;
@@ -376,7 +377,7 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             s->textures_dirty = true;
             return true;
         }
-        case 0xf2: {
+        case RDP_CMD_SET_TILE_SIZE: {
             Tile *t = &s->tiles[(w1 >> 24) & 7];
             t->sl = (w0 >> 12) & 4095;
             t->tl = w0 & 4095;
@@ -385,12 +386,13 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             s->textures_dirty = true;
             return true;
         }
-        case 0xf3:
-        case 0xf4:
-        case 0xf0:
-            recomp_gles2_load_tile(s, &s->tiles[(w1 >> 24) & 7], w0, w1, op == 0xf3, op == 0xf0);
+        case RDP_CMD_LOAD_BLOCK:
+        case RDP_CMD_LOAD_TILE:
+        case RDP_CMD_LOAD_TLUT:
+            recomp_gles2_load_tile(s, &s->tiles[(w1 >> 24) & 7], w0, w1, op == RDP_CMD_LOAD_BLOCK,
+                                   op == RDP_CMD_LOAD_TLUT);
             return true;
-        case 0xfd:
+        case RDP_CMD_SET_TEXTURE_IMAGE:
             if (((w0 >> 21) & 7) == 1)
                 return false;
             s->image_fmt = (w0 >> 21) & 7;
@@ -398,33 +400,33 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             s->image_width = (w0 & 4095) + 1;
             s->image_address = w1;
             return true;
-        case 0xfc:
+        case RDP_CMD_SET_COMBINE:
             s->mux0 = w0 & 0xffffff;
             s->mux1 = w1;
             s->textures_dirty = true;
             return true;
-        case 0xfa:
+        case RDP_CMD_SET_PRIM_COLOR:
             rgba(w1, s->prim);
             s->prim_lod = (float)(w0 & 255) / 255;
             return true;
-        case 0xfb:
+        case RDP_CMD_SET_ENV_COLOR:
             rgba(w1, s->env);
             return true;
-        case 0xf8:
+        case RDP_CMD_SET_FOG_COLOR:
             rgba(w1, s->fog_color);
             return true;
-        case 0xf9:
+        case RDP_CMD_SET_BLEND_COLOR:
             s->blend_color = w1;
             return true;
-        case 0xf7:
+        case RDP_CMD_SET_FILL_COLOR:
             s->fill_color = w1;
             return true;
-        case 0xfe:
+        case RDP_CMD_SET_DEPTH_IMAGE:
             s->depth_address = span(s, w1, 1);
             if (!s->clearing_depth)
                 recomp_gles2_bind_surface(s);
             return true;
-        case 0xff: {
+        case RDP_CMD_SET_COLOR_IMAGE: {
             unsigned siz = (w0 >> 19) & 3;
             unsigned fmt = (w0 >> 21) & 7;
             if (!(fmt == 0 && siz >= 2) && !((fmt == 2 || fmt == 4) && siz == 1))
@@ -459,12 +461,21 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             }
             return true;
         }
-        case 0xf6: {
+        case RDP_CMD_FILL_RECT: {
             unsigned x0 = ((w1 >> 12) & 4095) / 4, y0 = (w1 & 4095) / 4, x1 = ((w0 >> 12) & 4095) / 4,
                      y1 = (w0 & 4095) / 4, cycle = (s->other_high >> 20) & 3;
             if (cycle >= 2) {
                 x1++;
                 y1++;
+            }
+            if (s->clearing_depth || cycle == 3) {
+                /* These clears bypass the scissored geometry path. */
+                x0 = SDL_max(x0, s->scissor[0]);
+                y0 = SDL_max(y0, s->scissor[1]);
+                x1 = SDL_min(x1, s->scissor[2]);
+                y1 = SDL_min(y1, s->scissor[3]);
+                if (x0 >= x1 || y0 >= y1)
+                    return true;
             }
             if (s->clearing_depth) {
                 recomp_gles2_depth_surface(s, s->width * s->render_scale, s->height * s->render_scale)->clear = true;
@@ -509,9 +520,9 @@ static bool consume_rdp(RecompRDPGles2 *s, uint32_t w0, uint32_t w1) {
             }
             return true;
         }
-        case 0xea:
-        case 0xeb:
-        case 0xec:
+        case RDP_CMD_SET_KEY_GB:
+        case RDP_CMD_SET_KEY_R:
+        case RDP_CMD_SET_CONVERT:
             return true; /* Key/convert constants are unused by SM64 RGBA/IA materials. */
         default:
             return false;
@@ -652,7 +663,9 @@ static void draw_begin(RecompRDPGles2 *s) {
 size_t recomp_gles2_command_words(uint32_t w0) {
     w0 |= 0xc0000000u;
     unsigned op = w0 >> 24;
-    return op >= 0xc8 && op <= 0xcf ? recomp_rdp_triangle_words(w0) : (op == 0xe4 || op == 0xe5 ? 4 : 2);
+    if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z)
+        return recomp_rdp_triangle_words(w0);
+    return op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP ? 4 : 2;
 }
 
 void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size, const uint32_t *words, size_t count) {
@@ -674,7 +687,7 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
         uint32_t w1 = words[offset + 1];
         unsigned op = w0 >> 24;
         bool accepted = true;
-        if (op >= 0xc8 && op <= 0xcf) {
+        if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z) {
             uint32_t packet[RECOMP_RDP_TRIANGLE_WORDS];
             memcpy(packet, words + offset, length * sizeof(*packet));
             packet[0] = w0;
@@ -682,10 +695,11 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
         } else {
             /* RSP kernels often re-emit the current mode before geometry. A
              * redundant write must not split a batch with identical state. */
-            bool redundant = (op == 0xef && s->other_high == (w0 & 0xffffff) && s->other_low == w1) ||
-                             (op == 0xfc && s->mux0 == (w0 & 0xffffff) && s->mux1 == w1);
-            if (op == 0xe4 || op == 0xe5) {
-                texture_rectangle(s, w0, w1, words[offset + 2], words[offset + 3], op == 0xe5);
+            bool redundant =
+                (op == RDP_CMD_SET_OTHER_MODES && s->other_high == (w0 & 0xffffff) && s->other_low == w1) ||
+                (op == RDP_CMD_SET_COMBINE && s->mux0 == (w0 & 0xffffff) && s->mux1 == w1);
+            if (op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP) {
+                texture_rectangle(s, w0, w1, words[offset + 2], words[offset + 3], op == RDP_CMD_TEX_RECT_FLIP);
             } else if (!redundant)
                 accepted = consume_rdp(s, w0, w1);
         }

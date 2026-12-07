@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "rdp_commands.h"
 #include "timing.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -73,19 +74,20 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
         i += length;
         /* Only two-word state and DMA commands carry memory dependencies. */
         unsigned op = w0 >> 24;
-        if (op != 0xfd && op != 0xf5 && op != 0xff && op != 0xf0 && op != 0xf3 && op != 0xf4)
+        if (op != RDP_CMD_SET_TEXTURE_IMAGE && op != RDP_CMD_SET_TILE && op != RDP_CMD_SET_COLOR_IMAGE &&
+            op != RDP_CMD_LOAD_TLUT && op != RDP_CMD_LOAD_BLOCK && op != RDP_CMD_LOAD_TILE)
             continue;
         uint32_t w1 = words[i - 1];
         unsigned tile = (w1 >> 24) & 7;
-        if (op == 0xfd) {
+        if (op == RDP_CMD_SET_TEXTURE_IMAGE) {
             if (((w0 >> 21) & 7) == 1)
                 continue; /* The draw loop skips unsupported YUV texture images. */
             image = w1 & 0x03ffffff;
             width = (w0 & 4095) + 1;
             siz = (w0 >> 19) & 3;
-        } else if (op == 0xf5)
+        } else if (op == RDP_CMD_SET_TILE)
             tiles[tile] = (w0 >> 19) & 3;
-        else if (op == 0xff) {
+        else if (op == RDP_CMD_SET_COLOR_IMAGE) {
             if (((w0 >> 19) & 3) == 1) {
                 unsigned w = (w0 & 4095) + 1;
                 for (size_t k = 0; k < s->framebuffer_size_count; k++)
@@ -97,7 +99,7 @@ static void capture_inputs(RecompRDPGles2 *s, const uint32_t *words, size_t coun
 #ifndef __EMSCRIPTEN__
             /* GLideN64 hashes TLUT data starting at SETTIMG, independently
              * of the S/T offset used by the actual palette DMA below. */
-            if (s->rice && op == 0xf0) {
+            if (s->rice && op == RDP_CMD_LOAD_TLUT) {
                 unsigned colors = dma.width * dma.rows;
                 capture_pages(s, image, (colors < 256 ? colors : 256) * 2);
             }

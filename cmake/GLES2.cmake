@@ -1,7 +1,7 @@
 if(NOT TARGET SDL2::SDL2)
     find_package(SDL2 REQUIRED)
 endif()
-add_library(recomp_rdp STATIC backends/rdp_triangle.c include/rdp_triangle.h backends/hq2x.c include/hq2x.h)
+add_library(recomp_rdp STATIC backends/rdp_triangle.c include/rdp_triangle.h include/rdp_commands.h backends/hq2x.c include/hq2x.h)
 target_include_directories(recomp_rdp PUBLIC include)
 if(NOT WIN32)
     target_link_libraries(recomp_rdp PUBLIC m)

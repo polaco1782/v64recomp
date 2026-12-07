@@ -1,4 +1,5 @@
 #include "rdp_plugin.h"
+#include "rdp_commands.h"
 #include "renderer_input.h"
 #include "aligned_alloc.hpp"
 #include "context.hpp"
@@ -166,9 +167,9 @@ void destroy(void *opaque) {
 
 size_t packet_words(unsigned op) {
     constexpr size_t triangle_words[] = {8, 12, 24, 28, 24, 28, 40, 44};
-    if (op >= 0x08 && op <= 0x0f)
-        return triangle_words[op - 0x08];
-    return op == 0x24 || op == 0x25 ? 4 : 2;
+    if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z)
+        return triangle_words[op - RDP_CMD_TRI_FILL];
+    return op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP ? 4 : 2;
 }
 
 void submit(void *opaque, const uint32_t *words, size_t word_count, bool) {
@@ -180,7 +181,7 @@ void submit(void *opaque, const uint32_t *words, size_t word_count, bool) {
     if (word_count) {
         std::memcpy(s.staging.get(), s.rdram, s.ram_size);
         for (size_t offset = 0; offset < word_count;) {
-            const unsigned op = (words[offset] >> 24) & 0x3f;
+            const unsigned op = rdp_opcode(words[offset]);
             const size_t count = packet_words(op);
             if (count > word_count - offset) {
                 s.fail("truncated paraLLEl-RDP packet", static_cast<uint32_t>(offset * 4));
@@ -188,9 +189,9 @@ void submit(void *opaque, const uint32_t *words, size_t word_count, bool) {
             }
             // 0x01-0x04 are reserved on the N64 but are internal control
             // messages in paraLLEl-RDP. Never enqueue guest words as those.
-            if (op >= 0x08)
+            if (op >= RDP_CMD_TRI_FILL)
                 s.processor->enqueue_command(static_cast<unsigned>(count), words + offset);
-            s.full_sync |= op == 0x29;
+            s.full_sync |= op == RDP_CMD_FULL_SYNC;
             offset += count;
         }
         // idle waits for the command ring, Vulkan and the non-coherent
