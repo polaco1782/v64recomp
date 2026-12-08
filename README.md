@@ -283,7 +283,7 @@ keeps the detailed validation history and known gaps.
 | [Duke Nukem 64](games/duke-us/README.md) | `duke-us` | Menus and first-level gameplay. |
 | [Hexen](games/hexen-us/README.md) | `hexen-us` | Class selection and first-level fighter gameplay. |
 | [Nightmare Creatures](games/nightmare-us/README.md) | `nightmare-us` | Character selection and playable Chelsea. |
-| [Harbor Run 64](games/harbor-run-64/README.md) | `harbor-run-64` | Walk, drive and complete a delivery in the GTA 1 DOS demo’s Liberty City. |
+| [Harbor Run 64](games/harbor-run-64/README.md) | `harbor-run-64` | Walk among pedestrians, ride the bus or drive a delivery through Liberty City traffic. |
 | [Paper Mario (US)](games/paper-mario-us/README.md) | `paper-mario-us` | Creates and reloads a save. Mario can walk and jump in Peach's Castle after the opening journey through Toad Town. |
 | [Shadow Man](games/shadowman-us/README.md) | `shadowman-us` | Menus, movement and rendered level progression. |
 | [Turok: Dinosaur Hunter US v1.2](games/turok-us-v12/README.md) | `turok-us-v12` | Experimental; first-person gameplay and automap. |
@@ -460,15 +460,19 @@ external ROM. `--rom PATH` still loads and verifies an original ROM for comparis
 See [ROM content packaging](docs/rom-packaging.md) for supported layouts,
 removal reports and the limits of code stripping.
 
-To pack the final executable, install [UPX](https://upx.github.io/) and run:
+Install [UPX](https://upx.github.io/) and add `--upx` to a desktop Debug or
+Release build to create a compressed copy of the executable.
 
 ```sh
-cmake --build build/sm64-us-release --target pack -j 4
+python3 tools/build.py sm64-us --release --upx
 ```
 
-The `pack` target builds the game, then uses `upx --best --ultra-brute` and checks
+For an existing build tree, run `cmake --build build/sm64-us-release --target pack`.
+The `pack` target uses `upx --best --ultra-brute` and checks
 the packed file with `upx --test`. It writes `bin/packed/sm64-us` in the build
-directory and keeps the original executable. These maximum compression settings
+directory and keeps the original executable. To run the packed copy in place,
+pass the renderer plugin path, for example `--rdp ./build/sm64-us-release/bin/gles3.so`
+from the repository root on Linux. These maximum compression settings
 can take a long time. Packing is optional and works with every game, including
 embedded-ROM builds. CMake automatically finds UPX on `PATH` and caches its path
 globally for the build tree, preserving an explicitly configured path.

@@ -196,6 +196,8 @@ def main():
                         help='build desktop with RDP plugins (--gles is a compatibility alias)')
     target.add_argument('--wasm', dest='target', action='store_const', const='wasm',
                         help='build browser WebAssembly with built-in WebGL 2')
+    parser.add_argument('--upx', action='store_true',
+                        help='pack a copy of the desktop executable into bin/packed with UPX')
     parallel = parser.add_mutually_exclusive_group()
     parallel.add_argument('--without-parallel-rdp', action='store_true', help='skip the Vulkan plugin (offline build)')
     parallel.add_argument('--parallel-rdp-source', metavar='DIR', help='reuse a recursive paraLLEl-RDP checkout')
@@ -205,8 +207,11 @@ def main():
     parser.set_defaults(mode='Release', target='desktop')
     args = parser.parse_args()
     variant = ('wasm-' if args.target == 'wasm' else '') + args.mode.lower()
+    game_dir = ROOT / 'build' / f'{args.game}-{variant}'
     env = dict(os.environ, V64_BUILD_SUFFIX='-' + variant, CMAKE_BUILD_TYPE=args.mode)
     if args.target == 'wasm':
+        if args.upx:
+            parser.error('--upx is only supported for desktop builds')
         if args.rt64_source:
             parser.error('--rt64-source is only supported for desktop builds')
         try:
@@ -217,17 +222,19 @@ def main():
     print(f'{args.game} {args.mode} ({args.target}) -> build/{args.game}-{variant}', flush=True)
     try:
         run_checked(['cmake', '--workflow', '--preset', args.game], env=env)
+        if args.target == 'desktop':
+            try:
+                install_desktop_plugins(game_dir, args, env)
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                print(f'RDP plugin installation failed: {error}\n'
+                      'See docs/rdp-plugins.md for source and build options.', file=sys.stderr)
+                return 1
+        if args.upx:
+            run_checked(['cmake', '--build', str(game_dir), '--target', 'pack'], env=env)
     except subprocess.CalledProcessError as error:
         return error.returncode
     except OSError as error:
         parser.error(str(error))
-    if args.target == 'desktop':
-        try:
-            install_desktop_plugins(ROOT / 'build' / f'{args.game}-{variant}', args, env)
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            print(f'RDP plugin installation failed: {error}\n'
-                  'See docs/rdp-plugins.md for source and build options.', file=sys.stderr)
-            return 1
     return 0
 
 

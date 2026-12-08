@@ -1,0 +1,10 @@
+# Cross ahead of the waiting bus, then follow the pavement to its blue sign.
+4 32768 0 70
+70 32768 70 0
+120 32768 0 -70
+150 0 0 0
+156 16384 0 0
+162 0 0 0
+# Request the North Stop after the bus has pulled away.
+420 16384 0 0
+424 0 0 0

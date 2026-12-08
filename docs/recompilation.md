@@ -248,21 +248,23 @@ RAM available through the table.
 Floating-point helpers preserve guest rounding and register behavior.
 See [floating point](fpu.md) for details.
 
-On little-endian Release builds, consecutive loads and stores with stable
-base registers can share page lookups. For each base, the emitter looks up
-the backing pointer and checks that every access is naturally aligned and fits
-in the same 4 KiB page. It then uses offsets within that page in guest
-instruction order, including when buffers overlap. A missing page or a span
-that crosses a page boundary sends the group through the normal per-access
-helpers. Debug checks and traces each access.
+The emitter writes each load or store in a group once, in guest instruction
+order. Each base register has a span containing its lowest guest address and
+an optional RAM page pointer. Little-endian Release builds look up each page
+once when all accesses for that base are naturally aligned and fit in one
+4 KiB page. If every span has a page, the instructions use offsets into
+those pages. If any span misses, the whole group resolves each access as it
+executes, so a pager or device can change the next access's mapping. Debug
+and other host byte orders always use per-access resolution. Debug also
+records the guest PC at each instruction.
 
 Groups contain 4–16 consecutive memory instructions, with at least two accesses
 per base on average and a maximum 256-byte span per base. Calls, arithmetic,
 branches, delay slots, relocated operands, checked continuations, instruction
 gaps and interior entry points split groups. A group cannot modify any of its
 base registers. Live-resume bodies keep their original helpers because every
-instruction can be an entry point. These limits bound duplicated fallback code
-and avoid carrying an address proof across changes to registers or mappings.
+instruction can be an entry point. These limits keep the page checks local
+to instructions with stable registers and mappings.
 See [GoldenEye timing results](profiling.md#goldeneye-address-specialization-timing-2026-11-04).
 
 ### 4. Connect the compiled game to native services

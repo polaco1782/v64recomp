@@ -318,6 +318,14 @@ The ranked `object_callback_groups` connect constant pointer stores with indirec
 calls loading the same object-field offset. Review the constructor, object
 identity (including embedded subobjects), consumer and full target bodies
 together. Equal offsets in unrelated structures are only a search hint.
+`analyze.py candidates` follows ordinary and branch-likely null checks before
+a `jalr`. On the non-null path a `beql` skips its delay slot. When paths
+converge, the report retains each field load PC if the base register and field
+offset agree across the incoming paths. For indexed
+callbacks, the report follows straight-line shift/add/shift arithmetic such as
+`((index << 2) + index) << 2` to identify a 20-byte record stride. Verify the
+selector's bounds independently before declaring a checked `function_tables`
+entry. The scan can continue into adjacent data past the last reachable row.
 `summary.json` also lists calls that still rely on runtime registered targets;
 zero translation errors does not establish complete callback coverage.
 

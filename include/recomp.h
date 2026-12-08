@@ -529,6 +529,47 @@ static inline void recomp_store64(Runtime *rt, uint32_t address, uint64_t value)
     recomp_store(rt, address, value, 8);
 }
 
+/* Consecutive accesses sharing a base. A NULL page resolves each guest address at the time of access. */
+typedef struct RecompRamSpan {
+    uint32_t address;
+    uint8_t *page;
+} RecompRamSpan;
+
+static inline RecompRamSpan recomp_ram_span(const Runtime *rt, uint32_t address, unsigned bytes, unsigned alignment,
+                                            unsigned residue) {
+    RecompRamSpan span = {address, NULL};
+#if RECOMP_LITTLE_ENDIAN_HOST && !defined(RECOMP_DEBUG)
+    uint32_t offset = address & (RECOMP_RAM_PAGE_SIZE - 1);
+    /* The emitter uses the lowest address in the span, which can precede the widest aligned operand. */
+    if (bytes <= RECOMP_RAM_PAGE_SIZE - offset && (address & (alignment - 1)) == residue)
+        span.page = recomp_ram_page(rt, address);
+#else
+    (void)rt;
+    (void)bytes;
+    (void)alignment;
+    (void)residue;
+#endif
+    return span;
+}
+
+#define RECOMP_SPAN_ACCESSORS(bits, type)                                                                              \
+    static inline type recomp_span_load##bits(Runtime *rt, RecompRamSpan span, uint32_t offset) {                      \
+        if (span.page)                                                                                                 \
+            return recomp_ram_load##bits(span.page, (span.address & (RECOMP_RAM_PAGE_SIZE - 1)) + offset);             \
+        return recomp_load##bits(rt, span.address + offset);                                                           \
+    }                                                                                                                  \
+    static inline void recomp_span_store##bits(Runtime *rt, RecompRamSpan span, uint32_t offset, type value) {         \
+        if (span.page)                                                                                                 \
+            recomp_ram_store##bits(span.page, (span.address & (RECOMP_RAM_PAGE_SIZE - 1)) + offset, value);            \
+        else                                                                                                           \
+            recomp_store##bits(rt, span.address + offset, value);                                                      \
+    }
+RECOMP_SPAN_ACCESSORS(8, uint8_t)
+RECOMP_SPAN_ACCESSORS(16, uint16_t)
+RECOMP_SPAN_ACCESSORS(32, uint32_t)
+RECOMP_SPAN_ACCESSORS(64, uint64_t)
+#undef RECOMP_SPAN_ACCESSORS
+
 void recomp_copy_ram(Runtime *, uint32_t dest, uint32_t src, uint32_t bytes, bool backward);
 void recomp_fill_ram(Runtime *, uint32_t dest, uint8_t value, uint32_t bytes);
 void recomp_copy_to_ram(Runtime *, uint32_t, const uint8_t *, size_t);

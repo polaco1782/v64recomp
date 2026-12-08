@@ -19,7 +19,7 @@ from discover import infer_local_switch
 from emit import constant_condition, decode, target
 from analysis.export_analysis_rom import load_analysis_rom
 from generate_game import GAMES
-from metadata_candidates import (indexed_call_tables, indirect_field_calls, materialized_entries,
+from metadata_candidates import (indexed_call_tables, materialized_entries,
                                  section_pages, shared_entry_slots, visible_shared_slots)
 from sdk_signatures import matching_sdk_bodies, sdk_address_references, sdk_jal_references, signature_index
 from symbol_database import load_database
@@ -333,10 +333,9 @@ def inspect_candidates(rom: bytes, metadata: dict, *, include_registered=False,
             # Replaced original bodies are not active callback producers.
             if function.get('origin') in ('native-replacement','unsupported-boundary'):
                 continue
-            table_uses.extend(dict(use, section=function['section'], function=function['name'])
-                              for use in indexed_call_tables(rom, function))
-            field_uses.extend(dict(use,section=function['section'],function=function['name'])
-                              for use in indirect_field_calls(rom,function))
+            for use in indexed_call_tables(rom, function, include_fields=True):
+                uses = field_uses if 'field_offset' in use else table_uses
+                uses.append(dict(use, section=function['section'], function=function['name']))
             if include_registered:
                 for pc in function['instruction_addresses']:
                     offset = function['rom_offset']+pc-function['vram']

@@ -8,7 +8,7 @@ from collections import deque
 import hashlib
 import struct
 
-from emit import constant_condition, decode, decode_function, target
+from emit import LINK_BRANCHES, constant_condition, decode, decode_function, target
 
 STORE_BYTES = {'sb':1,'sh':2,'sw':4,'sd':8,'swl':4,'swr':4,'sdl':8,'sdr':8,
                'swc1':4,'sdc1':8,'sc':4,'scd':8}
@@ -55,34 +55,22 @@ def shared_entry_slots(rom: bytes, functions: list[dict]) -> set[tuple[int,int]]
     return slots
 
 
-def indirect_field_calls(rom: bytes, function: dict) -> list[dict]:
-    """Report local object-field loads consumed by JALR, without guessing types.
-
-    Matching field offsets in unrelated objects do not establish an ABI. These
-    sites only group stored-pointer candidates for a shared manual review.
-    """
-    result = []
-    for run in owned_ranges(function):
-        instructions = decode(rom[run['rom_offset']:run['rom_offset']+run['size']],run['vram'])
-        for n,i in enumerate(instructions):
-            if i.opcode != 'jalr':
-                continue
-            register = i.rs
-            for previous in reversed(instructions[max(0,n-8):n]):
-                if previous.delay:
-                    # A null check may skip this call without changing the
-                    # loaded pointer on its fallthrough path. Other transfers
-                    # still end the local provenance search.
-                    if not (previous.opcode == 'beq' and
-                            {previous.rs,previous.rt} == {0,register} and target(previous) >= i.pc + 8):
-                        break
-                if not previous.gpr_write_mask & (1<<register):
-                    continue
-                if previous.opcode == 'lw' and previous.rs != 29 and previous.immediate >= 0:
-                    result.append(dict(pc=i.pc,expected_word=i.word,load_pc=previous.pc,
-                                       field_offset=previous.immediate,base_register=previous.rs))
-                break
-    return result
+def control_entries(function, instructions):
+    """Places a local proof cannot assume fallthrough from the preceding word."""
+    entries = {function['vram']}
+    for i in instructions:
+        if i.delay and i.opcode not in ('jr', 'jalr'):
+            entries.add(target(i))
+        if i.opcode in ('jal', 'jalr') or i.opcode in LINK_BRANCHES:
+            entries.add(i.pc + 8)
+    for t in function.get('indirect_transfers', []):
+        if t['kind'] == 'jump':
+            entries.update(t['targets'])
+    for t in [*function.get('fallthrough_transfers', []), *function.get('tail_call_continuations', [])]:
+        entries.add(t['pc'] + 4)
+        if 'resume_pc' in t:
+            entries.add(t['resume_pc'])
+    return entries
 
 
 def counted_record_calls(rom: bytes, function: dict):
@@ -310,21 +298,25 @@ def indirect_parameter_uses(rom: bytes, function: dict, preserves_stack=None, ca
     return {r:[sites[pc] for pc in sorted(sites)] for r,sites in uses.items()}
 
 
-def indexed_call_tables(rom: bytes, function: dict, *, fixed_slots=False, bounded=False) -> list[dict]:
-    """Find owned LW -> JALR flows through constant-base, scaled-index arrays.
+def indexed_call_tables(rom: bytes, function: dict, *, fixed_slots=False, bounded=False,
+                        include_fields=False) -> list[dict]:
+    """Find owned LW -> JALR flows through indexed tables, globals or object fields.
 
     This proves an address expression, not table bounds or immutable contents.
     At joins keep only agreeing expressions; calls kill volatile registers.
     Collect uses after convergence so an optimistic early path cannot survive
     a conflicting predecessor. Delay slots cannot change an already read target.
     """
-    if (fixed_slots or bounded) and (function.get('fallthrough_transfers') or function.get('tail_call_continuations')
-                                     or function.get('tail_continuations')):
-        return []
+    if (function.get('fallthrough_transfers') or function.get('tail_call_continuations')
+            or function.get('tail_continuations')):
+        if fixed_slots or bounded:
+            return []
+        include_fields = False  # The dataflow below only follows ordinary continuations.
     instructions = {i.pc: i for i in decode_function(rom, function)}
     if not any(i.opcode == 'jalr' for i in instructions.values()):
         return []
     transfers = {t['pc']: t for t in function.get('indirect_transfers', [])}
+    entries = control_entries(function, instructions.values())
     # Expressions: constant(value), indexed(base, stride), loaded(base, load_pc, stride).
     # Scaling an unknown integer does not establish a selector bound.
     initial = (('constant', 0),) + (None,) * 31
@@ -373,28 +365,62 @@ def indexed_call_tables(rom: bytes, function: dict, *, fixed_slots=False, bounde
             if right and right[0] == 'constant':
                 value = ('constant', (right[1] << i.shift) & 0xffffffff)
             elif 2 <= i.shift <= 5:
+                stride = 1 << i.shift
                 bound = right[1:] if right and right[0] == 'selector' else ()
-                value = ('indexed', 0, 1 << i.shift, *bound)
+                # For example, ((index << 2) + index) << 2 visits 20-byte
+                # records. Follow the same original register in both terms.
+                first, combine = instructions.get(i.pc - 8), instructions.get(i.pc - 4)
+                before = instructions.get(i.pc - 12)
+                if (first and combine and i.pc not in entries and combine.pc not in entries
+                        and not (before and before.delay)
+                        and first.opcode == 'sll' and 1 <= first.shift <= 5
+                        and first.rd and first.rt and first.rd != first.rt
+                        and combine.opcode == 'addu' and combine.rd == i.rt and i.rt
+                        and {combine.rs, combine.rt} == {first.rd, first.rt}):
+                    stride *= (1 << first.shift) + 1
+                    # The expression proves a stride. Only an independently
+                    # established bound on its original selector proves rows.
+                    selector = state[first.rt] if combine.rd != first.rt else None
+                    bound = selector[1:] if selector and selector[0] == 'selector' else ()
+                value = ('indexed', 0, stride, *bound)
             elif i.shift == 0:
                 value = right
-        elif i.opcode == 'lw' and left:
-            if fixed_slots and left[0] == 'constant':
+        elif i.opcode == 'lw':
+            if fixed_slots and left and left[0] == 'constant':
                 value = ('fixed', (left[1] + i.immediate) & 0xffffffff, frozenset({i.pc}))
-            elif left[0] == 'indexed' and (not fixed_slots or bounded and len(left) == 5):
+            elif left and left[0] == 'indexed' and (not fixed_slots or bounded and len(left) == 5):
                 value = ('loaded', (left[1] + i.immediate) & 0xffffffff, i.pc, *left[2:])
-            if value and value[1] % 4:
+            elif include_fields and i.rs not in (0, 29) and i.immediate >= 0:
+                # Retain matching field loads from separate predecessors, including
+                # taken likely slots. A field offset alone does not identify an object.
+                value = ('field', i.immediate, i.rs, frozenset({i.pc}))
+            if value and value[0] != 'field' and value[1] % 4:
                 value = None
         if destination and value is not None:
             result[destination] = value
         result[0] = ('constant', 0)
         return tuple(result)
 
+    def as_field(value):
+        if value and value[0] == 'field':
+            return value
+        if value and value[0] == 'loaded':
+            load = instructions[value[2]]
+            if load.rs not in (0, 29) and load.immediate >= 0:
+                return ('field', load.immediate, load.rs, frozenset({load.pc}))
+        return None
+
     def agree(a, b):
         if a == b:
             return a
-        # Separate branches may load the same global at different PCs.
-        if fixed_slots and a and b and a[0] == b[0] == 'fixed' and a[1] == b[1]:
-            return ('fixed', a[1], a[2] | b[2])
+        if a and b and a[0] == 'fixed' and a[:-1] == b[:-1]:
+            return (*a[:-1], a[-1] | b[-1])
+        # A loop can index the first record from a known table and advance
+        # a pointer for later iterations. Only the field then agrees.
+        if include_fields:
+            a, b = as_field(a), as_field(b)
+            if a and b and a[:-1] == b[:-1]:
+                return (*a[:-1], a[-1] | b[-1])
         return None
 
     def enqueue(pc, state):
@@ -419,9 +445,14 @@ def indexed_call_tables(rom: bytes, function: dict, *, fixed_slots=False, bounde
         if slot is None or slot.delay or not slot.supported:
             continue
         delayed = advance(slot, after)
-        if i.opcode in ('jal', 'jalr', 'bltzal', 'bgezal', 'bltzall', 'bgezall'):
-            enqueue(pc + 8, tuple(v if r in (0, *range(16, 24), 28, 29, 30) else None
-                                  for r, v in enumerate(delayed)))
+        if i.opcode in ('jal', 'jalr') or i.opcode in LINK_BRANCHES:
+            taken = constant_condition(i) if i.opcode in LINK_BRANCHES else True
+            if taken is not False:
+                enqueue(pc + 8, tuple(v if r in (0, *range(16, 24), 28, 29, 30) else None
+                                      for r, v in enumerate(delayed)))
+            if taken is not True:
+                # An untaken link still writes RA; a likely link annuls its slot.
+                enqueue(pc + 8, after if i.likely else delayed)
         elif i.opcode == 'jr':
             checked = transfers.get(pc)
             if checked and checked['kind'] == 'jump':
@@ -449,6 +480,10 @@ def indexed_call_tables(rom: bytes, function: dict, *, fixed_slots=False, bounde
             if len(value) == 6:
                 site.update(table_count=value[4], selector_pc=value[5])
             uses.append(site)
+        if include_fields and (field := as_field(value)):
+            loads = sorted(field[3])
+            uses.append(dict(pc=pc, expected_word=i.word, field_offset=field[1], base_register=field[2],
+                             load_pc=loads[0], load_pcs=loads))
     return uses
 
 

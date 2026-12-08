@@ -70,20 +70,30 @@ static void prepare_call(Runtime *rt, uint32_t address) {
     }
 }
 
+static bool image_contains(size_t n, uint32_t address) {
+    return address >= banjo_images[n].address && address - banjo_images[n].address < banjo_images[n].size;
+}
+
 static uint32_t activate_image(Runtime *rt, uint32_t address) {
-    bool needs_image = false;
-    for (size_t n = 0; n < sizeof(banjo_images) / sizeof(banjo_images[0]); n++) {
-        if (address < banjo_images[n].address || address - banjo_images[n].address >= banjo_images[n].size)
+    const size_t count = sizeof(banjo_images) / sizeof(banjo_images[0]);
+    size_t first = count;
+    /* Level images share a slot. Consult all loaded sections before hashing any
+     * candidates, including those listed ahead of the active level. */
+    for (size_t n = 0; n < count; n++) {
+        if (!image_contains(n, address))
             continue;
         if (rt->section_loaded[banjo_images[n].section])
             return address;
-        needs_image = true;
-        if (matches_image(rt, n)) {
+        if (first == count)
+            first = n;
+    }
+    for (size_t n = first; n < count; n++) {
+        if (image_contains(n, address) && matches_image(rt, n)) {
             rt->section_loaded[banjo_images[n].section] = true;
             return address;
         }
     }
-    recomp_game_require(!needs_image, "Banjo loaded image differs from compiled overlay", address);
+    recomp_game_require(first == count, "Banjo loaded image differs from compiled overlay", address);
     return address;
 }
 

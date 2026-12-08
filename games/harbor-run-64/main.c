@@ -79,7 +79,7 @@ int main(int argc, char **argv) {
     recomp_ai_write_rate(&rt, 0x04500014, 15);
     renderer = recomp_renderer_create_named(&rt, options.data, "Harbor Run 64");
     recomp_game_require(renderer != NULL, "renderer init failed", 0);
-    static const RecompFramebufferSize extent = {320, 240};
+    static const RecompFramebufferSize extent = {640, 480};
     recomp_renderer_set_framebuffer_sizes(renderer, &extent, 1);
     recomp_renderer_set_ram_scanout(renderer);
     RecompAudioConfig config = {.playback = !options.mute, .output_enabled = true};

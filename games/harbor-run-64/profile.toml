@@ -1,8 +1,8 @@
 [game]
 name = "Harbor Run 64 (NTSC)"
 rom = "../../local/harbor-run-64.z64"
-rom_size = 2097152
-rom_sha1 = "19869855f69750ead410934c32dafd26cf9df549"
+rom_size = 4194304
+rom_sha1 = "42d0cd9107575253d7a74223b680fcdb864a2598"
 ram_size = 0x400000
 entry_symbol = "entry_point"
 code_sections = [".text"]
@@ -10,23 +10,52 @@ boot_sections = [".text"]
 
 # Resident code and roots come from the cartridge link map.
 [discovery]
-regions = [{name = ".text", vram = 0x80000400, rom_offset = 0x1000, size = 0x31f4}]
+regions = [{name = ".text", vram = 0x80000400, rom_offset = 0x1000, size = 0x74a4}]
 roots = [
   {name = "read_controller", vram = 0x80000460},
-  {name = "hr_sin", vram = 0x800006d0},
-  {name = "hr_cos", vram = 0x8000079c},
-  {name = "game_loop", vram = 0x80000874},
-  {name = "tyre", vram = 0x80002bf4},
-  {name = "sprite", vram = 0x80002e34},
-  {name = "phys_add_force_at_point", vram = 0x80003190},
-  {name = "phys_integrate", vram = 0x800032dc},
-  {name = "phys_point_velocity", vram = 0x80003430},
+  {name = "hr_sin", vram = 0x800007f0},
+  {name = "hr_cos", vram = 0x800008bc},
+  {name = "city_vehicle_near", vram = 0x80000994},
+  {name = "city_rect", vram = 0x800009fc},
+  {name = "city_sprite", vram = 0x80000b44},
+  {name = "game_loop", vram = 0x800010dc},
+  {name = "tyre", vram = 0x80003150},
+  {name = "label", vram = 0x80003390},
+  {name = "draw_buildings", vram = 0x80003640},
+  {name = "project_axis", vram = 0x80003ef4},
+  {name = "wall", vram = 0x80004128},
+  {name = "traffic_occupied", vram = 0x80004570},
+  {name = "traffic_reset", vram = 0x80004658},
+  {name = "traffic_update", vram = 0x800046bc},
+  {name = "choose_exit", vram = 0x80005604},
+  {name = "traffic_draw", vram = 0x80005878},
+  {name = "pedestrians_reset", vram = 0x80005960},
+  {name = "spawn", vram = 0x80005bec},
+  {name = "pedestrians_tick", vram = 0x80005f3c},
+  {name = "pedestrians_draw", vram = 0x80006390},
+  {name = "choose_path", vram = 0x8000647c},
+  {name = "transit_reset", vram = 0x80006760},
+  {name = "transit_near", vram = 0x80006804},
+  {name = "transit_clearance_squared", vram = 0x8000690c},
+  {name = "transit_tick", vram = 0x80006bd4},
+  {name = "transit_at_stop", vram = 0x80006fdc},
+  {name = "transit_exit_requested", vram = 0x8000700c},
+  {name = "transit_passenger", vram = 0x80007038},
+  {name = "transit_can_board", vram = 0x80007064},
+  {name = "transit_board", vram = 0x800070e0},
+  {name = "transit_request_exit", vram = 0x80007168},
+  {name = "transit_stop_name", vram = 0x800071b4},
+  {name = "transit_passenger_position", vram = 0x80007218},
+  {name = "transit_draw", vram = 0x80007298},
+  {name = "phys_add_force_at_point", vram = 0x80007440},
+  {name = "phys_integrate", vram = 0x8000758c},
+  {name = "phys_point_velocity", vram = 0x800076e0},
 ]
 
 [bootstrap]
 initial_load_address = 0x80000400
 initial_rom_offset = 0x1000
-initial_load_size = 0x1278b8
+initial_load_size = 0x22c9c8
 # Synthetic scheduler control blocks occupy unused high RAM.
 thread_tail = 0x803f0000
 thread_object = 0x803f0100
@@ -35,25 +64,32 @@ thread_stack = 0x803ff000
 # VI retrace and AI DMA handoff. The game, rasterizer, mixer and SI calls translate.
 [[hooks]]
 symbol = "exchange_frame"
-vram = 0x80000548
+vram = 0x80000558
 kind = "replace_function"
 handler = "harbor_exchange_frame"
 expected_words = [
-  0x27bdffe8, 0xafbf0014, 0xafbe0010, 0xafb2000c, 0xafb10008, 0xafb00004, 0x03a0f025, 0x3c028012,
-  0x90417cc0, 0x14200033, 0x00000000, 0x8c810008, 0x3c03a440, 0x34660008, 0xacc10000, 0x3461000c,
-  0x8c86000c, 0xac260000, 0x34610014, 0x8c860014, 0x3c07a450, 0xac260000, 0x34610020, 0x3466001c,
-  0x34680018, 0x34e90008, 0x34ea0014, 0x34e70010, 0x346b0004, 0x346c0034, 0x346d0030, 0x346e002c,
-  0x346f0028, 0x34780024, 0x24190001, 0x2410000f, 0x241107eb, 0x8c920018, 0xad120000, 0x8c88001c,
-  0xacc80000, 0x8c860020, 0xac260000, 0x8c810024, 0xaf010000, 0x8c810028, 0xade10000, 0x8c81002c,
-  0xadc10000, 0x8c810030, 0xada10000, 0x8c810034, 0xad810000, 0x8c810004, 0xad610000, 0x8c810000,
-  0xac610000, 0xacf10000, 0xad500000, 0xad390000, 0xa0597cc0, 0x3c01a440, 0x34220010, 0x8c410000,
-  0x30210200, 0x1420fffd, 0x00000000, 0x3c01a440, 0x34220010, 0x8c410000, 0x30210200, 0x1020fffd,
-  0x00000000, 0x8c810004, 0x3c02a440, 0x34420004, 0xac410000, 0x3c01a450, 0x3422000c, 0x8c410000,
-  0x0420fffe, 0x00000000, 0x3c011fff, 0x3421ffff, 0x00a10824, 0x3c02a450, 0xac410000, 0x34410004,
-  0x24020640, 0xac220000, 0x03c0e825, 0x8fb00004, 0x8fb10008, 0x8fb2000c, 0x8fbe0010, 0x8fbf0014,
-  0x03e00008, 0x27bd0018,
+  0x27bdffc8, 0xafbf0034, 0xafbe0030, 0xafb6002c, 0xafb50028, 0xafb40024, 0xafb30020, 0xafb2001c,
+  0xafb10018, 0xafb00014, 0x03a0f025, 0x00a08025, 0x3c028023, 0x8c41cdd0, 0x8c830004, 0x1023000b,
+  0x00808825, 0x3c017fff, 0x3423fff0, 0x3c048000, 0x34851ff0, 0xbc810000, 0x24630010, 0x0065082b,
+  0x1420fffc, 0x24840010, 0x0000000f, 0x8c41cdd0, 0x1420005f, 0x00000000, 0x3c018000, 0x24227908,
+  0x3c018000, 0x242378b0, 0x1062001b, 0x00000000, 0x3c01a000, 0x34250180, 0x00a02025, 0x8c610000,
+  0xaca10000, 0x24840004, 0x24630004, 0x1462fffb, 0x24a50004, 0x3c019fff, 0x3421ffff, 0x00811024,
+  0x3c038000, 0x34610181, 0x0041202b, 0x0000000f, 0x1480000a, 0x00000000, 0x34630180, 0xbc700000,
+  0x24630020, 0x0062082b, 0x1420fffc, 0x00000000, 0x08000195, 0x00000000, 0x0000000f, 0x8e210004,
+  0x3c028023, 0xac41cdd0, 0x3c01a440, 0x34220008, 0x8e230008, 0xac430000, 0x3422000c, 0x8e23000c,
+  0x3c05a450, 0x3c06a430, 0x3c042000, 0xac430000, 0x3422001c, 0x34230018, 0x34270014, 0x34840401,
+  0x34c6000c, 0x34280010, 0x34a90008, 0x34aa0014, 0x34a50010, 0x342b0004, 0x342c0034, 0x342d0030,
+  0x342e002c, 0x342f0028, 0x34380024, 0x34390020, 0x24120595, 0x24130001, 0x2414000f, 0x241507eb,
+  0x8e360014, 0xacf60000, 0x8e270018, 0xac670000, 0x8e23001c, 0xac430000, 0x8e220020, 0xaf220000,
+  0x8e220024, 0xaf020000, 0x8e220028, 0xade20000, 0x8e22002c, 0xadc20000, 0x8e220030, 0xada20000,
+  0x8e220034, 0xad820000, 0x8e220004, 0xad620000, 0x8e220000, 0xac220000, 0xacb50000, 0xad540000,
+  0xad330000, 0xad000000, 0x0c000113, 0xacd20000, 0x3c01a440, 0x34220010, 0x8c410000, 0x30210200,
+  0x1420fffd, 0x00000000, 0x3c01a440, 0x34220010, 0x8c410000, 0x30210200, 0x1020fffd, 0x00000000,
+  0x8e210004, 0x3c028023, 0xac41cdd0, 0x3c01a450, 0x3422000c, 0x8c410000, 0x0420fffe, 0x00000000,
+  0x3c011fff, 0x3421ffff, 0x02010824, 0x3c02a450, 0xac410000, 0x34410004, 0x24020640, 0xac220000,
+  0x03c0e825, 0x8fb00014, 0x8fb10018, 0x8fb2001c, 0x8fb30020, 0x8fb40024, 0x8fb50028, 0x8fb6002c,
+  0x8fbe0030, 0x8fbf0034, 0x03e00008, 0x27bd0038,
 ]
-
 # Five-word cartridge leaf that writes a0 to CP0 Status and returns.
 [[hooks]]
 symbol = "cart_set_status"

@@ -223,6 +223,12 @@ void recomp_gles2_prepare_blit(RecompRDPGles2 *s, GLuint framebuffer, SDL_Rect v
     s->textures_dirty = true;
 }
 
+/* VI_CTRL AA_MODE 3 bypasses both antialiasing and pixel resampling. A
+ * software framebuffer in this mode already contains the final pixel art. */
+static bool point_scanout(const RecompRDPGles2 *s, const Surface *source) {
+    return source == &s->cpu_image && (s->present_vi.status & 0x300u) == 0x300u;
+}
+
 void recomp_gles2_blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint texture, GLuint framebuffer, int x,
                                int y, int width, int height, bool color_correct) {
     recomp_gles2_prepare_blit(s, framebuffer, (SDL_Rect){x, y, width, height});
@@ -254,7 +260,7 @@ void recomp_gles2_blit_texture(RecompRDPGles2 *s, const Surface *source, GLuint 
         s->gl.Uniform1i(s->blit_occlusion, show && s->show_occlusion);
     }
     s->gl.Uniform1f(s->blit_gamma, color_correct ? s->color_gamma : 1.0f);
-    s->gl.Uniform1f(s->blit_aa, color_correct && s->antialias ? 1.0f : 0.0f);
+    s->gl.Uniform1f(s->blit_aa, color_correct && s->antialias && !point_scanout(s, source) ? 1.0f : 0.0f);
     s->gl.Uniform2f(s->blit_pixel, 1.0f / (float)source->width, 1.0f / (float)source->height);
     s->gl.ActiveTexture(GL_TEXTURE0);
     s->gl.BindTexture(GL_TEXTURE_2D, texture);
@@ -443,6 +449,9 @@ static Surface *display_image(RecompRDPGles2 *s) {
         }
     s->gl.ActiveTexture(GL_TEXTURE0);
     s->gl.BindTexture(GL_TEXTURE_2D, image->texture);
+    GLint filter = point_scanout(s, image) ? GL_NEAREST : GL_LINEAR;
+    s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     s->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     s->textures_dirty = true;
     free(pixels);
@@ -648,7 +657,7 @@ bool recomp_rdp_gles2_capture(RecompRDPGles2 *s, const char *path) {
     recomp_gles2_flush(s);
     Surface *f = s->interpolation && s->last_display ? s->last_display : display_image(s);
     unsigned width = f->width, height = f->height;
-    if (s->view_mode != VIEW_FINAL || s->color_gamma != 1.0f || s->antialias ||
+    if (s->view_mode != VIEW_FINAL || s->color_gamma != 1.0f || (s->antialias && !point_scanout(s, f)) ||
         ((f->reflection_serial || s->show_reflections || s->show_occlusion || s->show_torches) && f->scene_depth)) {
         if (s->capture.valid && (s->capture.width != width || s->capture.height != height))
             recomp_gles2_destroy_surface(s, &s->capture);

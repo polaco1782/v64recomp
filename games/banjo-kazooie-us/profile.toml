@@ -101,6 +101,19 @@ registered_direct_calls = [
   {section = ".core2", pc = 0x802c384c, expected_word = 0x0c0e18fc, target = 0x803863f0},
 ]
 function_tables = [
+  # 0x80322fe4 selects by loaded overlay ID, walking 0x18-byte records up to
+  # the zero ID at 0x8036e400. It copies the five methods to 0x80383354..64.
+  {section = ".core2", pc = 0x80322f44, expected_word = 0x0040f809, table_vram = 0x8036e2f8, count = 11, stride = 24, field_offset = 4, sha256 = "3959007e1be1228c530c1ec29220c00bb36aa9862962bfd1582e073fc8da6b48"},
+  {section = ".core2", pc = 0x803230e0, expected_word = 0x0040f809, table_vram = 0x8036e2f8, count = 11, stride = 24, field_offset = 8, sha256 = "3959007e1be1228c530c1ec29220c00bb36aa9862962bfd1582e073fc8da6b48"},
+  {section = ".core2", pc = 0x80322f04, expected_word = 0x0040f809, table_vram = 0x8036e2f8, count = 11, stride = 24, field_offset = 12, sha256 = "3959007e1be1228c530c1ec29220c00bb36aa9862962bfd1582e073fc8da6b48"},
+  {section = ".core2", pc = 0x80322e7c, expected_word = 0x0040f809, table_vram = 0x8036e2f8, count = 11, stride = 24, field_offset = 16, sha256 = "3959007e1be1228c530c1ec29220c00bb36aa9862962bfd1582e073fc8da6b48"},
+  {section = ".core2", pc = 0x803230b0, expected_word = 0x0040f809, table_vram = 0x8036e2f8, count = 11, stride = 24, field_offset = 20, sha256 = "3959007e1be1228c530c1ec29220c00bb36aa9862962bfd1582e073fc8da6b48"},
+  # 0x802ae370 returns a matching index or zero. The zero ID at 0x80364b94
+  # terminates the five 20-byte records; the final callback column is nullable.
+  {section = ".core2", pc = 0x802ae3f8, expected_word = 0x0320f809, table_vram = 0x80364b30, count = 5, stride = 20, field_offset = 4, sha256 = "2348c2005a05e938e925c48267478d79ab2dacaf38aaaf1be990320e02793bb7"},
+  {section = ".core2", pc = 0x802ae438, expected_word = 0x0320f809, table_vram = 0x80364b30, count = 5, stride = 20, field_offset = 8, sha256 = "2348c2005a05e938e925c48267478d79ab2dacaf38aaaf1be990320e02793bb7"},
+  {section = ".core2", pc = 0x802ae478, expected_word = 0x0320f809, table_vram = 0x80364b30, count = 5, stride = 20, field_offset = 12, sha256 = "2348c2005a05e938e925c48267478d79ab2dacaf38aaaf1be990320e02793bb7"},
+  {section = ".core2", pc = 0x802ae4c0, expected_word = 0x0060f809, table_vram = 0x80364b30, count = 5, stride = 20, field_offset = 16, nullable = true, sha256 = "2348c2005a05e938e925c48267478d79ab2dacaf38aaaf1be990320e02793bb7"},
   # bsMethodsTable: setup at 0x802958a0 copies four nullable methods per
   # player-state ID into 0x8037c700, stopping at the zero ID at 0x8036442c.
   # The getters and JALRs below dispatch init, update, end and interrupt.

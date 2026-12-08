@@ -8,8 +8,10 @@ before activating its compiled functions. Eight MiB of guest RAM preserves the
 original Stop 'n' Swop memory scan.
 
 The Nintendo/Rareware logo sequence renders and the user confirmed audio.
-Desktop runs reached file select and Spiral Mountain on RT64 and GLES2. Full
-progression and save/reload remain unverified.
+Desktop runs reached file select and Spiral Mountain on RT64 and GLES2.
+A 6,300-presentation GLES Debug replay loaded a copy of an existing EEPROM
+save, moved Banjo in Gruntilda's Lair and recorded stereo audio with live
+repair disabled. Creating a new save slot and full progression remain unverified.
 
 ```sh
 .venv/bin/python tools/import_rom.py --profile games/banjo-kazooie-us/profile.toml --rom /path/to/rom
@@ -106,6 +108,23 @@ priority-zero initial thread creates the PI manager and main thread. The
 scheduler parks it when it reaches its empty loop at `0x80240c58`. Audio attaches
 after the boot-to-core1 service handoff so that handoff preserves the AI sink.
 
+## Level overlay dispatch
+
+Level overlays share the address `0x803863f0`. On a call into that range,
+the runtime checks whether the active image already contains the destination.
+The cartridge loader at `0x80253050` clears the level sections before a reload.
+The first call into the new image verifies its complete decoded bytes.
+
+In a Release check that switched from Clanker's Cavern to Spiral Mountain,
+the first Spiral Mountain lookup compared nine images. The next 128 lookups
+previously hashed 34,797,568 bytes across 1,024 comparisons. The same
+lookups now reuse the verified section and perform zero hashes. Switching
+back to Clanker's Cavern selected its section again. Changing one byte in
+the Spiral Mountain image before activation still triggered the mismatch.
+In two 3,600-presentation Release startup runs with GLES and live repair
+disabled, SHA-256 calls at the decoded image sizes fell from 9,988 to 8.
+Both runs produced identical EEPROM bytes.
+
 ## Discovery evidence
 
 The November 8 bring-up adds ROM-checked mesh-transform, HUD item/transition and
@@ -122,6 +141,19 @@ fingerprinted source table and registers every non-null method. This covers
 states such as landing and beak barge before an attract run enters them. Shared
 discovery follows the sprite callback through its global slot and collision
 predicates through their argument-forwarding wrapper.
+
+When a level overlay changes, the resident loader at `0x80322fe4` selects one
+of eleven records at `0x8036e2f8` and copies five callback pointers to RAM.
+Discovery now checks all 55 destinations against that table. This brings in
+15 resident functions for overlay IDs 4, 9 and 14. In an isolated Release
+run, the original selector and dispatcher reached the Gobi's Valley
+callback at `0x80322a94` and the Freezeezy Peak callback at `0x80322db0`.
+The previous executable stopped at each missing entry. Both callbacks now
+call into their verified level images and return with the guest stack and
+return address restored.
+Four more indirect calls use the five-record table at `0x80364b30`. The
+original selector at `0x802ae370` returns a matching index or defaults to
+the first record. The last callback field is optional.
 
 The [BanjoRecomp US 1.0 symbol map](https://github.com/BanjoRecomp/BanjoRecompSyms/blob/6820055ca076e94e30e53d917bd9e5f71c28ca20/bk.us.rev0.syms.toml)
 served as an independent check of the shared candidate scan. In a snapshot
