@@ -33,6 +33,8 @@
     <None Include="$(RecompRoot)games\doom64-us\generate.py" />
     <ClCompile Include="$(RecompRoot)games\doom64-us\main.c" />
     <None Include="$(RecompRoot)games\doom64-us\profile.toml" />
+    <ClCompile Include="$(RecompRoot)games\doom64-us\secret_outline.c" />
+    <ClInclude Include="$(RecompRoot)games\doom64-us\secret_outline.h" />
     <None Include="$(RecompRoot)games\doom64-us\startup-entries.json" />
     <ClCompile Include="$(RecompBuildDir)\generated\doom64-us\cpu-*.c" />
     <ClCompile Include="$(RecompBuildDir)\generated\doom64-us\functions.c" Condition="Exists('$(RecompBuildDir)\generated\doom64-us\functions.c')" />

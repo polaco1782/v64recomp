@@ -6,6 +6,11 @@ function_wrappers = [
   {section = ".main", vram = 0x80025f68, size = 0x4b0, sha256 = "77e96ea82f7d19ee3d6ce52631041549e62ae89de43b4a3d64c6347a3ae4fd61", handler = "doom64_sky_quad"},
   {section = ".main", vram = 0x80025bdc, size = 0x38c, sha256 = "94ece138a0839ab248272a4f371dfbb289ec640a8daf877a06f3c9db6b378b20", handler = "doom64_sky_picture"},
   {section = ".main", vram = 0x80026590, size = 0xa8, sha256 = "dc643d7f229234e7e340a5cace244aba39a2ed870143fbdb52db204058c777fb", handler = "doom64_world_geometry"},
+  # P_GroupLines finishes the per-sector boundary lists before one-shot actions
+  # and secret counts can change. Keep the initial door classification for this level.
+  {section = ".main", vram = 0x8001e614, size = 0x360, sha256 = "04a8983621203577f5749f71addd722add2eeceb20f35b7caa65fdaa5982e9f5", handler = "doom64_find_secret_doors"},
+  # R_RenderWall receives the BSP segment and emits the textured face before the outline.
+  {section = ".main", vram = 0x80027138, size = 0x51c, sha256 = "dad9752b156561984c189c052a7483bde1b381fe79178e331cce4da0c7bfbdef", handler = "doom64_outline_wall"},
   {section = ".main", vram = 0x80021a00, size = 0xb8, sha256 = "a5dc22e6dc1687886927acab392909b87aa6b112510e139f513956cbff8ee6c0", handler = "doom64_player_tick"},
   {section = ".main", vram = 0x8002282c, size = 0xe8, sha256 = "8ecc32b40fcd9d1f8994c74014be2839e786d0509936f0f8d1de9e078da6beac", handler = "doom64_move_player"},
   {section = ".main", vram = 0x8000f410, size = 0x48, sha256 = "8dbd8394ccd43a4c90472d5079d743e84d87a85cdbda63648e06d46e2c7dddb0", handler = "doom64_refresh_brightness"},
@@ -143,6 +148,21 @@ vi_clock = 0x8005ea28
 0x80000310 = 0x17d6
 0x80000314 = 1
 0x80000318 = 0x400000
+
+[secret_doors]
+# P_GroupLines at 0x8001e6b0..0x8001e750 loads these four globals.
+# It walks 0x4c-byte lines and 0x78-byte sectors. P_LoadMacros at
+# 0x8001e478 builds a pointer table of id/tag/action triples ending in id zero.
+lines = 0x800a5e94
+num_lines = 0x800a5ef4
+sectors = 0x800a5e88
+num_sectors = 0x800a5ee8
+macros = 0x800a5ea0
+num_macros = 0x800a5f00
+# R_WallPrep calls R_RenderWall separately for the upper, lower and middle
+# textures. Only upper/lower spans expose a moving ceiling/floor.
+upper_return = 0x80026d20
+lower_return = 0x80026f6c
 
 [controls]
 # MiniLoop saves the ticker (a2) and drawer (a3) at 0x800029f0..0x800029f4.

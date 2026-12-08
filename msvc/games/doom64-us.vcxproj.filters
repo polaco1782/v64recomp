@@ -28,6 +28,12 @@
     <None Include="$(RecompRoot)games\doom64-us\profile.toml">
       <Filter>Configuration</Filter>
     </None>
+    <ClCompile Include="$(RecompRoot)games\doom64-us\secret_outline.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)games\doom64-us\secret_outline.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <None Include="$(RecompRoot)games\doom64-us\startup-entries.json">
       <Filter>Configuration</Filter>
     </None>

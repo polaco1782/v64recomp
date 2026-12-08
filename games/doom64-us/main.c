@@ -5,6 +5,7 @@
 #include "game.h"
 #include "generated.h"
 #include "renderer.h"
+#include "secret_outline.h"
 #include "game_config.h"
 #include <math.h>
 #include <stdlib.h>
@@ -110,6 +111,7 @@ int main(int argc, char **argv) {
     }
     recomp_audio_destroy(audio);
     recomp_renderer_destroy(renderer);
+    doom64_free_secret_doors();
     recomp_runtime_destroy(&rt);
     free(rom);
     return 0;

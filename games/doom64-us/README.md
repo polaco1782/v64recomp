@@ -34,6 +34,11 @@ launcher, **6** the plasma rifle, **7** the BFG, and **8** the Unmaker. **9** an
 **0** select the chainsaw and super shotgun directly. **F** cycles the automap.
 **Tab** pauses.
 
+A thin yellow outline follows the textured face of a hidden door as it opens
+or lowers. It marks initially sealed moving barriers that the map disguises on
+the automap, plus doors into rooms that award secret credit. Staging Area has
+four such barriers. Secrets awarded for picking up an item can have no door to mark.
+
 In Doom’s menus, use **WASD** or the **arrow keys** to move the selection.
 **Enter** or **left click** confirms, including saving or loading the selected
 Controller Pak slot and activating a warp in Features. **Tab** or **right click**
