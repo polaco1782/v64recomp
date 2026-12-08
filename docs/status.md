@@ -6,6 +6,8 @@ The experimental [WebAssembly target](webassembly.md) covers the game catalog an
 
 These are the established port milestones, not new full-game acceptance claims.
 
+- **Harbor Run 64** recompiles a standalone homebrew ROM built with the GTA 1 DOS demo’s Liberty City data. Linux Debug and Release completed a delivery on foot and by car. [Build and replay](../games/harbor-run-64/README.md)
+
 - **Paper Mario US revision 0** creates and reloads a FlashRAM file and reaches playable movement and jumping in the entrance hall of Peach's Castle. Battles and later areas remain unverified. [Port notes and replay](../games/paper-mario-us/README.md)
 
 - **Bad Apple!! demo** uses a pinned external ROM, two translated video decoders, and native PCM and RDP submission. Windows Debug and Release rendered playback. Linux Debug crossed the 6,572-frame movie boundary with a matching restart frame and exact PCM across 6,574 blocks. See the [demo notes](../games/bad-apple/README.md).

@@ -553,9 +553,14 @@ bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end,
         recomp_fail("invalid raw RDP submission", start);
     uint32_t bytes = end - start;
     bool full_sync = submit_dp_buffer(s, recomp_ram_address(s->rt, start, bytes), bytes);
+    recomp_renderer_set_raw_vi(s, vi, framebuffer);
+    return full_sync;
+}
+
+void recomp_renderer_set_raw_vi(RecompRenderer *s, const RecompViRegisters *vi, uint32_t framebuffer) {
+    service_display(s);
     s->rdp->set_vi(s->gpu, vi, recomp_ram_address(s->rt, framebuffer, 1));
     s->raw_vi = true;
-    return full_sync;
 }
 
 void recomp_renderer_mouse_mode(RecompRenderer *s, bool enabled, bool gameplay) {

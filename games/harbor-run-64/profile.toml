@@ -1,0 +1,63 @@
+[game]
+name = "Harbor Run 64 (NTSC)"
+rom = "../../local/harbor-run-64.z64"
+rom_size = 2097152
+rom_sha1 = "19869855f69750ead410934c32dafd26cf9df549"
+ram_size = 0x400000
+entry_symbol = "entry_point"
+code_sections = [".text"]
+boot_sections = [".text"]
+
+# Resident code and roots come from the cartridge link map.
+[discovery]
+regions = [{name = ".text", vram = 0x80000400, rom_offset = 0x1000, size = 0x31f4}]
+roots = [
+  {name = "read_controller", vram = 0x80000460},
+  {name = "hr_sin", vram = 0x800006d0},
+  {name = "hr_cos", vram = 0x8000079c},
+  {name = "game_loop", vram = 0x80000874},
+  {name = "tyre", vram = 0x80002bf4},
+  {name = "sprite", vram = 0x80002e34},
+  {name = "phys_add_force_at_point", vram = 0x80003190},
+  {name = "phys_integrate", vram = 0x800032dc},
+  {name = "phys_point_velocity", vram = 0x80003430},
+]
+
+[bootstrap]
+initial_load_address = 0x80000400
+initial_rom_offset = 0x1000
+initial_load_size = 0x1278b8
+# Synthetic scheduler control blocks occupy unused high RAM.
+thread_tail = 0x803f0000
+thread_object = 0x803f0100
+thread_stack = 0x803ff000
+
+# VI retrace and AI DMA handoff. The game, rasterizer, mixer and SI calls translate.
+[[hooks]]
+symbol = "exchange_frame"
+vram = 0x80000548
+kind = "replace_function"
+handler = "harbor_exchange_frame"
+expected_words = [
+  0x27bdffe8, 0xafbf0014, 0xafbe0010, 0xafb2000c, 0xafb10008, 0xafb00004, 0x03a0f025, 0x3c028012,
+  0x90417cc0, 0x14200033, 0x00000000, 0x8c810008, 0x3c03a440, 0x34660008, 0xacc10000, 0x3461000c,
+  0x8c86000c, 0xac260000, 0x34610014, 0x8c860014, 0x3c07a450, 0xac260000, 0x34610020, 0x3466001c,
+  0x34680018, 0x34e90008, 0x34ea0014, 0x34e70010, 0x346b0004, 0x346c0034, 0x346d0030, 0x346e002c,
+  0x346f0028, 0x34780024, 0x24190001, 0x2410000f, 0x241107eb, 0x8c920018, 0xad120000, 0x8c88001c,
+  0xacc80000, 0x8c860020, 0xac260000, 0x8c810024, 0xaf010000, 0x8c810028, 0xade10000, 0x8c81002c,
+  0xadc10000, 0x8c810030, 0xada10000, 0x8c810034, 0xad810000, 0x8c810004, 0xad610000, 0x8c810000,
+  0xac610000, 0xacf10000, 0xad500000, 0xad390000, 0xa0597cc0, 0x3c01a440, 0x34220010, 0x8c410000,
+  0x30210200, 0x1420fffd, 0x00000000, 0x3c01a440, 0x34220010, 0x8c410000, 0x30210200, 0x1020fffd,
+  0x00000000, 0x8c810004, 0x3c02a440, 0x34420004, 0xac410000, 0x3c01a450, 0x3422000c, 0x8c410000,
+  0x0420fffe, 0x00000000, 0x3c011fff, 0x3421ffff, 0x00a10824, 0x3c02a450, 0xac410000, 0x34410004,
+  0x24020640, 0xac220000, 0x03c0e825, 0x8fb00004, 0x8fb10008, 0x8fb2000c, 0x8fbe0010, 0x8fbf0014,
+  0x03e00008, 0x27bd0018,
+]
+
+# Five-word cartridge leaf that writes a0 to CP0 Status and returns.
+[[hooks]]
+symbol = "cart_set_status"
+vram = 0x8000044c
+kind = "replace_function"
+handler = "recomp_os_set_sr"
+expected_words = [0x40846000, 0, 0, 0x03e00008, 0]

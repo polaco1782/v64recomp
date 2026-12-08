@@ -48,8 +48,7 @@ static void *create(const RecompRdpCreateInfo *info) {
 }
 
 static void set_vi(void *s, const RecompViRegisters *vi, uint32_t base) {
-    if (vi && (vi->status & 3) >= 2)
-        recomp_rdp_gles2_set_framebuffer(s, base, vi->status);
+    recomp_rdp_gles2_set_framebuffer(s, base, vi);
 }
 
 /* Exact C function types at the ABI boundary (no function-pointer casts). */

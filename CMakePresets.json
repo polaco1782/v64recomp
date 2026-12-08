@@ -44,6 +44,13 @@
       }
     },
     {
+      "name": "harbor-run-64",
+      "inherits": "game",
+      "cacheVariables": {
+        "RECOMP_EMBED_ROM": "OFF"
+      }
+    },
+    {
       "name": "media-player",
       "inherits": "game",
       "cacheVariables": {
@@ -255,6 +262,16 @@
       "configurePreset": "windows-msvc-debug",
       "configuration": "Debug",
       "jobs": 4
+    },
+    {
+      "name": "harbor-run-64",
+      "inherits": "compile",
+      "configurePreset": "harbor-run-64"
+    },
+    {
+      "name": "harbor-run-64-prepare",
+      "inherits": "prepare",
+      "configurePreset": "harbor-run-64"
     },
     {
       "name": "media-player",
@@ -528,6 +545,23 @@
     }
   ],
   "workflowPresets": [
+    {
+      "name": "harbor-run-64",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "harbor-run-64"
+        },
+        {
+          "type": "build",
+          "name": "harbor-run-64-prepare"
+        },
+        {
+          "type": "build",
+          "name": "harbor-run-64"
+        }
+      ]
+    },
     {
       "name": "media-player",
       "steps": [

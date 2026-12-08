@@ -1,0 +1,10 @@
+# Walk from the original player spawn to the parked car.
+4 0 70 0
+28 0 0 0
+32 16384 0 0
+36 0 0 0
+40 32768 0 0
+# Brake at the drop, then leave the car.
+98 8192 0 0
+122 16384 0 0
+126 0 0 0

@@ -68,6 +68,8 @@ bool recomp_renderer_submit(RecompRenderer *, const RecompTask *);
  * actual scanout; framebuffer is its base before the VI scanline offset. */
 bool recomp_renderer_submit_rdp(RecompRenderer *, uint32_t start, uint32_t end, const RecompViRegisters *,
                                 uint32_t framebuffer);
+/* Program raw VI scanout for bare-metal cartridges with CPU-rendered video. */
+void recomp_renderer_set_raw_vi(RecompRenderer *, const RecompViRegisters *, uint32_t framebuffer);
 bool recomp_renderer_present(RecompRenderer *);
 bool recomp_renderer_input(RecompRenderer *, RecompPad *);
 void recomp_renderer_enable_rumble(bool);

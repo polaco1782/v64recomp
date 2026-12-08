@@ -2,6 +2,148 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Configure Debug: Harbor Run 64",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "harbor-run-64",
+        "-B",
+        "build/harbor-run-64-debug",
+        "-DCMAKE_BUILD_TYPE=Debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoLogo",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}/tools/build_msvc_project.ps1",
+          "-Game",
+          "harbor-run-64",
+          "-Configuration",
+          "Debug",
+          "-Action",
+          "Configure"
+        ],
+        "problemMatcher": []
+      }
+    },
+    {
+      "label": "Build Debug: Harbor Run 64",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "build/harbor-run-64-debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoLogo",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}/tools/build_msvc_project.ps1",
+          "-Game",
+          "harbor-run-64",
+          "-Configuration",
+          "Debug",
+          "-Action",
+          "Build"
+        ],
+        "problemMatcher": [
+          "$msCompile"
+        ]
+      },
+      "dependsOn": "Configure Debug: Harbor Run 64",
+      "group": "build"
+    },
+    {
+      "label": "Configure Release: Harbor Run 64",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--preset",
+        "harbor-run-64",
+        "-B",
+        "build/harbor-run-64-release",
+        "-DCMAKE_BUILD_TYPE=Release"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoLogo",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}/tools/build_msvc_project.ps1",
+          "-Game",
+          "harbor-run-64",
+          "-Configuration",
+          "Release",
+          "-Action",
+          "Configure"
+        ],
+        "problemMatcher": []
+      }
+    },
+    {
+      "label": "Build Release: Harbor Run 64",
+      "type": "process",
+      "command": "cmake",
+      "args": [
+        "--build",
+        "build/harbor-run-64-release"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [
+        "$gcc"
+      ],
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoLogo",
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}/tools/build_msvc_project.ps1",
+          "-Game",
+          "harbor-run-64",
+          "-Configuration",
+          "Release",
+          "-Action",
+          "Build"
+        ],
+        "problemMatcher": [
+          "$msCompile"
+        ]
+      },
+      "dependsOn": "Configure Release: Harbor Run 64",
+      "group": "build"
+    },
+    {
       "label": "Configure Debug: N64 MP3 Player",
       "type": "process",
       "command": "cmake",

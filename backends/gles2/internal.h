@@ -251,6 +251,7 @@ struct RecompRDPGles2 {
     float color_gamma;
     bool gamma_overridden;
     uint32_t color_address, depth_address, present_address;
+    RecompViRegisters present_vi;
     bool clearing_depth, color_image_set, color_dirty, rdp_perspective;
     GLuint wireframe_program, wireframe_indices;
     GLint wireframe_color;

@@ -353,12 +353,15 @@ void recomp_gles2_readback_color(RecompRDPGles2 *s) {
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
 }
 
-void recomp_rdp_gles2_set_framebuffer(RecompRDPGles2 *s, uint32_t address, uint32_t vi_status) {
+void recomp_rdp_gles2_set_framebuffer(RecompRDPGles2 *s, uint32_t address, const RecompViRegisters *vi) {
     recomp_gles2_require_owner(s);
+    s->present_vi = vi ? *vi : (RecompViRegisters){0};
+    if (!vi || (vi->status & 3) < 2)
+        return;
     s->present_address = address;
     if (!s->gamma_overridden) {
         /* Apply gamma correction when requested by VI. */
-        s->color_gamma = (vi_status & 0x08u) ? 1.0f / 2.2f : 1.0f;
+        s->color_gamma = (vi->status & 0x08u) ? 1.0f / 2.2f : 1.0f;
     }
 }
 
@@ -391,8 +394,8 @@ static Surface *display_image(RecompRDPGles2 *s) {
             return &s->surfaces[i];
     /* Loading screens and software video may be drawn directly into RDRAM.
      * Prefer the game's known extent when its width matches the VI mode. */
-    RecompViRegisters vi = {0};
-    bool visible = !state.black && s->present_address && recomp_vi_registers(s->rt, &vi) && (vi.status & 3) >= 2;
+    RecompViRegisters vi = s->present_vi;
+    bool visible = !state.black && s->present_address && (vi.status & 3) >= 2;
     unsigned width = s->width, height = s->height;
     if (visible) {
         height = 0;

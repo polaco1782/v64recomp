@@ -43,7 +43,7 @@ void recomp_rdp_gles2_set_input_config(RecompRDPGles2 *, const RecompGles2InputC
 RecompMouseFrame recomp_rdp_gles2_mouse_frame(RecompRDPGles2 *);
 RecompCameraStick recomp_rdp_gles2_camera_stick(RecompRDPGles2 *);
 bool recomp_rdp_gles2_full_sync(RecompRDPGles2 *);
-void recomp_rdp_gles2_set_framebuffer(RecompRDPGles2 *, uint32_t physical, uint32_t vi_status);
+void recomp_rdp_gles2_set_framebuffer(RecompRDPGles2 *, uint32_t physical, const RecompViRegisters *vi);
 void recomp_rdp_gles2_set_ram_scanout(RecompRDPGles2 *);
 void recomp_rdp_gles2_set_framebuffer_sizes(RecompRDPGles2 *, const RecompFramebufferSize *, size_t count);
 #ifdef __cplusplus
