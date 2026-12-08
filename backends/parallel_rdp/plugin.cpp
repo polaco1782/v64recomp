@@ -142,8 +142,8 @@ void *create(const RecompRdpCreateInfo *info) {
         if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
             return nullptr;
         s->video_open = true;
-        s->window = SDL_CreateWindow(info->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 720,
-                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+        s->window = SDL_CreateWindow(info->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, RECOMP_RDP_WINDOW_WIDTH,
+                                     RECOMP_RDP_WINDOW_HEIGHT, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (s->window) {
             s->display = SDL_CreateRenderer(s->window, -1, SDL_RENDERER_ACCELERATED);
             if (!s->display)

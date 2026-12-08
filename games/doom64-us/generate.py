@@ -24,7 +24,9 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
     lines.extend(f'#define DOOM_INPUT_{name.upper()} UINT32_C(0x{value:x})'
                  for name, value in profile['controls'].items())
     lines.extend(f'#define DOOM_DOOR_{name.upper()} UINT32_C(0x{value:x})'
-                 for name, value in profile['secret_doors'].items())
+                 for name, value in profile['door_outline'].items())
+    lines.extend(f'#define DOOM_60_{name.upper()} UINT32_C(0x{value:x})'
+                 for name, value in profile['frame_rate'].items())
     lines.append('static const uint8_t boot_sha1[20] = {' + ','.join(f'0x{b:02x}' for b in bytes.fromhex(game['rom_sha1'])) + '};')
     lines.append('static const uint32_t boot_parameters[][2] = {')
     lines.extend(f'    {{UINT32_C({address}), UINT32_C(0x{value:x})}},' for address, value in boot['parameters'].items())

@@ -21,6 +21,11 @@ uses `local/saves/doom64-us.mpk`.
 
 ## Playing
 
+The first-person view renders at 60 FPS during play. Between 30 Hz game ticks,
+Doom draws the camera, actors, doors, and lifts at their halfway positions.
+Menus, the automap, and demo playback and recording use the original cadence.
+Set `RECOMP_DOOM64_FPS=30` to use the original drawing rate throughout.
+
 Use **WASD** to move and strafe. Move the **mouse** left or right to turn and
 up or down to look. Hold **Shift** to run. You can look 35° above or below
 level at the original FOV. At 140° FOV the limit is about 16°. Weapons use
@@ -34,10 +39,11 @@ launcher, **6** the plasma rifle, **7** the BFG, and **8** the Unmaker. **9** an
 **0** select the chainsaw and super shotgun directly. **F** cycles the automap.
 **Tab** pauses.
 
-A thin yellow outline follows the textured face of a hidden door as it opens
-or lowers. It marks initially sealed moving barriers that the map disguises on
-the automap, plus doors into rooms that award secret credit. Staging Area has
-four such barriers. Secrets awarded for picking up an item can have no door to mark.
+**Red** outlines the top and exposed sides of moving platforms, including lifts
+that lead to secrets. **Yellow** marks secret doors and hidden exits. **Blue**
+marks ordinary doors, including ones opened by a switch. The thin outlines follow
+each surface as it moves. In Staging Area, the blue door behind the starting
+position leads to a room with a yellow secret-exit panel above a bloodstain.
 
 In Doom’s menus, use **WASD** or the **arrow keys** to move the selection.
 **Enter** or **left click** confirms, including saving or loading the selected

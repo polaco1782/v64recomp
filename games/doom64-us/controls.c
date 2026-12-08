@@ -1,8 +1,10 @@
 #include "controls.h"
 #include "doom_fov_config.h"
 #include "fov.h"
+#include "frame_rate.h"
 #include "game.h"
 #include "game_config.h"
+#include "render_pose.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,6 +97,10 @@ static void select_weapon(Runtime *rt, unsigned key) {
 }
 
 void doom64_player_tick(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    if (doom64_fast_frames()) {
+        doom64_pose_capture(rt);
+        doom64_fov_begin_tick();
+    }
     RecompMouseFrame frame = recomp_mouse_consume(&mouse);
     frame.actions |= pressed;
     pressed = 0;

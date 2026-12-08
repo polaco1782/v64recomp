@@ -117,8 +117,8 @@ RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *info) {
     if (s->context < 0)
         s->context = 0;
 #else
-    s->window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 960,
-                                 SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    s->window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, RECOMP_RDP_WINDOW_WIDTH,
+                                 RECOMP_RDP_WINDOW_HEIGHT, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (s->window)
         s->context = SDL_GL_CreateContext(s->window);
 #endif

@@ -36,7 +36,7 @@ The rasterizer tests geometry coverage and evaluates color and depth at twice th
 native width and height. A 320 × 240 VI frame produces a 640 × 480 capture. The
 native raster pass still supplies guest RDRAM, including framebuffer reads and
 render-to-texture. Both passes point-sample native texels from TMEM. SDL fits the
-2× scanout into a resizable 960 × 720 window by default. Games that request live
+2× scanout into the same resizable 1280 × 960 window as the other desktop plugins. Games that request live
 RDRAM scanout display the native framebuffer, including CPU-drawn video. Headless
 runs can use `SDL_VIDEODRIVER=dummy`.
 

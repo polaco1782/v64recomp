@@ -115,7 +115,7 @@ void *create(const RecompRdpCreateInfo *info) {
         s->fill_screen = fill && std::strcmp(fill, "1") == 0;
         const char *mode_setting = std::getenv("RECOMP_RT64_FULLSCREEN");
         const bool fullscreen = s->fill_screen || (mode_setting && std::strcmp(mode_setting, "1") == 0);
-        int width = 960, height = 720;
+        int width = RECOMP_RDP_WINDOW_WIDTH, height = RECOMP_RDP_WINDOW_HEIGHT;
         if (fullscreen) {
             // Gamescope can retain the requested Xwayland surface size even for
             // a fullscreen-desktop window. Start at the actual display mode.

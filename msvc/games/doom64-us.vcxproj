@@ -28,13 +28,17 @@
     <ClInclude Include="$(RecompRoot)games\doom64-us\audio.h" />
     <ClCompile Include="$(RecompRoot)games\doom64-us\controls.c" />
     <ClInclude Include="$(RecompRoot)games\doom64-us\controls.h" />
+    <ClCompile Include="$(RecompRoot)games\doom64-us\door_outline.c" />
+    <ClInclude Include="$(RecompRoot)games\doom64-us\door_outline.h" />
     <ClCompile Include="$(RecompRoot)games\doom64-us\fov.c" />
     <ClInclude Include="$(RecompRoot)games\doom64-us\fov.h" />
+    <ClCompile Include="$(RecompRoot)games\doom64-us\frame_rate.c" />
+    <ClInclude Include="$(RecompRoot)games\doom64-us\frame_rate.h" />
     <None Include="$(RecompRoot)games\doom64-us\generate.py" />
     <ClCompile Include="$(RecompRoot)games\doom64-us\main.c" />
     <None Include="$(RecompRoot)games\doom64-us\profile.toml" />
-    <ClCompile Include="$(RecompRoot)games\doom64-us\secret_outline.c" />
-    <ClInclude Include="$(RecompRoot)games\doom64-us\secret_outline.h" />
+    <ClCompile Include="$(RecompRoot)games\doom64-us\render_pose.c" />
+    <ClInclude Include="$(RecompRoot)games\doom64-us\render_pose.h" />
     <None Include="$(RecompRoot)games\doom64-us\startup-entries.json" />
     <ClCompile Include="$(RecompBuildDir)\generated\doom64-us\cpu-*.c" />
     <ClCompile Include="$(RecompBuildDir)\generated\doom64-us\functions.c" Condition="Exists('$(RecompBuildDir)\generated\doom64-us\functions.c')" />

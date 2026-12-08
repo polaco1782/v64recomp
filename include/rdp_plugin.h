@@ -8,6 +8,8 @@ extern "C" {
 
 #define RECOMP_RDP_ABI_V1 1u
 #define RECOMP_RDP_ENTRY_V1 "recomp_rdp_plugin_v1"
+#define RECOMP_RDP_WINDOW_WIDTH 1280
+#define RECOMP_RDP_WINDOW_HEIGHT 960
 #if defined(_WIN32)
 #define RECOMP_RDP_EXPORT __declspec(dllexport)
 #elif defined(__GNUC__)
