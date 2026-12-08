@@ -221,6 +221,13 @@
       "cacheVariables": {
         "RECOMP_OPT_LEVEL": "3"
       }
+    },
+    {
+      "name": "paper-mario-us",
+      "inherits": "game",
+      "cacheVariables": {
+        "RECOMP_OPT_LEVEL": "3"
+      }
     }
   ],
   "buildPresets": [
@@ -508,6 +515,16 @@
       "name": "mm-us-prepare",
       "inherits": "prepare",
       "configurePreset": "mm-us"
+    },
+    {
+      "name": "paper-mario-us",
+      "inherits": "compile",
+      "configurePreset": "paper-mario-us"
+    },
+    {
+      "name": "paper-mario-us-prepare",
+      "inherits": "prepare",
+      "configurePreset": "paper-mario-us"
     }
   ],
   "workflowPresets": [
@@ -950,6 +967,23 @@
         {
           "type": "build",
           "name": "mm-us"
+        }
+      ]
+    },
+    {
+      "name": "paper-mario-us",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "paper-mario-us"
+        },
+        {
+          "type": "build",
+          "name": "paper-mario-us-prepare"
+        },
+        {
+          "type": "build",
+          "name": "paper-mario-us"
         }
       ]
     }

@@ -13,6 +13,7 @@ void recomp_os_skip(Runtime *, MipsContext *);
 // OS initialization
 void recomp_os_initialize(Runtime *, MipsContext *);
 void recomp_os_initialize_pi_timing(Runtime *, MipsContext *, RecompFunction init_pi_timing);
+void recomp_os_initialize_inline_pi_timing(Runtime *, MipsContext *, uint32_t cart_type, uint32_t dom2_type);
 void recomp_os_get_mem_size(Runtime *, MipsContext *);
 
 // CPU status and interrupt cause

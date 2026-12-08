@@ -161,6 +161,17 @@ static unsigned flash_address_shift(Runtime *rt, uint32_t version) {
     return recomp_load32(rt, version) ? 7 : 6;
 }
 
+bool recomp_flash_mapped_word(Runtime *rt, uint32_t bus, uint32_t *word, bool write) {
+    if (bus < FLASH_CART_BASE || bus > FLASH_CART_BASE + FLASH_COMMAND_OFFSET || (bus & 3) || !rt->platform ||
+        !rt->platform->flash)
+        return false;
+    if (write)
+        recomp_flash_write_word(rt, bus - FLASH_CART_BASE, *word);
+    else
+        *word = recomp_flash_read_word(rt, bus - FLASH_CART_BASE);
+    return true;
+}
+
 void recomp_flash_dma(Runtime *rt, uint32_t address, uint32_t offset, uint32_t size, bool write) {
     FlashRam *flash = platform(rt)->flash;
     /* An empty SDK read still completes its OSIoMesg. There is no DRAM access. */
@@ -200,7 +211,6 @@ void recomp_os_flash_init(Runtime *rt, MipsContext *ctx, uint32_t queue, uint32_
     RECOMP_TRACE_OS(rt, ctx);
     RecompPlatform *p = platform(rt);
     recomp_queue_create(rt, queue, messages, 1);
-    p->flash_handle = handle;
     p->flash_version = version;
     if (recomp_load32(rt, handle + 12) != UINT32_C(0xa8000000)) {
         recomp_store8(rt, handle + 4, 8);

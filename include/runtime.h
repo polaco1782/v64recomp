@@ -145,6 +145,7 @@ typedef struct RecompBootLoad {
 
 /* SHA-1 binds the canonical ROM. The caller retains immutable bytes until destroy. */
 bool recomp_rom_attach(Runtime *, const uint8_t *, size_t, const uint8_t sha1[20]);
+bool recomp_is_viewer_unmapped(const Runtime *, uint32_t cart_bus_address);
 /* Validate the complete load plan before writing RAM or activating sections. */
 bool recomp_boot_load(Runtime *, const RecompBootLoad *, size_t);
 
@@ -158,6 +159,7 @@ typedef struct RecompPlatformConfig {
     const char *sram_path;              /* Optional save image, valid until platform destroy. */
     uint64_t vi_period_ticks;
     const RecompBootLoad *code_loads;
+    const uint32_t *code_load_groups; /* Parallel to code_loads. Equal nonzero IDs share a DMA overlay slot. */
     size_t code_load_count;
 } RecompPlatformConfig;
 
@@ -171,8 +173,10 @@ typedef struct RecompViState {
 
 bool recomp_platform_init(Runtime *, const RecompPlatformConfig *);
 void recomp_platform_destroy(Runtime *);
+void recomp_pi_refresh_code_mappings(Runtime *);
 RecompViState recomp_vi_state(Runtime *);
 bool recomp_flash_open(Runtime *, const char *path);
+bool recomp_flash_mapped_word(Runtime *, uint32_t bus, uint32_t *word, bool write);
 
 typedef struct RecompViRegisters {
     uint32_t status, origin, width, intr, current_line, burst, v_sync, h_sync, leap, h_start, v_start, v_burst, x_scale,
@@ -192,6 +196,7 @@ typedef struct RecompAiState {
 } RecompAiState;
 
 RecompAiState recomp_ai_state(Runtime *);
+void recomp_ai_write_rate(Runtime *, uint32_t bus, uint32_t value);
 /* Next VI or AI completion in counter ticks, or UINT64_MAX when inactive.
  * Query after running the scheduler; this does not itself deliver events. */
 uint64_t recomp_platform_next_deadline(Runtime *);

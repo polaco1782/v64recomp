@@ -118,6 +118,7 @@ Only the exact ROM revisions pinned by the game profiles are covered.
 | Duke Nukem 64 US / Fast3D 2.0H | Textured main menu after correcting rectangle shade. |
 | Duke Zero Hour US / F3DEX2.NoN 2.08 | Original intro logos. |
 | Nightmare Creatures US / F3DEX2 2.06 | Animated opening scene. |
+| Paper Mario US / F3DZEX2.NoN PosLight FIFO | Title and file creation, the opening journey, and playable movement in Peach's Castle. |
 | Banjo-Kazooie US / F3DEX 1.21 | Nintendo logo and animated waterfall intro. |
 | Rayman 2 US / F3DEX.NoN 1.23 | CPU intro, resolution transitions and rendered first scene with character/HUD. |
 | SM64 US / Fast3D 2.0D | Native bootstrap/full program pinned; regression results below. |

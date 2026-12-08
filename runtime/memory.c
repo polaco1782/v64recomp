@@ -644,6 +644,7 @@ void recomp_set_tlb_hi(Runtime *rt, uint32_t entry_hi) {
     rt->tlb_entry_hi = entry_hi & UINT32_C(0xffffe0ff);
     if (old_asid == asid)
         return;
+    recomp_pi_refresh_code_mappings(rt);
     for (unsigned i = 0; i < 32; i++) {
         const RecompPageMapping *m = &rt->page_mappings[i];
         if (m->installed && !m->global && (m->asid == old_asid || m->asid == asid)) {
@@ -690,6 +691,7 @@ static void install_tlb_entry(Runtime *rt, unsigned index, uint32_t size, uint32
             refresh_ram_pages(rt, old.virtual_base, 2 * old.page_size);
         refresh_ram_pages(rt, base, 2 * size);
     }
+    recomp_pi_refresh_code_mappings(rt);
     if (rt->page_mapping_changed)
         rt->page_mapping_changed(rt, index);
 }
@@ -794,6 +796,12 @@ static bool cartridge_read(const Runtime *rt, uint32_t address) {
     return rt->rom && recomp_direct_address(address) && bus >= UINT32_C(0x10000000) && bus < UINT32_C(0x1fc00000);
 }
 
+bool recomp_is_viewer_unmapped(const Runtime *rt, uint32_t bus) {
+    /* Retail cartridges have no IS-Viewer print buffer. A larger cartridge
+     * can have real ROM at the same address. */
+    return rt->rom && bus >= 0x13ff0000 && bus < 0x14000000 && bus - 0x10000000 >= rt->rom_size;
+}
+
 /* Keep the cartridge read independent of the registers needed for RAM translation. */
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -826,8 +834,17 @@ uint64_t recomp_load_slow(Runtime *rt, uint32_t address, unsigned bytes) {
 #endif
     if (bytes == 4 && recomp_direct_address(address)) {
         uint32_t bus = address & UINT32_C(0x1fffffff);
+        if (recomp_is_viewer_unmapped(rt, bus))
+            return 0;
         if (si_word_address(bus))
             return recomp_si_read_word(rt, bus);
+        uint32_t flash_word;
+        if (bus >= 0x08000000 && recomp_flash_mapped_word(rt, bus, &flash_word, false))
+            return flash_word;
+        if (bus >= 0x04600014 && bus <= 0x04600030 && !(bus & 3)) {
+            unsigned index = (bus - 0x04600014) / 4;
+            return rt->pi_timing[index / 4][index % 4];
+        }
         if (bus >= 0x04000000 && bus < 0x04002000)
             return recomp_task_read_sp_word(rt, bus);
         switch (bus) {
@@ -835,6 +852,10 @@ uint64_t recomp_load_slow(Runtime *rt, uint32_t address, unsigned bytes) {
                 return recomp_task_sp_status(rt);
             case 0x04500004: /* AI_LEN */
                 return recomp_ai_state(rt).length;
+            case 0x0450000c: { /* AI_STATUS */
+                uint32_t queued = recomp_ai_state(rt).queued;
+                return (queued ? UINT32_C(0x40000000) : 0) | (queued == 2 ? UINT32_C(0x80000000) : 0);
+            }
             case 0x04600010: /* PI_STATUS: the native PI completes DMA synchronously. */
                 return 0;
         }
@@ -865,8 +886,19 @@ void recomp_store_slow(Runtime *rt, uint32_t address, uint64_t value, unsigned b
 #endif
     if (bytes == 4 && recomp_direct_address(address)) {
         uint32_t bus = address & UINT32_C(0x1fffffff);
+        if (recomp_is_viewer_unmapped(rt, bus))
+            return;
         if (si_word_address(bus)) {
             recomp_si_write_word(rt, bus, (uint32_t)value);
+            return;
+        }
+        uint32_t flash_word = (uint32_t)value;
+        if (bus >= 0x08000000 && recomp_flash_mapped_word(rt, bus, &flash_word, true))
+            return;
+        if (bus >= 0x04600014 && bus <= 0x04600030 && !(bus & 3)) {
+            static const uint8_t masks[] = {0xff, 0xff, 0x0f, 0x03};
+            unsigned index = (bus - 0x04600014) / 4;
+            rt->pi_timing[index / 4][index % 4] = (uint8_t)value & masks[index % 4];
             return;
         }
         if (bus >= 0x04000000 && bus < 0x04002000) {
@@ -876,6 +908,10 @@ void recomp_store_slow(Runtime *rt, uint32_t address, uint64_t value, unsigned b
         switch (bus) {
             case 0x04040010:
                 recomp_task_set_sp_status(rt, (uint32_t)value);
+                return;
+            case 0x04500010: /* AI_DACRATE */
+            case 0x04500014: /* AI_BITRATE */
+                recomp_ai_write_rate(rt, bus, (uint32_t)value);
                 return;
             case 0x04600010:
                 /* PI reset and interrupt clear. No transfer is in flight, and

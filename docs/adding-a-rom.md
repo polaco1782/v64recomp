@@ -21,7 +21,10 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-These are the investigation tools and when to use them:
+Agents must run the tested repository command for each supported operation,
+including one-off checks. See [the mandatory tool rule](../AGENTS.md#required-rom-investigation-tools).
+Run `.venv/bin/python tools/analyze.py --help` to list analysis commands and
+append `--help` to a subcommand for its accepted inputs.
 
 | Tool | Purpose |
 | --- | --- |
@@ -43,7 +46,7 @@ These are the investigation tools and when to use them:
 | `tools/analyze.py candidates` | Find potentially missing entries from owned address-producing code, image-wide pointers, stack frames and direct calls in candidate bodies; report bounded control-flow and ownership checks. |
 | `tools/analyze.py export-rom` | Export and verify the same prepared CPU image used by discovery, including decompressed code. |
 | `tools/analyze.py crash` | Summarize a controlled crash and resolve native frames with `addr2line`. |
-| `tools/desktop_replay.py` | Replay text inputs as keyboard actions in a launched app's own X11 window; capture Release scenes and record the bounded process result. |
+| `tools/desktop_replay.py` | Replay text inputs in the launched app's X11 window, capture Release scenes and record the bounded process result. Use `--save FILE` for a dedicated replay save. |
 | Optional MIPS disassembler/decompiler, such as Ghidra | Investigate loaders, BSS bounds, callbacks and data structures. Configure big-endian VR4300/MIPS III semantics and the verified address mapping. |
 
 System tools such as GDB and binutils must be installed on the host. The shared

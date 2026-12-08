@@ -27,9 +27,9 @@ def switch_bound(read, jump, scale, start, expanded, visited):
     if scale.pc - 8 < start:
         return None
     branch = guard
-    if branch.opcode != 'beq':
+    if branch.opcode not in ('beq', 'beql'):
         branch = read(scale.pc - 8)
-    if branch.opcode != 'beq':
+    if branch.opcode not in ('beq', 'beql') or (branch.likely and scale.pc == branch.pc + 4):
         return None
 
     # SN64 often schedules register saves and unrelated loads between the
@@ -52,12 +52,13 @@ def switch_bound(read, jump, scale, start, expanded, visited):
         return None
     if scale.pc != branch.pc + 4:
         slot = read(branch.pc + 4)
-        if (scale.pc not in expanded or slot.gpr_write_mask & (1 << bound.rs)
-                or not (slot.opcode in ('or', 'addu', 'addiu', 'sll')
-                        or (slot.opcode in ('sw', 'sd', 'swc1', 'sdc1') and slot.rs == 29))):
+        # A likely branch annuls the slot on the in-range fallthrough.
+        if (scale.pc not in expanded or (not branch.likely and
+                (slot.gpr_write_mask & (1 << bound.rs) or slot.opcode not in
+                 ('or', 'addu', 'daddu', 'addiu', 'sll', 'sb', 'sh', 'sw', 'sd', 'swc1', 'sdc1', 'mov.s', 'mov.d')))):
             return None
     if (not 0 < bound.immediate <= 8192 or not bound.rs or not bound.rt or bound.rt == bound.rs
-            or {branch.rs, branch.rt} != {0, bound.rt} or target(branch) < jump.pc + 8
+            or {branch.rs, branch.rt} != {0, bound.rt} or first < target(branch) < jump.pc + 8
             or scale.rt != bound.rs):
         return None
 
@@ -77,8 +78,15 @@ def infer_local_switch(rom, sections, section, read, jump, start, expanded, visi
     if jump.pc - 20 < start:
         return None
     scale, high, add, load = (read(pc) for pc in range(jump.pc - 16, jump.pc, 4))
-    if ([i.opcode for i in (scale, high, add, load)] != ['sll', 'lui', 'addu', 'lw']
-            or scale.shift != 2 or not scale.rd or not high.rt or high.rt == scale.rd
+    word_scale = scale.opcode == 'sll' and scale.shift == 2
+    if scale.opcode == 'sllv':
+        # GCC can put "li shift, 2" in the range check's delay slot.
+        amount = read(scale.pc - 4)
+        word_scale = (scale.pc - 8 >= start and not read(scale.pc - 8).likely
+                      and amount.pc in visited and amount.opcode == 'addiu' and amount.rs == 0
+                      and amount.rt == scale.rs and amount.rt != 0 and amount.immediate == 2)
+    if (not word_scale or [i.opcode for i in (high, add, load)] != ['lui', 'addu', 'lw']
+            or not scale.rd or not high.rt or high.rt == scale.rd
             or {add.rs, add.rt} != {scale.rd, high.rt} or not add.rd
             or load.rs != add.rd or not load.rt or jump.rs != load.rt
             or any(pc not in expanded for pc in (high.pc, add.pc, load.pc))):

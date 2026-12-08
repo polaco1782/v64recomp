@@ -25,10 +25,15 @@ struct RecompPlatform {
     uint32_t pi_access_queue, pi_request;
     uint32_t vi_queue, vi_message, pi_queue, mode_ctrl;
     uint64_t next_vi, retrace_phase;
-    uint32_t *code_received;
+
+    struct {
+        uint32_t physical, received;
+    } *code_load_state;
+
+    bool has_tlb_code;
     uint8_t *sram;
     struct FlashRam *flash;
-    uint32_t flash_handle, flash_version;
+    uint32_t flash_version;
 };
 
 static inline RecompPlatform *platform(Runtime *rt) {
@@ -48,7 +53,7 @@ static inline void link_pi_handle(Runtime *rt, uint32_t handle, uint32_t table_h
 }
 
 static inline bool recomp_flash_matches_handle(const RecompPlatform *p, uint32_t handle, uint32_t base) {
-    return p->flash && handle && handle == p->flash_handle && base == UINT32_C(0xa8000000);
+    return p->flash && handle && base == UINT32_C(0xa8000000);
 }
 
 enum { FLASH_CART_BASE = 0x08000000, FLASH_COMMAND_OFFSET = 0x10000 };

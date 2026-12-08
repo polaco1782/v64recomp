@@ -197,7 +197,18 @@ Treat pointer scans, stack-prologue scans, and valid-looking MIPS as candidates.
 Review call sites, instruction flow, alignment, section identity, and code/data
 ownership before adding entries. Do not blindly apply another game's analyzer.
 
-Use the maintained command-line tools before writing investigation snippets:
+Agents must use the tested repository CLI for every investigation it supports,
+including one-off checks. Follow [the mandatory tool rule](AGENTS.md#required-rom-investigation-tools).
+Check `tools/analyze.py --help`
+and the subcommand help before selecting a command. Before metadata exists,
+use `rom` for identification, range hashes and mapped disassembly. With
+metadata, use `address` for a PC, `disassemble` for an owned function, and
+`dump-cpu` for verified CPU bytes, assembly and an address manifest. For a
+partial inventory pass `--allow-partial` to dump only discovered instructions.
+Use `tools/compare_native_hooks.py` for full-body SDK candidate comparisons.
+Do not duplicate these operations in temporary scripts or inline snippets.
+Extend and document the closest maintained tool when a needed operation is
+missing.
 
 - For every new ROM, use the heuristic function scanner before the first gameplay
   replay and review it again after a coherent discovery correction. Generation

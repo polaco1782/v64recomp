@@ -144,6 +144,8 @@ struct Runtime {
     void (*poll_platform)(Runtime *);
     const uint8_t *rom; /* Verified canonical bytes, owned by the caller. */
     size_t rom_size;
+    /* PI domain timing registers in bus order: latency, pulse width, page size, release. */
+    uint8_t pi_timing[2][4];
     uint8_t rom_sha1[20];
     const char *live_patch_dir; /* Default control directory for this game. */
     const char *live_patch_python, *live_patch_script, *live_patch_game, *live_patch_build_dir;

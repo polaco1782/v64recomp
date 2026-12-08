@@ -283,6 +283,7 @@ keeps the detailed validation history and known gaps.
 | [Duke Nukem 64](games/duke-us/README.md) | `duke-us` | Menus and first-level gameplay. |
 | [Hexen](games/hexen-us/README.md) | `hexen-us` | Class selection and first-level fighter gameplay. |
 | [Nightmare Creatures](games/nightmare-us/README.md) | `nightmare-us` | Character selection and playable Chelsea. |
+| [Paper Mario (US)](games/paper-mario-us/README.md) | `paper-mario-us` | Creates and reloads a save. Mario can walk and jump in Peach's Castle after the opening journey through Toad Town. |
 | [Shadow Man](games/shadowman-us/README.md) | `shadowman-us` | Menus, movement and rendered level progression. |
 | [Turok: Dinosaur Hunter US v1.2](games/turok-us-v12/README.md) | `turok-us-v12` | Experimental; first-person gameplay and automap. |
 | [Turok 2: Seeds of Evil US 1.0](games/turok2-us/README.md) | `turok2-us` | Port of Adia gameplay with WASD, mouse-look and the native pause menu in earlier RT64 builds. |

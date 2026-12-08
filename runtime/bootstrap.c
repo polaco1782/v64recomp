@@ -12,6 +12,10 @@ bool recomp_rom_attach(Runtime *rt, const uint8_t *rom, size_t size, const uint8
         return false;
     rt->rom = rom;
     rt->rom_size = size;
+    rt->pi_timing[0][0] = rom[3];
+    rt->pi_timing[0][1] = rom[2];
+    rt->pi_timing[0][2] = rom[1] & 15;
+    rt->pi_timing[0][3] = (rom[1] >> 4) & 3;
     memcpy(rt->rom_sha1, sha1, 20);
     RECOMP_LOG("game", "verified ROM title=%.20s bytes=%zu entry=0x%08" PRIx32 " country=0x%02x revision=%u",
                (const char *)rom + 0x20, size,

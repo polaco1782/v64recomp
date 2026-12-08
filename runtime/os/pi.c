@@ -10,13 +10,40 @@ bool recomp_pi_rom_range(Runtime *rt, uint32_t *offset, uint32_t bytes) {
     return rt->rom && *offset <= rt->rom_size && bytes <= rt->rom_size - *offset;
 }
 
+/* A PI code load can target an RDRAM buffer mapped through the guest TLB.
+ * Require contiguous backing for the whole image and a fresh DMA after a remap. */
+void recomp_pi_refresh_code_mappings(Runtime *rt) {
+    RecompPlatform *p = rt->platform;
+    if (!p || !p->has_tlb_code)
+        return;
+    for (size_t i = 0; i < p->config.code_load_count; i++) {
+        const RecompBootLoad *s = &p->config.code_loads[i];
+        if (s->vram < 0xc0000000)
+            continue;
+        uint32_t base = recomp_probe_tlb(rt, s->vram);
+        if ((uint64_t)base + s->size > rt->rdram_size)
+            base = UINT32_MAX;
+        for (uint32_t step = 0x1000 - (s->vram & 0xfff); base != UINT32_MAX && step < s->size; step += 0x1000) {
+            if (recomp_probe_tlb(rt, s->vram + step) != base + step)
+                base = UINT32_MAX;
+        }
+        if (base != p->code_load_state[i].physical) {
+            p->code_load_state[i].physical = base;
+            p->code_load_state[i].received = 0;
+            rt->section_loaded[s->section] = false;
+        }
+    }
+}
+
 static void code_loaded(Runtime *rt, uint32_t physical, uint32_t offset, uint32_t size) {
     if (!rt->platform)
         return;
     RecompPlatform *p = platform(rt);
     for (size_t i = 0; i < p->config.code_load_count; i++) {
         const RecompBootLoad *s = &p->config.code_loads[i];
-        uint32_t base = recomp_ram_address(rt, s->vram, s->size);
+        uint32_t base = p->code_load_state[i].physical;
+        if (base == UINT32_MAX)
+            continue;
         uint64_t end = (uint64_t)physical + size, section_end = (uint64_t)base + s->size;
         if (physical >= section_end || base >= end)
             continue;
@@ -24,21 +51,37 @@ static void code_loaded(Runtime *rt, uint32_t physical, uint32_t offset, uint32_
         uint32_t last = end < section_end ? (uint32_t)end : (uint32_t)section_end;
         rt->section_loaded[s->section] = false;
         if ((uint64_t)offset + first - physical != (uint64_t)s->rom_offset + first - base) {
-            p->code_received[i] = 0;
+            p->code_load_state[i].received = 0;
             continue;
         }
         if (first == base)
-            p->code_received[i] = 0;
-        if (first - base == p->code_received[i])
-            p->code_received[i] += last - first;
+            p->code_load_state[i].received = 0;
+        if (first - base == p->code_load_state[i].received)
+            p->code_load_state[i].received += last - first;
         else
-            p->code_received[i] = 0;
-        if (p->code_received[i] == s->size)
+            p->code_load_state[i].received = 0;
+        if (p->code_load_state[i].received == s->size)
             rt->section_loaded[s->section] = true;
         if (rt->section_loaded[s->section])
             RECOMP_LOG("game", "code section=%" PRIu32 " loaded ram=0x%08" PRIx32 " rom=0x%08" PRIx32 " bytes=%" PRIu32,
                        s->section, s->vram, s->rom_offset, s->size);
     }
+}
+
+/* No cartridge device drives domain 1 address 3. The low address halfword
+ * remains on the PI bus until the next page address is selected. */
+static bool read_unmapped_pi(Runtime *rt, uint32_t cart, uint32_t address, uint32_t size) {
+    if (cart < 0x1fd00000 || cart > 0x1fffffff || !size || size > 0x20000000 - cart)
+        return false;
+    uint32_t ram = recomp_dma_address(rt, address, size, true);
+    uint32_t page_mask = (4u << rt->pi_timing[0][2]) - 1;
+    uint16_t latch = (uint16_t)(cart & ~1u);
+    for (uint32_t i = 0; i < size; i++) {
+        if (!((cart + i) & page_mask))
+            latch = (uint16_t)(cart + i);
+        recomp_ram_store8(rt->rdram, ram + i, (uint8_t)(i & 1 ? latch : latch >> 8));
+    }
+    return true;
 }
 
 static void persist_sram(RecompPlatform *p, uint32_t offset) {
@@ -91,7 +134,10 @@ void recomp_pi_service(Runtime *rt) {
             uint32_t type = (uint32_t)recomp_load(rt, mb, 2);
             uint32_t handle = type == 15 || type == 16 ? (uint32_t)recomp_load(rt, mb + 20, 4) : 0;
             uint32_t base = handle ? (uint32_t)recomp_load(rt, handle + 12, 4) : UINT32_C(0xb0000000);
-            if (recomp_flash_matches_handle(p, handle, base)) {
+            uint32_t cart = (base | offset) & 0x1fffffff;
+            if ((type == 15 || type == 11) && read_unmapped_pi(rt, cart, address, size)) {
+                /* Normal queue completion below also applies to an undriven read. */
+            } else if (recomp_flash_matches_handle(p, handle, base)) {
                 recomp_flash_dma(rt, address, offset, size, type == 16);
             } else if ((base & UINT32_C(0x1fff0000)) == UINT32_C(0x08000000) && p->sram) {
                 offset = ((base | offset) & UINT32_C(0x1fffffff)) - UINT32_C(0x08000000);
@@ -150,13 +196,16 @@ void recomp_os_create_speed_param(Runtime *rt, MipsContext *ctx, uint32_t cart_t
     RECOMP_TRACE_OS(rt, ctx);
     if (platform(rt)->initialized)
         recomp_fail("PI timing initialization after OS startup", ctx->pc);
-    recomp_store8(rt, cart_type, 7);
-    recomp_store8(rt, cart_type + 1, rt->rom[3]);
-    recomp_store8(rt, cart_type + 2, rt->rom[1] & 15);
-    recomp_store8(rt, cart_type + 3, (rt->rom[1] >> 4) & 3);
-    recomp_store8(rt, cart_type + 4, rt->rom[2]);
-    recomp_store8(rt, dom2_type, 7);
-    recomp_fill_ram(rt, dom2_type + 1, 0, 4);
+    uint32_t types[] = {cart_type, dom2_type};
+    for (unsigned domain = 0; domain < 2; domain++) {
+        uint32_t type = types[domain];
+        const uint8_t *timing = rt->pi_timing[domain];
+        recomp_store8(rt, type, 7);
+        recomp_store8(rt, type + 1, timing[0]);
+        recomp_store8(rt, type + 2, timing[2]);
+        recomp_store8(rt, type + 3, timing[3]);
+        recomp_store8(rt, type + 4, timing[1]);
+    }
 }
 
 void recomp_os_create_speed_param_handles(Runtime *rt, MipsContext *ctx, uint32_t cart, uint32_t dom2) {
@@ -274,6 +323,9 @@ void recomp_os_epi_read_io(Runtime *rt, MipsContext *ctx) {
     uint32_t value = 0;
     if (!(offset & 3) && rt->platform && recomp_flash_matches_handle(platform(rt), handle, base)) {
         value = recomp_flash_read_word(rt, (offset | base) - base);
+    } else if (base == UINT32_C(0xb0000000) && !(offset & 3) &&
+               recomp_is_viewer_unmapped(rt, (offset | base) & UINT32_C(0x1fffffff))) {
+        value = 0;
     } else if (base == UINT32_C(0xb0000000) && !(offset & 3) && recomp_pi_rom_range(rt, &offset, 4)) {
         for (unsigned i = 0; i < 4; i++)
             value = (value << 8) | rt->rom[offset + i];
@@ -374,7 +426,8 @@ static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t
     uint32_t offset = cart - (sram ? UINT32_C(0x08000000) : UINT32_C(0x10000000));
     bool flash =
         rt->platform && platform(rt)->flash && cart >= FLASH_CART_BASE && cart < FLASH_CART_BASE + FLASH_COMMAND_OFFSET;
-    if (!sram && !flash) {
+    bool undriven = direction == 0 && read_unmapped_pi(rt, cart, address, size);
+    if (!sram && !flash && !undriven) {
         if (cart < UINT32_C(0x10000000) || cart >= UINT32_C(0x1fc00000))
             return -1;
         if (direction == 1)
@@ -385,7 +438,7 @@ static int32_t raw_pi_dma(Runtime *rt, uint32_t cart, uint32_t address, uint32_t
     /* The SDK translates the first DRAM address. PI then advances physically. */
     if (flash) {
         recomp_flash_dma(rt, address, cart - FLASH_CART_BASE, size, direction == 1);
-    } else {
+    } else if (!undriven) {
         uint32_t physical = recomp_dma_address(rt, address, size, direction == 0);
         if (sram)
             transfer_sram(rt, physical, offset, size, direction == 1);
@@ -424,10 +477,23 @@ static uint32_t pi_domain_slot(Runtime *rt, uint32_t handle, uint32_t table) {
     return table + domain * 4;
 }
 
+static void apply_handle_timing(Runtime *rt, uint32_t current, uint32_t handle) {
+    static const uint8_t fields[] = {5, 8, 6, 7}; /* LAT, PWD, PGS, RLS */
+    uint32_t base = 0xa4600014 + 16u * recomp_load8(rt, handle + 9);
+    for (unsigned i = 0; i < sizeof(fields); i++) {
+        uint8_t value = recomp_load8(rt, handle + fields[i]);
+        if (value != recomp_load8(rt, current + fields[i]))
+            recomp_store32(rt, base + 4 * i, value);
+    }
+}
+
 static void select_pi_handle(Runtime *rt, uint32_t handle, uint32_t table) {
     uint32_t slot = pi_domain_slot(rt, handle, table);
-    if (recomp_load32(rt, slot) != handle)
+    uint32_t current = recomp_load32(rt, slot);
+    if (current != handle) {
+        apply_handle_timing(rt, current, handle);
         recomp_store32(rt, slot, handle);
+    }
 }
 
 // Select the active handle for its PI domain, then perform the raw DMA transfer.
@@ -439,6 +505,7 @@ void recomp_os_epi_raw_start_dma_handle(Runtime *rt, MipsContext *ctx, uint32_t 
 static void update_pi_timing(Runtime *rt, uint32_t handle, uint32_t table) {
     uint32_t current = recomp_load32(rt, pi_domain_slot(rt, handle, table));
     if (recomp_load8(rt, current + 4) != recomp_load8(rt, handle + 4)) {
+        apply_handle_timing(rt, current, handle);
         for (unsigned i = 4; i <= 8; ++i)
             recomp_store8(rt, current + i, recomp_load8(rt, handle + i));
     }
@@ -457,17 +524,14 @@ static void pi_raw_word(Runtime *rt, MipsContext *ctx, uint32_t device, uint32_t
         recomp_fail("invalid raw PI word address", bus);
     uint32_t cart = bus & UINT32_C(0x1fffffff);
     uint32_t word = data;
-    if (cart >= 0x05000000 && cart < 0x08000000) {
+    if (recomp_is_viewer_unmapped(rt, cart)) {
+        word = 0;
+    } else if (cart >= 0x05000000 && cart < 0x08000000) {
         /* Unpopulated 64DD register and IPL windows. A completed read
          * samples the undriven low address lines on both halfword beats. */
         word = (cart & 0xffff) * UINT32_C(0x10001);
-    } else if (cart >= FLASH_CART_BASE && cart <= FLASH_CART_BASE + FLASH_COMMAND_OFFSET && rt->platform &&
-               platform(rt)->flash) {
-        uint32_t offset = cart - FLASH_CART_BASE;
-        if (write)
-            recomp_flash_write_word(rt, offset, word);
-        else
-            word = recomp_flash_read_word(rt, offset);
+    } else if (recomp_flash_mapped_word(rt, cart, &word, write)) {
+        /* The cartridge handles this word through the same bus as CPU loads and stores. */
     } else if (cart >= 0x08000000 && cart < 0x08008000 && platform(rt)->sram) {
         RecompPlatform *p = platform(rt);
         uint32_t offset = cart - 0x08000000;

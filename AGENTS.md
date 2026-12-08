@@ -1,5 +1,25 @@
 # Game layout conventions
 
+## Required ROM investigation tools
+
+Agents must use the repository's tested tools whenever they cover the task,
+including ROM import, investigation, generation, builds and replay. This
+applies to one-off checks as well as port bring-up and debugging. Start a
+ROM investigation with
+`tools/analyze.py --help` and the relevant subcommand's `--help`. Use `rom`
+for header, byte-order, hash and disassembly checks before metadata exists.
+With matching generated metadata, use `address` for a guest PC, `disassemble`
+for a function, and `dump-cpu` for a CPU binary, disassembly and address map.
+Use `callbacks` for target provenance, `sdk-symbols` and
+`tools/compare_native_hooks.py` for SDK candidates, and `diagnose` for a
+runtime failure. Run these through the repository Python environment.
+Do not write temporary scripts or inline Python that duplicate these commands.
+If a required operation is missing, extend the closest maintained tool and
+document how to invoke it. Validate the extension on the original case, then
+run the investigation through the maintained command. See [the command reference](docs/adding-a-rom.md).
+
+## Game layout
+
 For camera/FOV extensions, follow [the FOV investigation guide](docs/field-of-view.md)
 to trace projection, CPU visibility and scope against the exact ROM.
 

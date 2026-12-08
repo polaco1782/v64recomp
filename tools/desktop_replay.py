@@ -168,6 +168,8 @@ def run(args) -> int:
     if shots and not shutil.which('import'):
         raise RecompError('captures require ImageMagick import; omit --capture-at to run without captures')
     command = [str(args.executable.resolve()), '--frames', str(args.frames)]
+    if args.save is not None:
+        command.extend(['--save', str(args.save.resolve())])
     args.output.mkdir(parents=True, exist_ok=True)
     desktop = X11()
     process, held, captures, sent, timed_out = None, set(), [], 0, False
@@ -232,6 +234,7 @@ def main() -> int:
     parser.add_argument('--executable', required=True, type=Path, help='native app accepting --frames N')
     parser.add_argument('--frames', required=True, type=int, help='bounded app frame budget at 60 Hz')
     parser.add_argument('--input', type=Path, help='FRAME BUTTONS X Y text replay; omit for an idle run')
+    parser.add_argument('--save', type=Path, help='pass this save path to the game for the replay')
     parser.add_argument('--output', required=True, type=Path, help='directory for run.log, run.json and captures')
     parser.add_argument('--capture-at', action='append', type=float, default=[], metavar='SECONDS', help='capture the child window at this wall time; repeatable')
     parser.add_argument('--start-delay', type=float, default=.2, help='seconds added to replay key timestamps')

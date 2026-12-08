@@ -63,6 +63,17 @@ RecompAiState recomp_ai_state(Runtime *rt) {
     return rt->platform->ai;
 }
 
+void recomp_ai_write_rate(Runtime *rt, uint32_t bus, uint32_t value) {
+    RecompPlatform *p = platform(rt);
+    if (bus == 0x04500014) {
+        p->ai.bit_rate = (value & 15) + 1;
+        return;
+    }
+    recomp_ai_poll(rt);
+    p->ai.dac_rate = (value & 0x3fff) + 1;
+    p->ai.frequency = p->ai.clock / p->ai.dac_rate;
+}
+
 bool recomp_ai_set_output(Runtime *rt, const RecompAiOutput *output) {
     if (!rt->platform)
         return false;

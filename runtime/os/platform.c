@@ -31,12 +31,15 @@ bool recomp_platform_init(Runtime *rt, const RecompPlatformConfig *config) {
         if (s->section >= rt->section_count || !s->size || s->vram % 4 || s->size % 4 ||
             !recomp_pi_rom_range(rt, &offset, s->size) || offset != s->rom_offset)
             return false;
-        uint32_t physical = recomp_ram_address(rt, s->vram, s->size);
+        if ((uint64_t)s->vram + s->size > (UINT64_C(1) << 32))
+            return false;
+        uint32_t physical = s->vram >= 0xc0000000 ? s->vram : recomp_ram_address(rt, s->vram, s->size);
         for (size_t j = 0; j < i; j++) {
             const RecompBootLoad *old = &config->code_loads[j];
-            uint32_t other = recomp_ram_address(rt, old->vram, old->size);
-            if (old->section == s->section ||
-                (physical < (uint64_t)other + old->size && other < (uint64_t)physical + s->size))
+            uint32_t other = old->vram >= 0xc0000000 ? old->vram : recomp_ram_address(rt, old->vram, old->size);
+            bool overlap = physical < (uint64_t)other + old->size && other < (uint64_t)physical + s->size;
+            const uint32_t *groups = config->code_load_groups;
+            if (old->section == s->section || (overlap && (!groups || !groups[i] || groups[i] != groups[j])))
                 return false;
         }
     }
@@ -44,15 +47,21 @@ bool recomp_platform_init(Runtime *rt, const RecompPlatformConfig *config) {
     if (!p)
         return false;
     p->config = *config;
-    p->code_received = calloc(config->code_load_count ? config->code_load_count : 1, sizeof(uint32_t));
-    if (!p->code_received) {
+    p->code_load_state = calloc(config->code_load_count ? config->code_load_count : 1, sizeof(*p->code_load_state));
+    if (!p->code_load_state) {
         free(p);
         return false;
+    }
+    for (size_t i = 0; i < config->code_load_count; i++) {
+        const RecompBootLoad *s = &config->code_loads[i];
+        bool mapped = s->vram >= 0xc0000000;
+        p->has_tlb_code |= mapped;
+        p->code_load_state[i].physical = mapped ? UINT32_MAX : recomp_ram_address(rt, s->vram, s->size);
     }
     if (config->sram_size) {
         p->sram = malloc(config->sram_size);
         if (!p->sram) {
-            free(p->code_received);
+            free(p->code_load_state);
             free(p);
             return false;
         }
@@ -73,7 +82,7 @@ bool recomp_platform_init(Runtime *rt, const RecompPlatformConfig *config) {
             }
             if (!valid) {
                 free(p->sram);
-                free(p->code_received);
+                free(p->code_load_state);
                 free(p);
                 return false;
             }
@@ -83,6 +92,7 @@ bool recomp_platform_init(Runtime *rt, const RecompPlatformConfig *config) {
     }
     p->vi.retrace_count = 1;
     rt->platform = p;
+    recomp_pi_refresh_code_mappings(rt);
     rt->destroy_platform = recomp_platform_destroy;
     rt->poll_platform = poll_platform;
     return true;
@@ -93,7 +103,7 @@ void recomp_platform_destroy(Runtime *rt) {
         return;
     free(rt->platform->sram);
     free(rt->platform->flash);
-    free(rt->platform->code_received);
+    free(rt->platform->code_load_state);
     free(rt->platform);
     rt->platform = NULL;
     rt->destroy_platform = NULL;
@@ -158,6 +168,12 @@ void recomp_os_initialize(Runtime *rt, MipsContext *ctx) {
 void recomp_os_initialize_pi_timing(Runtime *rt, MipsContext *ctx, RecompFunction init_pi_timing) {
     RECOMP_TRACE_OS(rt, ctx);
     initialize(rt, ctx, init_pi_timing);
+}
+
+// GCC libultra can inline the PI timing record stores into __osInitialize_common.
+void recomp_os_initialize_inline_pi_timing(Runtime *rt, MipsContext *ctx, uint32_t cart_type, uint32_t dom2_type) {
+    recomp_os_create_speed_param(rt, ctx, cart_type, dom2_type);
+    recomp_os_initialize(rt, ctx);
 }
 
 // Return the configured RDRAM size in bytes.

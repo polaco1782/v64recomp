@@ -1,0 +1,223 @@
+checkpoints = [
+  {pc = 0x80026054, expected_word = 0x08009815, kind = "yield"}, # boot_main after callback registration
+  # nuIdleFunc is set by higher-priority threads.
+  {pc = 0x8005e98c, expected_word = 0x1040ffff, kind = "yield"},
+]
+
+[game]
+name = "Paper Mario (US)"
+rom = "../../local/paper-mario.us.z64"
+rom_sha1 = "3837f44cda784b466c9a2d99df70d77c322b97a0"
+rom_size = 0x2800000
+ram_size = 0x400000
+entry_symbol = "entry_point"
+boot_sections = [".main"]
+code_sections = [".main", ".engine1", ".engine2", ".evt", ".engine4", ".shims", ".audio-loader", ".engine-loader", ".heap-loader", ".entity", ".font-width", ".filemenu", ".hos-05", ".hos-04", ".kmr-20", ".world-script-api", ".action-idle", ".action-walk", ".action-jump", ".action-land", ".action-misc", ".action-spin-jump", ".action-tornado-jump", ".action-slide", ".action-hammer", ".action-hit-fire", ".action-knockback", ".action-hit-lava", ".action-step-up", ".action-sneaky-parasol", ".action-spin", ".action-use-spinning-flower", ".action-use-munchlesia", ".action-use-tweester", ".osr-00", ".mac-00", ".mac-01", ".kkj-00", ".fx-globals", ".fx-walking-dust", ".fx-landing-dust", ".fx-sun", ".fx-emote", ".fx-dust", ".fx-big-smoke-puff", ".fx-footprint", ".inspect-icon", ".speech-bubble"]
+
+[discovery]
+# IPL3 subtracts 0x100000 from the cartridge header entry at ROM 0x758.
+entry_vram = 0x80025c00
+allow_registered_indirect_calls = true
+regions = [
+  {name = ".shims", vram = 0x802b2000, rom_offset = 0x316f30, size = 0xf0},
+  {name = ".audio-loader", vram = 0x80200000, rom_offset = 0x3169f0, size = 0x80},
+  {name = ".engine-loader", vram = 0x80200080, rom_offset = 0x316a70, size = 0x190},
+  {name = ".main", vram = 0x80025c00, rom_offset = 0x1000, size = 0x749b0},
+  {name = ".engine1", vram = 0x800dc500, rom_offset = 0x759b0, size = 0x30420},
+  {name = ".engine2", vram = 0x8010f6d0, rom_offset = 0xa5dd0, size = 0x41be0},
+  {name = ".evt", vram = 0x802c3000, rom_offset = 0xe79b0, size = 0x17480},
+  {name = ".engine4", vram = 0x802dbd40, rom_offset = 0xfee30, size = 0x37e0},
+  {name = ".heap-loader", vram = 0x802ae000, rom_offset = 0x316c00, size = 0x190},
+  {name = ".entity", vram = 0x802e0d90, rom_offset = 0x102610, size = 0xa600},
+  {name = ".font-width", vram = 0x802eb3d0, rom_offset = 0x10cc10, size = 0x25a0},
+  {name = ".filemenu", vram = 0x80242ba0, rom_offset = 0x163400, size = 0x94e0, overlay_group = "map-menu"},
+  {name = ".hos-05", vram = 0x80240000, rom_offset = 0xa2a240, size = 0xf2a0, overlay_group = "map-menu"},
+  {name = ".hos-04", vram = 0x80240000, rom_offset = 0xa26ed0, size = 0x3370, overlay_group = "map-menu"},
+  {name = ".kmr-20", vram = 0x80240000, rom_offset = 0x8ebe20, size = 0x13060, overlay_group = "map-menu"},
+  {name = ".world-script-api", vram = 0x80280000, rom_offset = 0x7e0e80, size = 0x6520},
+  {name = ".action-idle", vram = 0x802b6000, rom_offset = 0xe23260, size = 0x480, overlay_group = "player-action"},
+  {name = ".action-walk", vram = 0x802b6000, rom_offset = 0xe236e0, size = 0x960, overlay_group = "player-action"},
+  {name = ".action-jump", vram = 0x802b6000, rom_offset = 0xe24040, size = 0x590, overlay_group = "player-action"},
+  {name = ".action-land", vram = 0x802b6000, rom_offset = 0xe24920, size = 0x5b0, overlay_group = "player-action"},
+  {name = ".action-misc", vram = 0x802b6000, rom_offset = 0xe28a30, size = 0x770, overlay_group = "player-action"},
+  {name = ".action-spin-jump", vram = 0x802b6000, rom_offset = 0xe26de0, size = 0x730, overlay_group = "player-action"},
+  {name = ".action-tornado-jump", vram = 0x802b6000, rom_offset = 0xe26710, size = 0x6d0, overlay_group = "player-action"},
+  {name = ".action-slide", vram = 0x802b6000, rom_offset = 0xe27510, size = 0x780, overlay_group = "player-action"},
+  {name = ".action-hammer", vram = 0x802b6000, rom_offset = 0xe24ed0, size = 0xe90, overlay_group = "player-action"},
+  {name = ".action-hit-fire", vram = 0x802b6000, rom_offset = 0xe27c90, size = 0x2b0, overlay_group = "player-action"},
+  {name = ".action-knockback", vram = 0x802b6000, rom_offset = 0xe287f0, size = 0x240, overlay_group = "player-action"},
+  {name = ".action-hit-lava", vram = 0x802b6000, rom_offset = 0xe27f40, size = 0x8b0, overlay_group = "player-action"},
+  {name = ".action-step-up", vram = 0x802b6000, rom_offset = 0xe245d0, size = 0x350, overlay_group = "player-action"},
+  {name = ".action-sneaky-parasol", vram = 0x802b6000, rom_offset = 0xe2a6b0, size = 0xe80, overlay_group = "player-action"},
+  {name = ".action-spin", vram = 0x802b6000, rom_offset = 0xe25d60, size = 0x9b0, overlay_group = "player-action"},
+  {name = ".action-use-spinning-flower", vram = 0x802b6000, rom_offset = 0xe29470, size = 0xed0, overlay_group = "player-action"},
+  {name = ".action-use-munchlesia", vram = 0x802b6000, rom_offset = 0xe291a0, size = 0x2d0, overlay_group = "player-action"},
+  {name = ".action-use-tweester", vram = 0x802b6000, rom_offset = 0xe2a340, size = 0x370, overlay_group = "player-action"},
+  # Opening map descriptors at ROM 0x6cdd0, 0x6b470, 0x6b490 and 0x6ce70.
+  {name = ".osr-00", vram = 0x80240000, rom_offset = 0xaac830, size = 0x37c0, overlay_group = "map-menu"},
+  {name = ".mac-00", vram = 0x80240000, rom_offset = 0x7ead10, size = 0x15b70, overlay_group = "map-menu"},
+  {name = ".mac-01", vram = 0x80240000, rom_offset = 0x800880, size = 0x22a40, overlay_group = "map-menu"},
+  {name = ".kkj-00", vram = 0x80240000, rom_offset = 0xabb290, size = 0x9ee0, overlay_group = "map-menu"},
+  # clear_effect_data maps the globals page. load_effect maps one page per 24-byte gEffectTable record.
+  {name = ".fx-globals", vram = 0xe0200000, rom_offset = 0x325ad0, size = 0x940},
+  {name = ".fx-walking-dust", vram = 0xe000e000, rom_offset = 0x32c110, size = 0x690},
+  {name = ".fx-landing-dust", vram = 0xe000c000, rom_offset = 0x328110, size = 0xd90},
+  {name = ".fx-sun", vram = 0xe0120000, rom_offset = 0x40b3f0, size = 0x7b0},
+  {name = ".fx-emote", vram = 0xe0020000, rom_offset = 0x333ec0, size = 0xdb0},
+  {name = ".fx-dust", vram = 0xe002a000, rom_offset = 0x33e8c0, size = 0x740},
+  {name = ".fx-big-smoke-puff", vram = 0xe0002000, rom_offset = 0x3278f0, size = 0x820},
+  {name = ".fx-footprint", vram = 0xe0018000, rom_offset = 0x32f580, size = 0x5d0},
+  # Both prompts DMA to the indicator slot immediately before installing their setup callback.
+  {name = ".inspect-icon", vram = 0x802b7000, rom_offset = 0xe20110, size = 0xda0, overlay_group = "indicator-icon"},
+  {name = ".speech-bubble", vram = 0x802b7000, rom_offset = 0xe20eb0, size = 0x9c0, overlay_group = "indicator-icon"},
+]
+registered_direct_calls = [
+  # Resident imports into the map, pause, battle and file-menu slot.
+  {section = ".main", pc = 0x80033aa4, expected_word = 0x0c09027d, target = 0x802409f4},
+  {section = ".main", pc = 0x80033c74, expected_word = 0x0c0902aa, target = 0x80240aa8},
+  {section = ".main", pc = 0x80034b64, expected_word = 0x0c091018, target = 0x80244060},
+  {section = ".main", pc = 0x80034bac, expected_word = 0x0c091109, target = 0x80244424},
+  {section = ".main", pc = 0x80034bd0, expected_word = 0x0c091109, target = 0x80244424},
+  {section = ".main", pc = 0x80034cf8, expected_word = 0x0c0911c2, target = 0x80244708},
+  {section = ".main", pc = 0x80035454, expected_word = 0x0c091238, target = 0x802448e0},
+  {section = ".main", pc = 0x8003548c, expected_word = 0x0c090c68, target = 0x802431a0},
+  {section = ".main", pc = 0x80035594, expected_word = 0x0c091238, target = 0x802448e0},
+  {section = ".main", pc = 0x800355a8, expected_word = 0x0c090c68, target = 0x802431a0},
+  {section = ".main", pc = 0x80035680, expected_word = 0x0c0912f1, target = 0x80244bc4},
+  {section = ".main", pc = 0x80035874, expected_word = 0x0c0912c0, target = 0x80244b00},
+  {section = ".main", pc = 0x80035b48, expected_word = 0x0c0912f1, target = 0x80244bc4},
+  {section = ".main", pc = 0x80035c10, expected_word = 0x0c0912c0, target = 0x80244b00},
+  {section = ".main", pc = 0x80072c6c, expected_word = 0x0c090464, target = 0x80241190},
+  # HUD icons and partners DMA different routines into the same slots.
+  {section = ".engine1", pc = 0x800dfb9c, expected_word = 0x0c0af81c, target = 0x802be070},
+  {section = ".engine1", pc = 0x800e0360, expected_word = 0x0c0adc00, target = 0x802b7000},
+  {section = ".engine1", pc = 0x800e0500, expected_word = 0x0c0adc75, target = 0x802b71d4},
+  {section = ".engine1", pc = 0x800e0688, expected_word = 0x0c0adc72, target = 0x802b71c8},
+  {section = ".engine1", pc = 0x800e0b00, expected_word = 0x0c0adc7a, target = 0x802b71e8},
+  {section = ".engine1", pc = 0x800e6b24, expected_word = 0x0c0af5f7, target = 0x802bd7dc},
+]
+jump_tables = [
+  {pc = 0xe000c6f0, expected_word = 0x00400008, table_vram = 0xe000cd70, count = 5, sha256 = "c66de19d7b6ed22534a431697221de1d00c91e7b3902568cb79e0137e628264d"},
+  {pc = 0x801252c4, expected_word = 0x00400008, table_vram = 0x80150538, count = 16, sha256 = "cedd7752e1eda5dbf509b19a2f456a8731ee33ffa6ba786aaa09d3ebf9ff63c7"},
+  {pc = 0x80131e30, expected_word = 0x00400008, table_vram = 0x80150bc0, count = 5, sha256 = "897018572738c30af0554c288536bc39a467e9cf703adf0ea2cddc9702adf9da"},
+  {pc = 0x80132e00, expected_word = 0x00400008, table_vram = 0x80150cc8, count = 24, sha256 = "d7a89a2c7f22b87d9ba300b51a17d357a9bedb8fc7748a3d7d9913b2f55805d2"},
+  {pc = 0x802c893c, expected_word = 0x00400008, table_vram = 0x802da0a0, count = 19, sha256 = "0c8b6549b2e8eedc92e4bd626e50faef1afc44d13e45841debf05587cc706afd"},
+  {pc = 0x802c89b8, expected_word = 0x00400008, table_vram = 0x802da0f0, count = 19, sha256 = "064dfb456e7f7e0b166ee03af39e389f75513df2215b7731d554e2d5540c701d"},
+  {pc = 0x802c8aa8, expected_word = 0x00400008, table_vram = 0x802da140, count = 35, sha256 = "50b78700212d1cae6a7ce288d11365574fdcca787257626bbbcb9e059ecd224d"},
+  {pc = 0x8003c488, expected_word = 0x00400008, table_vram = 0x800984e0, count = 7, sha256 = "8f4a493609ce90508f1ccd13ac9c32a95e329984646df3ea41143eccb38e9005"},
+  {pc = 0x800e9de4, expected_word = 0x00400008, table_vram = 0x8010bf60, count = 56, sha256 = "6a2c8ff390444428493e6217d6438f7a5335e67a6f2b828ba08b50de6d24076f"},
+  {pc = 0x800ea834, expected_word = 0x00400008, table_vram = 0x8010c118, count = 11, sha256 = "687eb3c0fec475627c26e8ae89e8eb8c6476fe6337e7c24b6485a3b272478f57"},
+  # BGM player update state, bounded by sltiu at 0x8004e530.
+  {pc = 0x8004e544, expected_word = 0x00400008, table_vram = 0x800988c0, count = 5, sha256 = "dd79e188630dbe9e5e1b6c4883a6370cadb9cce2f6c8ade69ad4ee8e5c3c7da5"},
+]
+transfers = [
+  # Each wrapper loads its entry from the same gEffectTable record passed to load_effect.
+  {pc = 0x8006fb88, expected_word = 0x00200008, kind = "tail", targets = [0xe000e000]},
+  {pc = 0x8006fb28, expected_word = 0x00200008, kind = "tail", targets = [0xe000c160]},
+  {pc = 0x800729a8, expected_word = 0x00200008, kind = "tail", targets = [0xe0120000]},
+  {pc = 0x8006fee8, expected_word = 0x00200008, kind = "tail", targets = [0xe00202cc]},
+  {pc = 0x800700c8, expected_word = 0x00200008, kind = "tail", targets = [0xe002a000]},
+  {pc = 0x8006f948, expected_word = 0x00200008, kind = "tail", targets = [0xe0002000]},
+  {pc = 0x8006fd68, expected_word = 0x00200008, kind = "tail", targets = [0xe0018078]},
+  # effectFuncs at 0xe0200694 supplies the resident destination for each four-word shim.
+  {pc = 0xe0200418, expected_word = 0x00200008, kind = "tail", targets = [0x80067b20]},
+  {pc = 0xe0200428, expected_word = 0x00200008, kind = "tail", targets = [0x80067900]},
+  {pc = 0xe0200438, expected_word = 0x00200008, kind = "tail", targets = [0x80067820]},
+  {pc = 0xe0200448, expected_word = 0x00200008, kind = "tail", targets = [0x800677c0]},
+  {pc = 0xe0200458, expected_word = 0x00200008, kind = "tail", targets = [0x80067600]},
+  {pc = 0xe0200468, expected_word = 0x00200008, kind = "tail", targets = [0x80067500]},
+  {pc = 0xe0200478, expected_word = 0x00200008, kind = "tail", targets = [0x80067580]},
+  {pc = 0xe0200488, expected_word = 0x00200008, kind = "tail", targets = [0x8011d910]},
+  {pc = 0xe0200498, expected_word = 0x00200008, kind = "tail", targets = [0x8005a2bc]},
+  {pc = 0xe02004a8, expected_word = 0x00200008, kind = "tail", targets = [0x8005a450]},
+  {pc = 0xe02004b8, expected_word = 0x00200008, kind = "tail", targets = [0x8002ac28]},
+  {pc = 0xe02004c8, expected_word = 0x00200008, kind = "tail", targets = [0x80029600]},
+  {pc = 0xe02004e8, expected_word = 0x00200008, kind = "tail", targets = [0x800299fc]},
+  {pc = 0xe02004f8, expected_word = 0x00200008, kind = "tail", targets = [0x80029b24]},
+  {pc = 0xe0200508, expected_word = 0x00200008, kind = "tail", targets = [0x8002a2ec]},
+  {pc = 0xe0200518, expected_word = 0x00200008, kind = "tail", targets = [0x8002a350]},
+  {pc = 0xe0200528, expected_word = 0x00200008, kind = "tail", targets = [0x80029c80]},
+  {pc = 0xe0200538, expected_word = 0x00200008, kind = "tail", targets = [0x800dcb7c]},
+  {pc = 0xe0200548, expected_word = 0x00200008, kind = "tail", targets = [0x8005a564]},
+  {pc = 0xe0200558, expected_word = 0x00200008, kind = "tail", targets = [0x80061ef0]},
+  {pc = 0xe0200568, expected_word = 0x00200008, kind = "tail", targets = [0x8011d72c]},
+  {pc = 0xe0200578, expected_word = 0x00200008, kind = "tail", targets = [0x8011cfbc]},
+  {pc = 0xe0200588, expected_word = 0x00200008, kind = "tail", targets = [0x80063b90]},
+  {pc = 0xe0200598, expected_word = 0x00200008, kind = "tail", targets = [0x800674a0]},
+  {pc = 0xe02005a8, expected_word = 0x00200008, kind = "tail", targets = [0x80029620]},
+  {pc = 0xe02005b8, expected_word = 0x00200008, kind = "tail", targets = [0x800628c0]},
+  {pc = 0xe02005c8, expected_word = 0x00200008, kind = "tail", targets = [0x80137da4]},
+  {pc = 0xe02005d8, expected_word = 0x00200008, kind = "tail", targets = [0x80137e4c]},
+  {pc = 0xe02005e8, expected_word = 0x00200008, kind = "tail", targets = [0x80137ec0]},
+  {pc = 0xe02005f8, expected_word = 0x00200008, kind = "tail", targets = [0x8011d7e4]},
+  {pc = 0xe0200608, expected_word = 0x00200008, kind = "tail", targets = [0x80063f10]},
+  {pc = 0xe0200618, expected_word = 0x00200008, kind = "tail", targets = [0x80063910]},
+  {pc = 0xe0200628, expected_word = 0x00200008, kind = "tail", targets = [0x80061f30]},
+  {pc = 0xe0200638, expected_word = 0x00200008, kind = "tail", targets = [0x80138d88]},
+  {pc = 0xe0200648, expected_word = 0x00200008, kind = "tail", targets = [0x800f52e0]},
+  {pc = 0xe0200658, expected_word = 0x00200008, kind = "tail", targets = [0x801264ec]},
+  {pc = 0xe0200668, expected_word = 0x00200008, kind = "tail", targets = [0x80126474]},
+  {pc = 0xe0200678, expected_word = 0x00200008, kind = "tail", targets = [0x8011be80]},
+  {pc = 0x802ae154, expected_word = 0x0260f809, kind = "call", targets = [0x8002ac00]},
+  {pc = 0x802001f0, expected_word = 0x0140f809, kind = "call", targets = [0x80026ddc]},
+  # Boot shim resolves the resident audio entry from the IPL3 word at ROM 0x4e0.
+  {pc = 0x80200064, expected_word = 0x0080f809, kind = "call", targets = [0x8004ab00]},
+  {pc = 0x80025c38, expected_word = 0x01400008, kind = "tail", targets = [0x8005e8b0]},
+]
+entry_inventory = "startup-entries.json"
+
+[bootstrap]
+ipl3_rom_offset = 0x4c0
+ipl3_copy_size = 0x2a8
+initial_load_address = 0x80025c00
+initial_rom_offset = 0x1000
+initial_load_size = 0x100004
+bss_start = 0x8009a5b0
+bss_end = 0x800dc500
+counter_hz = 46875000
+event_table = 0x800d9f80
+thread_tail = 0x80094650
+run_queue = 0x80094658
+active_queue = 0x8009465c
+running_thread = 0x80094660
+vi_clock = 0x800958f8
+clock_rate = 0x800958f0
+# __osTimerServicesInit dereferences this list head and clears the clock globals.
+timer_list = 0x80094670
+timer_sentinel = 0x800d9210
+current_time = 0x8009a608
+base_counter = 0x8009a5c8
+vi_intr_count = 0x8009a5e4
+cart_handle = 0x800b4308
+final_rom = 0x8009a660
+
+[bootstrap.parameters]
+0x80000300 = 1
+0x80000308 = 0xb0000000
+0x80000310 = 6103
+0x80000318 = 0x400000
+0xa4001000 = 6103
+
+[graphics]
+# Display, file-menu windows (ROM 0x16a700 and 0x16616c), and screen effect surfaces.
+framebuffers = [
+  {width = 320, height = 240}, {width = 68, height = 20}, {width = 88, height = 16},
+  {width = 130, height = 54}, {width = 124, height = 15}, {width = 162, height = 25}, {width = 64, height = 64},
+]
+
+[[graphics.microcodes]]
+name = "F3DZEX2.NoN PosLight FIFO"
+code = {rom_offset = 0x71430, size = 0x1000, sha256 = "f8fc0034526be3a9e638af4eb6b9b2094d747b26d2e39c0ad85acefe434f48c0"}
+data = {rom_offset = 0x72a60, size = 0x420, sha256 = "b849fc0531145ee14d5f470f449ef33d0f9e3ac4a58919bade95f9d51051622d", task_size = 0x800}
+
+[graphics.rsp]
+images = [
+  {name = "IPL3 RSP bootstrap", rom_offset = 0xb70, size = 0x100, sha256 = "41a5f4f68d34a88f8f849be2ccc0cb7ea616ced19de16c2c1460b66995d99e0f"},
+  {name = "F3DZEX2 with overlays", rom_offset = 0x71430, size = 0x1630, sha256 = "47b222ed74f194ec0b4d1ad3a6b9a4e5b7ca75a7b7a3d679df735bf84b5113d3"},
+]
+
+[audio.rsp]
+images = [
+  {name = "IPL3 RSP bootstrap", rom_offset = 0xb70, size = 0x100, sha256 = "41a5f4f68d34a88f8f849be2ccc0cb7ea616ced19de16c2c1460b66995d99e0f"},
+  {name = "n_aspMain", rom_offset = 0x4e5a0, size = 0xc60, sha256 = "7e5932658e7f965a47b9dac8ec05b405e9ac18c26d39daddb852418f66613ba4", dma_size = 0xf80},
+]
