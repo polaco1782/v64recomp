@@ -133,7 +133,8 @@ controls. Nightmare Creatures uses horizontal mouse motion to turn the character
 The game guides record these limits and the current testing status, including
 FOV changes that still need gameplay validation.
 
-To get your desktop cursor back, press **Escape**; **F4** recaptures it for play.
+To get your desktop cursor back, press **Escape**. Press it again to resume mouse
+capture. **F4** cycles outlines in Doom 64 and recaptures the mouse in other games.
 Use **F10** or close the window to quit. Gamepads remain available; release mouse
 capture or use the game's documented mouse-disable setting for its original
 controller bindings.
@@ -356,7 +357,8 @@ Keep these shortcuts handy while you play:
 | **F5** | Reload texture packs and switch original/replacement textures. |
 | **Keypad + / −** | Adjust FOV in the [supported games](#controls-that-feel-familiar). |
 | **F12** | Open or close GameShark cheats on desktop. Browser builds also have a **Cheats** button below the canvas. |
-| **Escape / F4** | Release / recapture the mouse when a mouse adapter is enabled. |
+| **Escape** | Toggle mouse capture when a mouse adapter is enabled. |
+| **F4** | Cycle outlines in Doom 64. Recapture the mouse in other games. |
 | **F10 (mouse mode) / close window** | Quit. With the original keyboard mapping, Escape quits. |
 
 The default gamepad mapping uses the left stick for analog movement, the right

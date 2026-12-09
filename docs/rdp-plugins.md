@@ -93,9 +93,10 @@ execution and an aligned RDRAM mirror with explicit writeback. It uses
 paraLLEl-RDP's VI scanout and copies the resulting image to an SDL texture. This
 costs extra memory transfers and is not the low-latency presentation path.
 GLES3 and paraLLEl-RDP share keyboard, gamepad, WASD, and relative mouse
-controls, including game-specific menu mappings and Escape/F4 to release or
-recapture when mouse controls are enabled. Both support frame captures. GLES-specific
-texture editing, cheats, effects and widescreen are not part of paraLLEl-RDP.
+controls, including game-specific menu mappings and Escape to toggle mouse capture.
+F4 cycles outlines in Doom 64 and recaptures the mouse in other games. Both
+support frame captures. GLES-specific texture editing, cheats, effects and
+widescreen are not part of paraLLEl-RDP.
 
 ### Internal resolution
 

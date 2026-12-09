@@ -28,7 +28,8 @@ Set `RECOMP_DOOM64_FPS=30` to use the original drawing rate throughout.
 
 Use **WASD** to move and strafe. Move the **mouse** left or right to turn and
 up or down to look. Hold **Shift** to run. You can look 35° above or below
-level at the original FOV. At 140° FOV the limit is about 16°. Weapons use
+level at the original FOV. The sky follows the horizon and the distant mountains
+keep their shape. At 140° FOV the pitch limit is about 16°. Weapons use
 Doom’s original auto-aim.
 
 **Left click** fires, **E** or **right click** uses a door or switch, and the
@@ -41,16 +42,18 @@ launcher, **6** the plasma rifle, **7** the BFG, and **8** the Unmaker. **9** an
 
 **Red** outlines the top and exposed sides of moving platforms, including lifts
 that lead to secrets. **Yellow** marks secret doors and hidden exits. **Blue**
-marks ordinary doors, including ones opened by a switch. The thin outlines follow
-each surface as it moves. In Staging Area, the blue door behind the starting
-position leads to a room with a yellow secret-exit panel above a bloodstain.
+marks ordinary doors, including ones opened by a switch. All three start visible.
+Press **F4** to cycle through off, secrets only, doors only, platforms only, and
+all three again. The outlines follow each surface as it moves. In Staging Area,
+the blue door behind the starting position leads to a room with a yellow
+secret-exit panel above a bloodstain.
 
 In Doom’s menus, use **WASD** or the **arrow keys** to move the selection.
 **Enter** or **left click** confirms, including saving or loading the selected
 Controller Pak slot and activating a warp in Features. **Tab** or **right click**
 backs out. **J** and **L** press C-Left and C-Right individually.
-The mouse stays captured in these menus. **Escape** releases it and **F4** recaptures
-it. A connected controller uses the game's button layout. Set
+The mouse stays captured in these menus. **Escape** releases or recaptures it.
+A connected controller uses the game's button layout. Set
 `RECOMP_DOOM64_MOUSE=0` to use the original desktop pad mapping instead.
 `RECOMP_MOUSE_SENSITIVITY` sets degrees per mouse count (default 0.08).
 

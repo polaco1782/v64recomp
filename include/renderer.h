@@ -41,6 +41,8 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *, const RecompFramebu
 /* Present live VI memory for games that mix RDP output and software video. */
 void recomp_renderer_set_ram_scanout(RecompRenderer *);
 void recomp_gles2_configure_game(RecompRenderer *renderer);
+/* Register before creating the renderer to bind F4 in the game window. */
+void recomp_renderer_set_f4_hook(void (*pressed)(void));
 RecompRenderer *recomp_renderer_create_named(Runtime *, const char *data_path, const char *window_title);
 const char *recomp_renderer_name(const RecompRenderer *);
 #ifndef __EMSCRIPTEN__
@@ -84,7 +86,7 @@ void recomp_renderer_set_fov_hook(RecompRenderer *, void (*adjust)(int steps));
  * then stretches the completed native framebuffer to the window. */
 void recomp_renderer_set_aspect_hook(RecompRenderer *, bool (*update)(void *, float), void *opaque);
 /* Opt-in PC controls. Gameplay false releases capture and clears motion.
- * Escape toggles capture; F4 recaptures; F10 quits. Other games are unchanged. */
+ * Escape toggles capture. F4 defaults to recapture. F10 quits. */
 void recomp_renderer_mouse_mode(RecompRenderer *, bool enabled, bool gameplay);
 /* A game handling captured keyboard/mouse actions itself can omit their N64
  * button aliases. Start and physical controller input still reach the pad. */

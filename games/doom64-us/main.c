@@ -96,6 +96,7 @@ int main(int argc, char **argv) {
                             recomp_platform_init(&rt, &platform) && recomp_io_init(&rt, &io) &&
                             recomp_tasks_init(&rt, &backend),
                         "Doom 64 services init failed", 0);
+    recomp_renderer_set_f4_hook(doom64_cycle_outlines);
     renderer = recomp_renderer_create_named(&rt, options.data, "Doom 64");
     recomp_game_require(renderer != NULL, "renderer initialization failed", 0);
     gles_lighting = !strcmp(recomp_renderer_name(renderer), "GLES3");

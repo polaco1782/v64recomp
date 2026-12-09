@@ -5,6 +5,7 @@
 #include "rdp_commands.h"
 #include "door_outline.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 enum { Floor = 1, Ceiling = 2, BothPlanes = Floor | Ceiling, TaggedDoor = 4, TaggedPlat = 8, Stairs = 16 };
@@ -80,6 +81,19 @@ static uint8_t tagged_motion(unsigned action) {
 static uint32_t lines, num_lines, sectors, num_sectors;
 static bool *platforms;
 static const uint32_t platform_red = UINT32_C(0xff3030ff);
+
+enum OutlineMode { Secrets, Doors, Platforms, AllOutlines, OutlinesOff, OutlineModeCount };
+static enum OutlineMode outline_mode = AllOutlines;
+
+static bool show_outline(enum OutlineMode group) {
+    return outline_mode == AllOutlines || outline_mode == group;
+}
+
+void doom64_cycle_outlines(void) {
+    static const char *const names[] = {"secrets", "doors", "platforms", "all", "off"};
+    outline_mode = (outline_mode + 1) % OutlineModeCount;
+    fprintf(stderr, "Doom 64 outlines: %s\n", names[outline_mode]);
+}
 
 static bool platform_floor(uint32_t sector) {
     uint32_t index = (sector - sectors) / SectorSize;
@@ -213,7 +227,7 @@ void doom64_find_doors(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 }
 
 static uint32_t door_color(Runtime *rt, uint32_t seg, uint32_t caller) {
-    if (caller != DOOM_DOOR_UPPER_RETURN && caller != DOOM_DOOR_LOWER_RETURN)
+    if (outline_mode == OutlinesOff || (caller != DOOM_DOOR_UPPER_RETURN && caller != DOOM_DOOR_LOWER_RETURN))
         return 0;
     uint32_t line = recomp_load32(rt, seg + 0x14), index = (line - lines) / LineSize;
     if (index >= num_lines)
@@ -224,10 +238,10 @@ static uint32_t door_color(Runtime *rt, uint32_t seg, uint32_t caller) {
     unsigned plane = caller == DOOM_DOOR_UPPER_RETURN ? Ceiling : Floor;
     unsigned mask = plane << (reverse ? 2 : 0);
     if (face.secret & mask)
-        return 0xffff00ff; // Yellow
+        return show_outline(Secrets) ? 0xffff00ff : 0; // Yellow
     if (face.ordinary & mask)
-        return 0x4080ffff; // Blue
-    if (plane == Floor && platform_floor(back) && platform_edge(rt, back, line))
+        return show_outline(Doors) ? 0x4080ffff : 0; // Blue
+    if (show_outline(Platforms) && plane == Floor && platform_floor(back) && platform_edge(rt, back, line))
         return platform_red;
     return 0;
 }
@@ -403,7 +417,7 @@ void doom64_outline_platform(Runtime *rt, MipsContext *ctx, RecompFunction origi
     int count = (int32_t)mips_reg_a1(ctx);
     uint32_t vertices = recomp_load32(rt, DOOM_FOV_VERTEX_CURSOR);
     original(rt, ctx);
-    if (caller != DOOM_DOOR_FLOOR_RETURN && caller != DOOM_DOOR_LIQUID_FLOOR_RETURN)
+    if (!show_outline(Platforms) || (caller != DOOM_DOOR_FLOOR_RETURN && caller != DOOM_DOOR_LIQUID_FLOOR_RETURN))
         return;
     uint32_t sector = recomp_load32(rt, DOOM_DOOR_FRONT_SECTOR);
     if (!platform_floor(sector) || count < 3)

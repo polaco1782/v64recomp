@@ -6,6 +6,7 @@ struct RecompSdlInput {
     RecompInput *input;
     Runtime *runtime;
     void (*toggle_rumble)(Runtime *, unsigned, const RecompRumbleOutput *);
+    void (*f4_pressed)(void);
     RecompRdpInputConfig input_config;
     RecompMouseFrame mouse_frame;
     RecompCameraStick camera_stick;
@@ -20,6 +21,8 @@ RecompSdlInput *recomp_sdl_input_create(SDL_Window *window, const RecompRdpCreat
     if (!s)
         return NULL;
     s->window = window;
+    if (info->size >= offsetof(RecompRdpCreateInfo, f4_pressed) + sizeof(info->f4_pressed))
+        s->f4_pressed = info->f4_pressed;
     if (info->size >= offsetof(RecompRdpCreateInfo, toggle_rumble) + sizeof(info->toggle_rumble)) {
         s->runtime = info->runtime;
         s->toggle_rumble = info->toggle_rumble;
@@ -101,8 +104,12 @@ bool recomp_sdl_input_events(RecompSdlInput *s, RecompInputEventHook hook, void 
                     return false;
                 s->mouse_released = s->mouse_captured;
             }
-            if (key == SDL_SCANCODE_F4)
-                s->mouse_released = false;
+            if (key == SDL_SCANCODE_F4 && event.key.windowID == SDL_GetWindowID(s->window)) {
+                if (s->f4_pressed)
+                    s->f4_pressed();
+                else
+                    s->mouse_released = false;
+            }
         }
         if (s->input_config.fov_adjust && (SDL_GetWindowFlags(s->window) & SDL_WINDOW_INPUT_FOCUS) &&
             (key == SDL_SCANCODE_KP_PLUS || key == SDL_SCANCODE_KP_MINUS))

@@ -41,6 +41,11 @@ struct RecompRenderer {
 };
 
 static bool rumble_enabled = true;
+static void (*f4_pressed)(void);
+
+void recomp_renderer_set_f4_hook(void (*pressed)(void)) {
+    f4_pressed = pressed;
+}
 
 #ifdef __EMSCRIPTEN__
 const RecompRdpPlugin *recomp_rdp_builtin_gles(void);
@@ -269,6 +274,7 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
         .rdram = rt->rdram,
         .rdram_size = rt->rdram_size,
         .title = s->window_title,
+        .f4_pressed = f4_pressed,
         .toggle_rumble = rumble_enabled ? recomp_input_toggle_rumble : NULL,
         .data_path = data_path,
         .fail = recomp_fail,

@@ -48,6 +48,8 @@ typedef struct RecompRdpCreateInfo {
     /* Optional Rice/GLideN64 ZIP selected by the host, UTF-8. */
     const char *texture_pack;
     bool log_texture_loads;
+    /* Optional title-specific action for an F4 key press in the game window. */
+    void (*f4_pressed)(void);
 } RecompRdpCreateInfo;
 
 typedef struct RecompRdpPlugin {
