@@ -27,10 +27,12 @@ Menus, the automap, and demo playback and recording use the original cadence.
 Set `RECOMP_DOOM64_FPS=30` to use the original drawing rate throughout.
 
 Use **WASD** to move and strafe. Move the **mouse** left or right to turn and
-up or down to look. Hold **Shift** to run. You can look 35° above or below
-level at the original FOV. The sky follows the horizon and the distant mountains
-keep their shape. At 140° FOV the pitch limit is about 16°. Weapons use
-Doom’s original auto-aim.
+up or down to look. Hold **Shift** to run. Tap **Space** to jump from the ground.
+The marine gives the same grunt as when you try to use a wall.
+
+You can look 35° above or below level at the original FOV. The sky follows the
+horizon and the distant mountains keep their shape. At 140° FOV the pitch limit
+is about 16°. Weapons use Doom’s original auto-aim.
 
 **Left click** fires, **E** or **right click** uses a door or switch, and the
 **mouse wheel** or **Q/R** cycles weapons. Use the top-row number keys to select

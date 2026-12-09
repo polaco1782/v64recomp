@@ -90,10 +90,15 @@ bool recomp_sdl_input_events(RecompSdlInput *s, RecompInputEventHook hook, void 
             return false;
         if (!event.key.repeat) {
             if (s->mouse_captured && !s->input_config.menu_confirm &&
-                event.key.windowID == SDL_GetWindowID(s->window) && key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_0) {
-                unsigned number = (unsigned)(key - SDL_SCANCODE_1) + 1;
-                s->mouse_frame.actions =
-                    (s->mouse_frame.actions & ~RECOMP_MOUSE_NUMBER_MASK) | (number << RECOMP_MOUSE_NUMBER_SHIFT);
+                event.key.windowID == SDL_GetWindowID(s->window)) {
+                // A quick tap can be released before SDL_GetKeyboardState is sampled.
+                if (key == SDL_SCANCODE_SPACE)
+                    s->mouse_frame.actions |= RECOMP_MOUSE_JUMP;
+                if (key >= SDL_SCANCODE_1 && key <= SDL_SCANCODE_0) {
+                    unsigned number = (unsigned)(key - SDL_SCANCODE_1) + 1;
+                    s->mouse_frame.actions =
+                        (s->mouse_frame.actions & ~RECOMP_MOUSE_NUMBER_MASK) | (number << RECOMP_MOUSE_NUMBER_SHIFT);
+                }
             }
             if (key == SDL_SCANCODE_F1 && event.key.windowID == SDL_GetWindowID(s->window) && s->toggle_rumble) {
                 RecompRumbleOutput output = recomp_input_rumble_output(s->input);

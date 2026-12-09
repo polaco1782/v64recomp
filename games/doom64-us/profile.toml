@@ -224,6 +224,11 @@ old_buttons = 0x8006314c
 # calls P_MovePlayer at 0x80022f78 after teleport/death checks. Actor yaw is
 # the u32 at +0x38 written by P_MovePlayer at 0x80022854.
 player = 0x80063240
+# Failed Use in P_UseLines loads the player actor and sound 0x1a before the
+# S_StartSound call at 0x80016df0. P_PlayerZMovement at 0x80021f38 integrates
+# actor Z (+0x08) and momentum (+0x5c) against floor, ceiling and actor height.
+start_sound = 0x80029970
+sfx_noway = 0x1a
 # P_PlayerThink reads pending (+0x74), then ready (+0x70) for the sentinel 11
 # at 0x80022d8c..0x80022d9c. Its forward cycle checks ten owned words at
 # player+0x78 and stores the chosen index back to pending at 0x80022e84.
