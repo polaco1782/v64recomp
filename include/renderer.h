@@ -42,6 +42,7 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *, const RecompFramebu
 void recomp_renderer_set_ram_scanout(RecompRenderer *);
 void recomp_gles2_configure_game(RecompRenderer *renderer);
 RecompRenderer *recomp_renderer_create_named(Runtime *, const char *data_path, const char *window_title);
+const char *recomp_renderer_name(const RecompRenderer *);
 #ifndef __EMSCRIPTEN__
 bool recomp_renderer_select(const char *module_path);
 #ifdef _WIN32

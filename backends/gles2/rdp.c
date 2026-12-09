@@ -647,9 +647,13 @@ static bool rdp_triangle_mesh(RecompRDPGles2 *s, const uint32_t *words, size_t c
     }
 
     if (texture_edge) {
-        cover_edges(s->batch + first, mesh.count, s->width * 0.5f, s->height * 0.5f, 1);
+        /* At 1x, a native pixel can take the edge color on partial coverage.
+         * At higher resolutions allow half an output pixel around the edge.
+         * A native-pixel expansion lets neighboring walls overpaint thin wires. */
+        float coverage = s->render_scale == 1 ? 1.0f : 0.5f / (float)s->render_scale;
+        cover_edges(s->batch + first, mesh.count, s->width * 0.5f, s->height * 0.5f, coverage);
         if (midpoint)
-            cover_edges(midpoint, mesh.count, s->width * 0.5f, s->height * 0.5f, 1);
+            cover_edges(midpoint, mesh.count, s->width * 0.5f, s->height * 0.5f, coverage);
     }
     return true;
 }

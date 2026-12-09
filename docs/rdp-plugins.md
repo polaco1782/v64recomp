@@ -18,7 +18,8 @@ inside the game process, so only load ones you trust. Use the GLES module from
 the same v64recomp build as the game because features such as cheats and texture
 editing rely on a private host interface.
 
-The WASM build links GLES directly and renders through WebGL 2.
+GLES3, RT64, paraLLEl-RDP and Software RDP open in a resizable 1280 × 960
+window by default. The WASM build links GLES directly and renders through WebGL 2.
 
 ## Software rendering
 
@@ -36,8 +37,8 @@ The rasterizer tests geometry coverage and evaluates color and depth at twice th
 native width and height. A 320 × 240 VI frame produces a 640 × 480 capture. The
 native raster pass still supplies guest RDRAM, including framebuffer reads and
 render-to-texture. Both passes point-sample native texels from TMEM. SDL fits the
-2× scanout into the same resizable 1280 × 960 window as the other desktop plugins. Games that request live
-RDRAM scanout display the native framebuffer, including CPU-drawn video. Headless
+2× scanout into the game window. Games that request live RDRAM scanout display
+the native framebuffer, including CPU-drawn video. Headless
 runs can use `SDL_VIDEODRIVER=dummy`.
 
 The rasterizer supports fill and textured rectangles, shaded and perspective-textured

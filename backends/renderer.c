@@ -298,6 +298,10 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
     return s;
 }
 
+const char *recomp_renderer_name(const RecompRenderer *s) {
+    return s->rdp->name;
+}
+
 void recomp_renderer_set_graphics_microcodes(RecompRenderer *s, const RecompGraphicsMicrocode *microcodes,
                                              size_t count) {
     if (s->graphics_tasks || !microcodes || !count || count > 32)

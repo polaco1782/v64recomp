@@ -56,7 +56,9 @@ it. A connected controller uses the game's button layout. Set
 
 **Options → Display → Brightness** starts at 100. The slider lifts dark
 world lighting while preserving black at the start of level fades. Zero
-restores the cartridge's original lighting. **Default Display** restores 100.
+restores the cartridge's original lighting. GLES gets a small extra lift in
+the midtones so dark wall and floor textures are easier to read.
+**Default Display** restores 100.
 
 The **keypad + / −** keys adjust the horizontal field of view from the
 original 90° to 140° in one-degree steps. The setting changes which parts

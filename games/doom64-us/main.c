@@ -11,10 +11,12 @@
 #include "game_config.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
+static bool gles_lighting;
 
 static uint64_t guest_time(void *opaque) {
     (void)opaque;
@@ -44,6 +46,10 @@ void doom64_set_light_factor(Runtime *rt, MipsContext *ctx, RecompFunction origi
         for (unsigned shift = 8; shift <= 24; shift += 8) {
             uint32_t channel = (rgba >> shift) & 255;
             uint32_t lifted = (uint32_t)(sqrtf(channel * 255.0f) + 0.5f);
+            // A gentle midtone lift for the GLES world textures, at most
+            // eleven levels in the light palette before the slider is applied.
+            if (gles_lighting)
+                lifted += (lifted * (255 - lifted) + 3 * 255) / (6 * 255);
             adjusted |= (channel + (lifted - channel) * brightness / 100) << shift;
         }
         recomp_store32(rt, light, adjusted);
@@ -92,6 +98,7 @@ int main(int argc, char **argv) {
                         "Doom 64 services init failed", 0);
     renderer = recomp_renderer_create_named(&rt, options.data, "Doom 64");
     recomp_game_require(renderer != NULL, "renderer initialization failed", 0);
+    gles_lighting = !strcmp(recomp_renderer_name(renderer), "GLES3");
     doom64_controls_init(renderer);
     doom64_fov_init(renderer);
     RecompAudioConfig ac = {
