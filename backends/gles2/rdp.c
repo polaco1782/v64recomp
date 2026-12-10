@@ -72,6 +72,16 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     if (views)
         recomp_gles2_prepare_views(s);
     Surface *mid = s->interpolation ? recomp_gles2_midpoint_target(s) : NULL;
+    Surface *output = s->surface;
+    if (s->drawing_midpoint) {
+        if (!mid) {
+            s->batch_count = 0;
+            return;
+        }
+        output = mid;
+    }
+    if (s->matrix_task && !s->drawing_rectangle)
+        mid = NULL; /* The two RSP runs may clip to different triangle counts. */
     Program *p = recomp_gles2_combiner(s);
     unsigned inputs = views ? recomp_gles2_inspection_inputs(s, p) : 0;
     if (views)
@@ -159,13 +169,13 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
     if (s->screen_effects) {
         bool geometry = s->depth_test && !s->drawing_rectangle && s->color_siz >= 2;
         if (geometry && s->level_reflections) {
-            recomp_gles2_store_reflection(s, s->surface);
+            recomp_gles2_store_reflection(s, output);
             if (mid)
                 recomp_gles2_store_reflection(s, mid);
         }
-        if (geometry && s->torch_mode && s->surface->light_serial != s->light_serial) {
-            s->surface->lights = s->task_lights;
-            s->surface->light_serial = s->light_serial;
+        if (geometry && s->torch_mode && output->light_serial != s->light_serial) {
+            output->lights = s->task_lights;
+            output->light_serial = s->light_serial;
         }
         s->gl.Uniform1i(p->record_depth, geometry);
         s->gl.Uniform1i(p->blended, alpha_blend);
@@ -213,6 +223,8 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
 #endif
     if (views)
         recomp_gles2_draw_diagnostics(s, p, inputs, keep_color, alpha_blend);
+    if (s->drawing_midpoint)
+        s->gl.BindFramebuffer(GL_FRAMEBUFFER, output->framebuffer);
     s->gl.DrawArrays(GL_TRIANGLES, 0, (GLsizei)s->batch_count);
 
     /* G_RM_RA_ZB_OPA_SURF can cover a native pixel whose center misses both
@@ -233,6 +245,11 @@ static void flush(RecompRDPGles2 *s, const float uv_bounds[4]) {
         if (opaque_edges)
             cover_background(s, p, recomp_gles2_midpoint_batch(s), false);
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
+    }
+    if (s->drawing_midpoint) {
+        s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
+        s->batch_count = 0;
+        return;
     }
     if (write_depth)
         s->depth_epoch++;
@@ -640,7 +657,7 @@ static bool rdp_triangle_mesh(RecompRDPGles2 *s, const uint32_t *words, size_t c
     bool texture_edge = !mesh.depth && mesh.texture && (mode & 0x7ff8) == 0x7008 && cycle < 2 && blender == 0x0302;
 
     Vertex *midpoint = NULL;
-    if (s->interpolation) {
+    if (s->interpolation && !s->matrix_task) {
         bool alpha_blended = cycle == 1 && (mode & 0x7ff8) == 0x4240 && blender == 0x0010;
         bool painter_ordered = !mesh.depth && perspective && (texture_edge || alpha_blended);
         midpoint = recomp_gles2_midpoint_triangle(s, words[0] & 0xffff0000u, first, bias, painter_ordered);
@@ -665,11 +682,51 @@ static void draw_begin(RecompRDPGles2 *s) {
 }
 
 size_t recomp_gles2_command_words(uint32_t w0) {
-    w0 |= 0xc0000000u;
-    unsigned op = w0 >> 24;
-    if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z)
-        return recomp_rdp_triangle_words(w0);
-    return op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP ? 4 : 2;
+    return rdp_packet_words(w0);
+}
+
+static bool triangle_word(uint32_t w0) {
+    unsigned op = (w0 >> 24) & 63;
+    return op >= (RDP_CMD_TRI_FILL & 63) && op <= (RDP_CMD_TRI_SHADE_TEX_Z & 63);
+}
+
+static bool draw_packet(RecompRDPGles2 *s, const uint32_t *words, size_t length) {
+    uint32_t packet[RECOMP_RDP_TRIANGLE_WORDS];
+    memcpy(packet, words, length * sizeof(*packet));
+    packet[0] |= 0xc0000000u;
+    return rdp_triangle_mesh(s, packet, length);
+}
+
+/* A midpoint-only triangle may select a different tile, depth or projection.
+ * Preserve pending native vertices and their draw state across this run. */
+static size_t draw_matrix_triangles(RecompRDPGles2 *s, size_t offset) {
+    unsigned count = s->batch_count, tile = s->texture_tile;
+    bool textured = s->texture_enabled, perspective = s->rdp_perspective, depth = s->depth_test, fog = s->fog;
+    float viewport[4];
+    memcpy(viewport, s->viewport, sizeof(viewport));
+    s->batch = recomp_gles2_midpoint_batch(s);
+    s->batch_count = 0;
+    s->drawing_midpoint = true;
+    do {
+        size_t length = recomp_gles2_command_words(s->matrix_words[offset]);
+        if (!draw_packet(s, s->matrix_words + offset, length))
+            s->matrix_frame = false;
+        offset += length;
+    } while (offset < s->matrix_count && triangle_word(s->matrix_words[offset]));
+    recomp_gles2_flush(s);
+    s->drawing_midpoint = false;
+    s->batch = s->native_batch;
+    s->batch_count = count;
+    /* Both passes share TMEM. A matching tile can reuse the texture we just
+     * resolved, including its palette and replacement texture lookup. */
+    s->textures_dirty |= s->texture_tile != tile || s->texture_enabled != textured;
+    s->texture_tile = tile;
+    s->texture_enabled = textured;
+    s->rdp_perspective = perspective;
+    s->depth_test = depth;
+    s->fog = fog;
+    memcpy(s->viewport, viewport, sizeof(viewport));
+    return offset;
 }
 
 void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size, const uint32_t *words, size_t count) {
@@ -678,10 +735,13 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
         recomp_fail("invalid native RSP RDP output", 0);
     s->draw_ram = ram;
     s->rdp_perspective = false;
-    if (s->interpolation)
-        recomp_gles2_begin_interpolation(s);
+    bool first = s->interpolation && recomp_gles2_begin_interpolation(s);
+    s->matrix_frame = (first || s->matrix_pass_valid) && s->matrix_words && s->view_mode == VIEW_FINAL;
     draw_begin(s);
+    size_t mid_offset = 0;
     for (size_t offset = 0; offset < count;) {
+        if (s->matrix_frame && mid_offset < s->matrix_count && triangle_word(s->matrix_words[mid_offset]))
+            mid_offset = draw_matrix_triangles(s, mid_offset);
         uint32_t w0 = words[offset] | 0xc0000000u;
         size_t length = recomp_gles2_command_words(w0);
         if (length > count - offset) {
@@ -692,11 +752,10 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
         unsigned op = w0 >> 24;
         bool accepted = true;
         if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z) {
-            uint32_t packet[RECOMP_RDP_TRIANGLE_WORDS];
-            memcpy(packet, words + offset, length * sizeof(*packet));
-            packet[0] = w0;
-            accepted = rdp_triangle_mesh(s, packet, length);
+            accepted = draw_packet(s, words + offset, length);
         } else {
+            if (s->matrix_frame)
+                mid_offset += length;
             /* RSP kernels often re-emit the current mode before geometry. A
              * redundant write must not split a batch with identical state. */
             bool redundant =
@@ -707,8 +766,10 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
             } else if (!redundant)
                 accepted = consume_rdp(s, w0, w1);
         }
-        if (!accepted)
+        if (!accepted) {
+            s->matrix_frame = false;
             fprintf(stderr, "GLES: skipping unsupported RDP command %08x %08x at word %zu\n", w0, w1, offset);
+        }
         offset += length;
     }
     recomp_gles2_flush(s);
@@ -720,9 +781,20 @@ void recomp_rdp_gles2_draw_rdp(RecompRDPGles2 *s, uint8_t *ram, size_t ram_size,
     }
     if (s->interpolation)
         recomp_gles2_end_interpolation(s);
+    s->matrix_pass_valid = s->matrix_frame && !s->full_sync;
+    if (s->full_sync)
+        s->matrix_history_valid = s->matrix_task && s->view_mode == VIEW_FINAL;
+    s->matrix_words = NULL;
+    s->matrix_frame = s->matrix_task = false;
     s->draw_ram = s->rt->rdram;
 }
 
 bool recomp_rdp_gles2_full_sync(RecompRDPGles2 *s) {
     return s->full_sync;
+}
+
+void recomp_rdp_gles2_set_midpoint(RecompRDPGles2 *s, const RecompRdpMidpoint *frame) {
+    s->matrix_task = frame->matrix_task;
+    s->matrix_words = s->matrix_history_valid ? frame->words : NULL;
+    s->matrix_count = frame->count;
 }

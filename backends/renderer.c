@@ -1,4 +1,6 @@
 #include "renderer.h"
+#include "frame_interpolation.h"
+#include "rdp_commands.h"
 #include "rdp_plugin.h"
 #ifndef __EMSCRIPTEN__
 #include "gles2/plugin_host.h"
@@ -7,8 +9,9 @@
 #include <windows.h>
 #include <commctrl.h>
 #ifdef _MSC_VER
-#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' " \
-                        "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+#pragma comment(linker,                                                                                                \
+                "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' "                         \
+                "version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 #endif
 #endif
 #endif
@@ -32,6 +35,25 @@ struct RecompRenderer {
     size_t microcode_count;
     RecompRdpInputConfig input_config;
     RecompRspState rsp;
+    RecompRspState *presentation_rsp;
+    Fast3DHistory *history;
+    bool shared_interpolation, previous_complete, partial_frame;
+    bool split_interpolation;
+    struct {
+        uint32_t *words;
+        size_t count, capacity;
+        unsigned pass, previous_passes;
+        bool parsed, compatible, moved;
+    } split;
+    uint64_t frame_serial;
+
+    struct {
+        uint64_t serial;
+        uint32_t address;
+        bool midpoint;
+    } frames[RECOMP_RDP_FRAME_SLOTS];
+
+    RecompFrameCadence cadence;
     RecompTask pending;
     bool registered;
     bool raw_vi;
@@ -39,6 +61,12 @@ struct RecompRenderer {
     GraphicsMode graphics_mode;
     char window_title[];
 };
+
+static int presentation_fps;
+
+void recomp_renderer_enable_interpolation(bool enabled) {
+    presentation_fps = enabled ? 60 : 30;
+}
 
 static bool rumble_enabled = true;
 static void (*f4_pressed)(void);
@@ -109,14 +137,15 @@ bool recomp_renderer_select(const char *path) {
 
 #ifdef _WIN32
 enum { RENDERER_BUTTON_FIRST = 100 };
+
 static const struct {
     const char *module;
     const wchar_t *label;
 } windows_renderers[] = {
-    {"gles3.dll", L"GLES3"},
-    {"rt64.dll", L"RT64"},
-    {"parallel-rdp.dll", L"paraLLEl-RDP"},
-    {"software.dll", L"Software"},
+    {"gles3.dll", L"GLES3 - Default, RSP/LLE, HQ2x, Texture Pack/Editor"},
+    {"rt64.dll", L"RT64 - Fast SW HLE but may be incompatible"},
+    {"parallel-rdp.dll", L"paraLLEl-RDP - Fast RSP/GPU LLE but may be incompatible"},
+    {"software.dll", L"Software - Slow SW RSP/LLE but compatible"},
 };
 
 static bool renderer_dll_exists(const char *module) {
@@ -141,6 +170,7 @@ static HRESULT CALLBACK renderer_dialog_created(HWND window, UINT notification, 
 }
 
 int recomp_renderer_choose_windows(void) {
+    BOOL checked = presentation_fps != 30;
     for (;;) {
         TASKDIALOG_BUTTON buttons[SDL_arraysize(windows_renderers)];
         bool available[SDL_arraysize(windows_renderers)];
@@ -155,7 +185,9 @@ int recomp_renderer_choose_windows(void) {
         }
         const TASKDIALOGCONFIG dialog = {
             .cbSize = sizeof(dialog),
-            .dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION,
+            .dwFlags =
+                TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | (checked ? TDF_VERIFICATION_FLAG_CHECKED : 0),
+            .pszVerificationText = L"60fps mode",
             .dwCommonButtons = TDCBF_CANCEL_BUTTON,
             .pszWindowTitle = L"v64recomp",
             .pszMainInstruction = L"Choose a renderer",
@@ -167,7 +199,7 @@ int recomp_renderer_choose_windows(void) {
             .lpCallbackData = (LONG_PTR)available,
         };
         int choice;
-        HRESULT result = TaskDialogIndirect(&dialog, &choice, NULL, NULL);
+        HRESULT result = TaskDialogIndirect(&dialog, &choice, NULL, &checked);
         if (FAILED(result)) {
             fprintf(stderr, "Could not open renderer selection (0x%08lx)\n", (unsigned long)result);
             MessageBoxW(NULL, L"Could not open the renderer selection dialog.", L"v64recomp", MB_OK | MB_ICONERROR);
@@ -178,8 +210,10 @@ int recomp_renderer_choose_windows(void) {
         unsigned index = (unsigned)choice - RENDERER_BUTTON_FIRST;
         if (index >= SDL_arraysize(windows_renderers) || !available[index])
             return 1;
-        if (recomp_renderer_select(windows_renderers[index].module))
+        if (recomp_renderer_select(windows_renderers[index].module)) {
+            recomp_renderer_enable_interpolation(checked != FALSE);
             return 0;
+        }
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Could not load renderer", SDL_GetError(), NULL);
     }
 }
@@ -269,7 +303,16 @@ RecompRenderer *recomp_renderer_create_named(Runtime *rt, const char *data_path,
         s->graphics_mode = MODE_LLE;
         memcpy(s->window_title + title_length, " LLE", sizeof(" LLE"));
     }
+    bool native_rate = presentation_fps == 30;
+    if (!presentation_fps && !strcmp(rdp->name, "GLES3")) {
+        const char *fps = getenv("RECOMP_GLES2_FPS");
+        native_rate = fps && (!strcmp(fps, "30") || !strcmp(fps, "native"));
+        if (fps && *fps && !native_rate && strcmp(fps, "60"))
+            recomp_fail("RECOMP_GLES2_FPS accepts native, 30 or 60", 0);
+    }
+    s->shared_interpolation = !native_rate && HAS_RDP_CALLBACK(rdp, set_midpoint);
     const RecompRdpCreateInfo config = {
+        .native_frame_rate = native_rate,
         .size = sizeof(config),
         .rdram = rt->rdram,
         .rdram_size = rt->rdram_size,
@@ -321,6 +364,10 @@ void recomp_renderer_set_graphics_microcodes(RecompRenderer *s, const RecompGrap
     }
     s->microcodes = microcodes;
     s->microcode_count = count;
+}
+
+void recomp_renderer_enable_split_interpolation(RecompRenderer *s) {
+    s->split_interpolation = true;
 }
 
 static const RecompGraphicsMicrocode *identify(RecompRenderer *s, uint32_t code, uint32_t data, uint32_t code_size,
@@ -384,6 +431,140 @@ void recomp_renderer_set_rdp_half_hook(RecompRenderer *s, RecompRdpHalfHook hook
         s->rdp->set_rdp_half_hook(s->gpu, hook);
 }
 
+typedef struct PresentationTask {
+    RecompRenderer *renderer;
+    const RecompTask *task;
+} PresentationTask;
+
+static const uint32_t *replay_presentation_task(void *context, uint8_t *ram, size_t *count) {
+    const PresentationTask *t = context;
+    RecompRenderer *s = t->renderer;
+    if (!s->presentation_rsp) {
+        s->presentation_rsp = malloc(sizeof(*s->presentation_rsp));
+        if (!s->presentation_rsp)
+            recomp_fail("presentation RSP allocation failed", 0);
+        recomp_rsp_init(s->presentation_rsp, ram, s->rt->rdram_size, s->rsp.program);
+    }
+    RecompRspState *p = s->presentation_rsp;
+    p->ram = ram;
+    p->program = s->rsp.program;
+    if (!recomp_rsp_start(p, t->task->physical_words))
+        return NULL;
+    *count = p->rdp_count;
+    return p->rdp;
+}
+
+static void clear_midpoint_cache(RecompRenderer *s) {
+    memset(s->frames, 0, sizeof(s->frames));
+    s->cadence = (RecompFrameCadence){0};
+    s->previous_complete = false;
+    s->partial_frame = false;
+    s->split.pass = s->split.previous_passes = 0;
+    s->split.count = 0;
+}
+
+static void cache_midpoint(RecompRenderer *s, RecompRdpMidpoint *frame) {
+    uint64_t serial = ++s->frame_serial;
+    frame->slot = (unsigned)(serial % RECOMP_RDP_FRAME_SLOTS);
+    if (frame->address == UINT32_MAX) {
+        clear_midpoint_cache(s);
+        frame->words = NULL;
+        frame->count = 0;
+    } else {
+        s->frames[frame->slot].serial = serial;
+        s->frames[frame->slot].address = frame->address;
+        s->frames[frame->slot].midpoint = frame->words != NULL;
+    }
+}
+
+static void submit_midpoint(RecompRenderer *s, RecompRdpMidpoint *frame) {
+    const uint32_t *words = s->rsp.rdp;
+    size_t count = s->rsp.rdp_count;
+    bool full_sync = count >= 2 && rdp_opcode(words[count - 2]) == RDP_CMD_FULL_SYNC;
+    bool whole_frame = !s->partial_frame && full_sync;
+    frame->address = whole_frame ? recomp_frame_color_target(words, count) : UINT32_MAX;
+    if (frame->words && (!whole_frame || !recomp_midpoint_draw_state(words, count, frame->words, frame->count))) {
+        frame->words = NULL;
+        frame->count = 0;
+    }
+    if (HAS_RDP_CALLBACK(s->rdp, present_midpoint))
+        cache_midpoint(s, frame);
+    s->rdp->set_midpoint(s->gpu, frame);
+    s->previous_complete = whole_frame && frame->matrix_task;
+    s->partial_frame = !full_sync;
+}
+
+static bool append_split_commands(RecompRenderer *s, const uint32_t *words, size_t count) {
+    if (count > 4 * 1024 * 1024 - s->split.count)
+        return false;
+    size_t end = s->split.count + count;
+    if (end > s->split.capacity) {
+        size_t capacity = s->split.capacity ? s->split.capacity * 2 : 4096;
+        while (capacity < end)
+            capacity *= 2;
+        uint32_t *buffer = realloc(s->split.words, capacity * sizeof(*buffer));
+        if (!buffer)
+            recomp_fail("split frame RDP command allocation failed", 0);
+        s->split.words = buffer;
+        s->split.capacity = capacity;
+    }
+    if (count)
+        memcpy(s->split.words + s->split.count, words, count * sizeof(*words));
+    s->split.count = end;
+    return true;
+}
+
+static void submit_split_midpoint(RecompRenderer *s, RecompRdpMidpoint *frame, bool compatible) {
+    const uint32_t *native = s->rsp.rdp;
+    size_t count = s->rsp.rdp_count;
+    bool end = count >= 2 && rdp_opcode(native[count - 2]) == RDP_CMD_FULL_SYNC;
+    bool cached = HAS_RDP_CALLBACK(s->rdp, present_midpoint);
+    if (!s->split.pass) {
+        s->split.parsed = s->split.compatible = true;
+        s->split.moved = false;
+        s->split.count = 0;
+    }
+    if (s->split.pass <= RECOMP_MAX_FRAME_TASKS)
+        s->split.pass++;
+    s->split.parsed &= frame->matrix_task;
+    s->split.compatible &= compatible;
+    if (s->split.compatible && frame->words) {
+        s->split.compatible = recomp_midpoint_same_state(native, count, frame->words, frame->count);
+        s->split.moved |= count != frame->count || (count && memcmp(native, frame->words, count * sizeof(*native)));
+    }
+    if (cached) {
+        const uint32_t *words = s->split.compatible && frame->words ? frame->words : native;
+        size_t n = words == native ? count : frame->count;
+        if (s->split.pass <= RECOMP_MAX_FRAME_TASKS && !append_split_commands(s, words, n))
+            s->split.pass = RECOMP_MAX_FRAME_TASKS + 1;
+        if (!end)
+            return;
+        frame->address = s->split.pass <= RECOMP_MAX_FRAME_TASKS && s->split.count &&
+                                 rdp_opcode(s->split.words[0]) == RDP_CMD_SET_COLOR_IMAGE
+                             ? recomp_frame_color_target(s->split.words, s->split.count)
+                             : UINT32_MAX;
+        frame->words = s->split.compatible && s->split.moved ? s->split.words : NULL;
+        frame->count = frame->words ? s->split.count : 0;
+        cache_midpoint(s, frame);
+    } else {
+        /* GLES shares draw state with the native pass. Provide its matching
+         * triangles even when only a different pass moved. */
+        if (!s->split.compatible || (end && !s->split.moved)) {
+            frame->words = NULL;
+            frame->count = 0;
+        } else if (!frame->words) {
+            frame->words = native;
+            frame->count = count;
+        }
+        frame->matrix_task = !end || s->split.parsed;
+    }
+    s->rdp->set_midpoint(s->gpu, frame);
+    if (end) {
+        s->split.previous_passes = s->split.parsed ? s->split.pass : 0;
+        s->split.pass = 0;
+    }
+}
+
 bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
     if (task->resumed || task->words[0] != 1)
         recomp_fail("unsupported RSP graphics task", task->guest_address);
@@ -407,6 +588,19 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
             recomp_rsp_init(&s->rsp, s->rt->rdram, s->rt->rdram_size, microcode->rsp);
         else
             s->rsp.program = microcode->rsp;
+        RecompRdpMidpoint frame = {0};
+        bool compatible = false;
+        if (s->shared_interpolation) {
+            PresentationTask presentation = {s, task};
+            unsigned previous = s->previous_complete;
+            if (s->split_interpolation)
+                previous = !s->split.pass || s->split.compatible ? s->split.previous_passes : 0;
+            frame = recomp_prepare_midpoint(&s->history, s->rt, previous, microcode, words, replay_presentation_task,
+                                            &presentation, s->split.pass, &compatible);
+        } else if (presentation_fps != 30 && HAS_RDP_CALLBACK(s->rdp, prepare_rsp_interpolation)) {
+            PresentationTask presentation = {s, task};
+            s->rdp->prepare_rsp_interpolation(s->gpu, microcode, words, replay_presentation_task, &presentation);
+        }
         if (!recomp_rsp_run_task(s->rt, &s->rsp, task)) {
             fprintf(stderr, "RSP pc=%03x instruction=%08x after %llu instructions\n", s->rsp.instruction_pc,
                     s->rsp.error_word, (unsigned long long)s->rsp.instructions);
@@ -414,6 +608,10 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
         }
         RECOMP_STAT_ADD(s->rt, rsp_instructions, s->rsp.instructions);
         RECOMP_STAT_ADD(s->rt, rdp_words, s->rsp.rdp_count);
+        if (s->shared_interpolation && s->split_interpolation)
+            submit_split_midpoint(s, &frame, compatible);
+        else if (s->shared_interpolation)
+            submit_midpoint(s, &frame);
         s->rdp->submit(s->gpu, s->rsp.rdp, s->rsp.rdp_count, false);
         update_graphics_mode(s, MODE_LLE);
 #ifdef RECOMP_DEBUG
@@ -423,6 +621,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
                     s->rsp.write_count);
 #endif
     } else {
+        clear_midpoint_cache(s);
         update_graphics_mode(s, MODE_HLE);
         recomp_task_rsp_break_done(s->rt, task->token);
     }
@@ -435,6 +634,7 @@ bool recomp_renderer_submit(RecompRenderer *s, const RecompTask *task) {
 bool recomp_renderer_present(RecompRenderer *s) {
     service_display(s);
     uint64_t start = recomp_game_monotonic();
+    bool midpoint = false;
     if (!s->raw_vi) {
         RecompViState vi = recomp_vi_state(s->rt);
         RecompViRegisters registers;
@@ -446,8 +646,19 @@ bool recomp_renderer_present(RecompRenderer *s) {
                         (registers.v_start & 0x3ff) > ((registers.v_start >> 16) & 0x3ff);
         uint32_t base = scanning && vi.framebuffer ? recomp_ram_address(s->rt, vi.framebuffer, 1) : 0;
         s->rdp->set_vi(s->gpu, programmed ? &registers : NULL, base);
+        if (s->shared_interpolation && HAS_RDP_CALLBACK(s->rdp, present_midpoint)) {
+            uint64_t serial = 0;
+            unsigned slot = 0;
+            for (unsigned i = 0; scanning && i < RECOMP_RDP_FRAME_SLOTS; ++i)
+                if (s->frames[i].address == base && s->frames[i].serial > serial) {
+                    serial = s->frames[i].serial;
+                    slot = i;
+                }
+            if (recomp_frame_midpoint_tick(&s->cadence, serial) && s->frames[slot].midpoint)
+                midpoint = s->rdp->present_midpoint(s->gpu, slot);
+        }
     }
-    if (s->rdp->present(s->gpu))
+    if (midpoint || s->rdp->present(s->gpu))
         recomp_timing_add(s->rt, RECOMP_TIMING_INTERPOLATED, 0, 1);
     uint64_t now = recomp_game_monotonic();
     recomp_timing_add(s->rt, RECOMP_TIMING_PRESENT, now - start, 1);
@@ -494,7 +705,13 @@ void recomp_renderer_destroy(RecompRenderer *s) {
             recomp_task_service_remove(s->rt, s);
         if (HAS_RDP_CALLBACK(s->rdp, rumble_output))
             recomp_input_set_rumble(s->rt, 0, NULL);
+        recomp_destroy_midpoint_history(s->history);
+        free(s->split.words);
         recomp_rsp_destroy(&s->rsp);
+        if (s->presentation_rsp) {
+            recomp_rsp_destroy(s->presentation_rsp);
+            free(s->presentation_rsp);
+        }
         s->rdp->destroy(s->gpu);
         free(s);
     }
@@ -502,6 +719,9 @@ void recomp_renderer_destroy(RecompRenderer *s) {
 
 void recomp_renderer_set_ram_scanout(RecompRenderer *s) {
     wait_draw(s);
+    clear_midpoint_cache(s);
+    if (HAS_RDP_CALLBACK(s->rdp, present_midpoint))
+        s->shared_interpolation = false; /* CPU writes can change the cached color image between VI ticks. */
     if (s->rdp->set_ram_scanout)
         s->rdp->set_ram_scanout(s->gpu);
 }
@@ -513,6 +733,7 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *s, const RecompFrameb
 }
 
 static bool execute_dp_words(RecompRenderer *s, const uint32_t *words, size_t count) {
+    clear_midpoint_cache(s);
     RECOMP_STAT_ADD(s->rt, raw_dp_buffers, 1);
     RECOMP_STAT_ADD(s->rt, rdp_words, count);
     s->rdp->submit(s->gpu, words, count, true);
@@ -569,6 +790,7 @@ bool recomp_renderer_submit_rdp(RecompRenderer *s, uint32_t start, uint32_t end,
 
 void recomp_renderer_set_raw_vi(RecompRenderer *s, const RecompViRegisters *vi, uint32_t framebuffer) {
     service_display(s);
+    clear_midpoint_cache(s);
     s->rdp->set_vi(s->gpu, vi, recomp_ram_address(s->rt, framebuffer, 1));
     s->raw_vi = true;
 }

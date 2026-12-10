@@ -354,6 +354,10 @@ void recomp_gles2_readback_color(RecompRDPGles2 *s) {
             }
         }
     recomp_gles2_record_color(s, target, pixels_count * bpp);
+#ifndef __EMSCRIPTEN__
+    if (s->color_dirty)
+        s->surface->frame_revision = ++s->frame_revision;
+#endif
     s->color_dirty = false;
     free(pixels);
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
@@ -425,6 +429,9 @@ static Surface *display_image(RecompRDPGles2 *s) {
     if (!image->valid)
         recomp_gles2_create_surface(s, image, width, height);
     if (!visible) {
+#ifndef __EMSCRIPTEN__
+        image->frame_revision = 0;
+#endif
         s->gl.BindFramebuffer(GL_FRAMEBUFFER, image->framebuffer);
         s->gl.Disable(GL_SCISSOR_TEST);
         s->gl.ClearColor(0, 0, 0, 1);
@@ -454,6 +461,14 @@ static Surface *display_image(RecompRDPGles2 *s) {
     s->gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     s->gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)width, (GLsizei)height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     s->textures_dirty = true;
+#ifndef __EMSCRIPTEN__
+    if (!image->frame_revision || memcmp(s->cpu_frame_pixels, pixels, count * 4)) {
+        image->frame_revision = ++s->frame_revision;
+        free(s->cpu_frame_pixels);
+        s->cpu_frame_pixels = pixels;
+        return image;
+    }
+#endif
     free(pixels);
     return image;
 }
@@ -646,6 +661,12 @@ bool recomp_rdp_gles2_present(RecompRDPGles2 *s) {
 #else
     draw_ai_status(s);
     SDL_GL_SwapWindow(s->window);
+    bool new_frame = image != native;
+    if (image == native) {
+        new_frame = native->frame_revision && s->presented_revision != native->frame_revision;
+        s->presented_revision = native->frame_revision;
+    }
+    recomp_window_fps(&s->fps, s->window, s->window_title, new_frame);
 #endif
     recomp_gles2_bind_surface(s);
     s->textures_dirty = true;

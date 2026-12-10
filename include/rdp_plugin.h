@@ -50,7 +50,35 @@ typedef struct RecompRdpCreateInfo {
     bool log_texture_loads;
     /* Optional title-specific action for an F4 key press in the game window. */
     void (*f4_pressed)(void);
+    /* Optional presentation preference. A zero-initialized host selects 60fps mode. */
+    bool native_frame_rate;
 } RecompRdpCreateInfo;
+
+static inline bool recomp_rdp_native_rate(const RecompRdpCreateInfo *info) {
+    return info->size >= offsetof(RecompRdpCreateInfo, native_frame_rate) + sizeof(info->native_frame_rate) &&
+           info->native_frame_rate;
+}
+
+static inline bool recomp_rdp_same_scanout(const RecompViRegisters *a, const RecompViRegisters *b) {
+    return (a->status & 3) >= 2 && !(a->status & 0x40) && a->status == b->status && a->width == b->width && a->x_scale == b->x_scale &&
+           a->y_scale == b->y_scale && a->h_start == b->h_start && a->v_start == b->v_start && a->v_sync == b->v_sync &&
+           a->h_sync == b->h_sync;
+}
+
+enum { RECOMP_RDP_FRAME_SLOTS = 4 };
+
+typedef struct RecompRdpMidpoint {
+    const uint32_t *words;
+    size_t count;
+    uint32_t address;
+    unsigned slot;
+    bool matrix_task;
+} RecompRdpMidpoint;
+
+/* Replay this task's verified RSP program in a private, installed-size copy
+ * of RDRAM. Call only during prepare_rsp_interpolation. Returned words stay
+ * immutable through collection of the corresponding native submission. */
+typedef const uint32_t *(*RecompRdpReplayTask)(void *context, uint8_t *private_ram, size_t *word_count);
 
 typedef struct RecompRdpPlugin {
     uint32_t abi, size;
@@ -99,6 +127,16 @@ typedef struct RecompRdpPlugin {
     void (*set_rdp_half_hook)(void *, RecompRdpHalfHook);
     /* Optional. Update the game window on the owner thread. */
     void (*set_window_title)(void *, const char *title);
+    /* Optional read-only view of a verified task before native RSP execution.
+     * Used to prepare presentation geometry. No guest events or writes. */
+    void (*prepare_rsp_interpolation)(void *, const RecompGraphicsMicrocode *, const uint32_t task[16],
+                                      RecompRdpReplayTask, void *context);
+    /* Optional. Supplied immediately before native submit. Words have the same
+     * lifetime as native submit words. All midpoint output is presentation-only. */
+    void (*set_midpoint)(void *, const RecompRdpMidpoint *);
+    /* Optional. Show a cached midpoint for this VI. False requests ordinary
+     * present instead. A plugin with its own surface scheduler can omit this. */
+    bool (*present_midpoint)(void *, unsigned slot);
 } RecompRdpPlugin;
 
 typedef const RecompRdpPlugin *(*RecompRdpEntry)(void);

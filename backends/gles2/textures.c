@@ -319,7 +319,7 @@ GLuint recomp_gles2_texture(RecompRDPGles2 *s, Tile *t, unsigned unit) {
 #endif
     // 4 KiB of TMEM holds at most 8192 distinct 4-bit texels. Some rectangles
     // span a much larger repeated address range. Bound enhancement cost there.
-    bool enhance = s->hq2x && *width * *height <= 8192;
+    bool enhance = s->hq2x && *width * *height <= RECOMP_HQ2X_TILE_TEXELS;
 #ifndef __EMSCRIPTEN__
     enhance = enhance && !s->original_textures;
 #endif

@@ -173,14 +173,26 @@ option(RECOMP_BUILD_GRAPHICS "Build the RDP frontend and GLES backend" ${RECOMP_
 if(RECOMP_BUILD_GRAPHICS)
     include(cmake/GLES2.cmake)
     if(WIN32 AND VCPKG_INSTALLED_DIR AND VCPKG_TARGET_TRIPLET)
-        # SDL loads these ANGLE DLLs dynamically, so vcpkg's linker scan can miss them.
-        set(angle_root "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
-        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-            string(APPEND angle_root "/debug")
+        # SDL loads ANGLE through its C ABI. Use the optimized graphics driver
+        # in both modes; the unoptimized driver stalls gameplay draws on Windows.
+        set(angle_bin "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+        set(angle_runtime "${angle_bin}/libEGL.dll" "${angle_bin}/libGLESv2.dll")
+        if(EXISTS "${angle_bin}/z.dll")
+            list(APPEND angle_runtime "${angle_bin}/z.dll")
         endif()
-        foreach(dll libEGL.dll libGLESv2.dll)
-            configure_file("${angle_root}/bin/${dll}" "${RECOMP_PACKAGE_DIRECTORY}/${dll}" COPYONLY)
+        foreach(dll IN LISTS angle_runtime)
+            get_filename_component(name "${dll}" NAME)
+            configure_file("${dll}" "${RECOMP_PACKAGE_DIRECTORY}/${name}" COPYONLY)
         endforeach()
+        # Targets that import GLES directly also run vcpkg's app-local copy
+        # after linking, which can put the Debug DLL back into the package.
+        if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+            foreach(target recomp_rdp_gles_module recomp_check_rdp_coverage)
+                add_custom_command(TARGET ${target} POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${angle_runtime} "$<TARGET_FILE_DIR:${target}>"
+                    VERBATIM)
+            endforeach()
+        endif()
     endif()
     option(RECOMP_BUILD_PARALLEL_RDP "Build the optional desktop Vulkan paraLLEl-RDP plugin" OFF)
     if(RECOMP_BUILD_PARALLEL_RDP AND NOT EMSCRIPTEN)

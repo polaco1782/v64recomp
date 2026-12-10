@@ -9,6 +9,7 @@
 #include "rdp_gles2.h"
 #include "rdp_tile.h"
 #ifndef __EMSCRIPTEN__
+#include "window_fps.h"
 #include "texture_editor/editor.h"
 #include "rice.h"
 #endif
@@ -161,6 +162,7 @@ typedef struct Surface {
     GLuint framebuffer, texture, depth, scene_depth, reflection_texture;
 #ifndef __EMSCRIPTEN__
     GLuint pick_texture;
+    uint64_t frame_revision;
 #endif
     uint64_t reflection_serial;
     RecompTorchLights lights;
@@ -222,6 +224,10 @@ struct RecompRDPGles2 {
     unsigned tex_width[2], tex_height[2];
 #ifndef __EMSCRIPTEN__
     Gles2TexturePack *texture_pack;
+    char *window_title;
+    RecompWindowFps fps;
+    uint64_t frame_revision, presented_revision;
+    uint8_t *cpu_frame_pixels;
     TextureCache replacements;
     /* Low nine bits identify the load's starting TMEM word. */
     uint64_t rice_load;
@@ -239,6 +245,9 @@ struct RecompRDPGles2 {
     bool textures_dirty;
     Surface surfaces[8], midpoints[8];
     struct Interpolation *interpolation;
+    const uint32_t *matrix_words;
+    size_t matrix_count;
+    bool matrix_task, matrix_frame, matrix_pass_valid, matrix_history_valid, drawing_midpoint;
     Surface *last_display;
     DepthSurface depths[16];
     Surface readback, capture, cpu_image;
@@ -265,7 +274,7 @@ struct RecompRDPGles2 {
     uint64_t depth_epoch;
     RenderView view_mode;
     bool drawing_rectangle;
-    Vertex batch[RECOMP_GLES2_BATCH_VERTICES];
+    Vertex native_batch[RECOMP_GLES2_BATCH_VERTICES], *batch;
     unsigned batch_count;
     uint32_t other_high, other_low, mux0, mux1, fill_color, blend_color;
     bool depth_test, fog;
@@ -297,7 +306,7 @@ void recomp_gles2_drawable_size(RecompRDPGles2 *, int *width, int *height);
 void recomp_gles2_flush(RecompRDPGles2 *);
 void recomp_gles2_init_interpolation(RecompRDPGles2 *);
 void recomp_gles2_destroy_interpolation(RecompRDPGles2 *);
-void recomp_gles2_begin_interpolation(RecompRDPGles2 *);
+bool recomp_gles2_begin_interpolation(RecompRDPGles2 *);
 void recomp_gles2_end_interpolation(RecompRDPGles2 *);
 Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *);
 Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *, uint32_t flags, unsigned start, float decal_bias,

@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="Current">
   <ItemGroup>
-    <None Include="$(RecompRoot)CMakeLists.txt">
-      <Filter>Configuration</Filter>
-    </None>
-    <None Include="$(RecompRoot)CMakePresets.json">
-      <Filter>Configuration</Filter>
-    </None>
     <ClCompile Include="$(RecompRoot)backends\audio.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
@@ -20,6 +14,12 @@
       <Filter>Source Files\backends</Filter>
     </ClCompile>
     <ClInclude Include="$(RecompRoot)backends\cheat_overlay.h">
+      <Filter>Header Files\backends</Filter>
+    </ClInclude>
+    <ClCompile Include="$(RecompRoot)backends\frame_interpolation.c">
+      <Filter>Source Files\backends</Filter>
+    </ClCompile>
+    <ClInclude Include="$(RecompRoot)backends\frame_interpolation.h">
       <Filter>Header Files\backends</Filter>
     </ClInclude>
     <ClCompile Include="$(RecompRoot)backends\gles2\combiner.c">
@@ -151,10 +151,13 @@
     <ClCompile Include="$(RecompRoot)backends\torch_lights.c">
       <Filter>Source Files\backends</Filter>
     </ClCompile>
-    <None Include="$(RecompRoot)cmake\GLES2.cmake">
+    <ClInclude Include="$(RecompRoot)backends\window_fps.h">
+      <Filter>Header Files\backends</Filter>
+    </ClInclude>
+    <None Include="$(RecompRoot)cmake\Game.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
-    <None Include="$(RecompRoot)cmake\Game.cmake">
+    <None Include="$(RecompRoot)cmake\GLES2.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\OptimizeDebug.cmake">
@@ -166,32 +169,38 @@
     <None Include="$(RecompRoot)cmake\ParallelRDP.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
+    <None Include="$(RecompRoot)cmake\Release.cmake">
+      <Filter>Configuration\cmake</Filter>
+    </None>
     <None Include="$(RecompRoot)cmake\RT64.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\RT64Fixes.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
-    <None Include="$(RecompRoot)cmake\Release.cmake">
-      <Filter>Configuration\cmake</Filter>
-    </None>
     <None Include="$(RecompRoot)cmake\SeparateDebug.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
+    <ClInclude Include="$(RecompRoot)cmake\softfloat\platform.h">
+      <Filter>Header Files\cmake\softfloat</Filter>
+    </ClInclude>
     <None Include="$(RecompRoot)cmake\SoftFloat.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
     <None Include="$(RecompRoot)cmake\SourceGroups.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
+    <None Include="$(RecompRoot)cmake\toolchains\linux-aarch64.cmake">
+      <Filter>Configuration\cmake\toolchains</Filter>
+    </None>
     <None Include="$(RecompRoot)cmake\WebAssembly.cmake">
       <Filter>Configuration\cmake</Filter>
     </None>
-    <ClInclude Include="$(RecompRoot)cmake\softfloat\platform.h">
-      <Filter>Header Files\cmake\softfloat</Filter>
-    </ClInclude>
-    <None Include="$(RecompRoot)cmake\toolchains\linux-aarch64.cmake">
-      <Filter>Configuration\cmake\toolchains</Filter>
+    <None Include="$(RecompRoot)CMakeLists.txt">
+      <Filter>Configuration</Filter>
+    </None>
+    <None Include="$(RecompRoot)CMakePresets.json">
+      <Filter>Configuration</Filter>
     </None>
     <ClInclude Include="$(RecompRoot)include\cheats.h">
       <Filter>Header Files\include</Filter>

@@ -166,7 +166,8 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
                    "  --texture-pack ZIP     Load a Rice/GLideN64 PNG archive\n"
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
-                   "  --interpolate          Draw intermediate geometry on 60 Hz display ticks (experimental)\n"
+                   "  --interpolate          Enable 60fps presentation (default)\n"
+                   "  --native-fps           Use native presentation cadence\n"
                    "  --torch-shadows        Enable torch lighting and shadows (Shift+F2 toggles shadows)\n"
                    "  --torch-lights         Light surfaces near Zelda and Quake torches (F2 toggles the effect)\n"
 #ifdef RECOMP_LEVEL_REFLECTIONS
@@ -189,8 +190,8 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #endif
             return 1;
         }
-        if (!strcmp(arg, "--interpolate")) {
-            recomp_game_require(!setenv("RECOMP_GLES2_FPS", "60", 1), "cannot enable GLES interpolation", 0);
+        if (!strcmp(arg, "--interpolate") || !strcmp(arg, "--native-fps")) {
+            recomp_renderer_enable_interpolation(!strcmp(arg, "--interpolate"));
             continue;
         }
         if (!strcmp(arg, "--torch-shadows")) {

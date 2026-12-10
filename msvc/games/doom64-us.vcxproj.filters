@@ -25,12 +25,6 @@
     <ClInclude Include="$(RecompRoot)games\doom64-us\fov.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClCompile Include="$(RecompRoot)games\doom64-us\frame_rate.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)games\doom64-us\frame_rate.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <None Include="$(RecompRoot)games\doom64-us\generate.py">
       <Filter>Source Files</Filter>
     </None>
@@ -40,12 +34,6 @@
     <None Include="$(RecompRoot)games\doom64-us\profile.toml">
       <Filter>Configuration</Filter>
     </None>
-    <ClCompile Include="$(RecompRoot)games\doom64-us\render_pose.c">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)games\doom64-us\render_pose.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <None Include="$(RecompRoot)games\doom64-us\startup-entries.json">
       <Filter>Configuration</Filter>
     </None>

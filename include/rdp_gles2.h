@@ -20,6 +20,7 @@ void recomp_rdp_gles2_enable_cheats(RecompRDPGles2 *, const char *data_path);
 void recomp_rdp_gles2_set_level_reflections(RecompRDPGles2 *, RecompReflectionSource);
 void recomp_rdp_gles2_set_torch_source(RecompRDPGles2 *, RecompTorchSource);
 void recomp_rdp_gles2_destroy(RecompRDPGles2 *);
+void recomp_rdp_gles2_set_midpoint(RecompRDPGles2 *, const RecompRdpMidpoint *);
 #ifndef __EMSCRIPTEN__
 void recomp_rdp_gles2_set_texture_path(RecompRDPGles2 *, const char *data_path);
 #endif

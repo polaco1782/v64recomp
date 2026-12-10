@@ -1,6 +1,7 @@
 #ifndef RECOMP_RDP_COMMANDS_H
 #define RECOMP_RDP_COMMANDS_H
 #include <stdint.h>
+#include <stddef.h>
 
 /* Display-list opcode bytes. The RDP decodes the low six bits of each byte. */
 #define RDP_CMD_NO_OP 0xc0u
@@ -46,4 +47,12 @@ static inline unsigned rdp_opcode(uint32_t first_word) {
     return (first_word >> 24) | 0xc0u;
 }
 
+static inline size_t rdp_packet_words(uint32_t first_word) {
+    unsigned op = rdp_opcode(first_word);
+    if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z) {
+        static const unsigned lengths[] = {8, 12, 24, 28, 24, 28, 40, 44};
+        return lengths[op - RDP_CMD_TRI_FILL];
+    }
+    return op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP ? 4 : 2;
+}
 #endif

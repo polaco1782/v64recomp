@@ -2,10 +2,8 @@
 #include "audio.h"
 #include "controls.h"
 #include "fov.h"
-#include "frame_rate.h"
 #include "game.h"
 #include "generated.h"
-#include "render_pose.h"
 #include "renderer.h"
 #include "door_outline.h"
 #include "game_config.h"
@@ -69,7 +67,6 @@ int main(int argc, char **argv) {
     int parsed = recomp_game_options(argc, argv, &options);
     if (parsed)
         return parsed < 0 ? 2 : 0;
-    doom64_frame_rate_init();
     Runtime rt;
     recomp_game_require(recomp_runtime_init(&rt, BOOT_RAM_SIZE, recomp_functions, recomp_function_count,
                                             recomp_boot_sections, recomp_section_count),
@@ -123,7 +120,6 @@ int main(int argc, char **argv) {
     recomp_audio_destroy(audio);
     recomp_renderer_destroy(renderer);
     doom64_free_doors();
-    doom64_pose_reset();
     recomp_runtime_destroy(&rt);
     free(rom);
     return 0;

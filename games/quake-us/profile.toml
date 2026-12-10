@@ -240,6 +240,8 @@ bindings = [
 ]
 
 [graphics]
+# Gameplay submits several RSP tasks per screen, with the final task issuing FULL_SYNC.
+split_frame_interpolation = true
 [[graphics.microcodes]]
 name = "F3DEX.NoN 1.21"
 code = {rom_offset = 0x68910, size = 0x1000, sha256 = "4c3ddf9899c37c790185010a78c69019f0a904109b7af05ce9fd657273593884"}

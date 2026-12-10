@@ -55,15 +55,16 @@ workers: 1.0 means one logical CPU's worth of work, not 1% machine usage. On a
 | `present` | Presentation preparation in the renderer. |
 | `audio` | Native DSP synthesis. |
 | `sleep` | Sleeps requested by the shared frame-pacing helper. |
-| `display` | Completed swap-chain draws, including interpolation; count only. |
-| `interpolated` | Display ticks that presented a generated midpoint. |
+| `display` | Host presentation calls, including calls that repeat the same framebuffer. |
+| `interpolated` | GLES, Software RDP and paraLLEl-RDP presentations that displayed a generated midpoint. RT64 schedules its own frames internally. |
 
 Categories overlap: graphics/audio can be inside host callbacks, and guest-side
 context synchronization can be inside `guest_run`. Do not sum them as exclusive
 frame costs. Long spans are charged when they finish, so a window can exceed
-1000 ms in a category. Display counts are sampled on the owner during presentation;
-the last asynchronous draws at shutdown may not be included. Games with custom
-pacing outside the shared helper do not contribute to `sleep`.
+1000 ms in a category. RT64 swaps asynchronously and can draw several frames
+from one host presentation call. Its window title measures its swap-chain draw
+rate. Games with custom pacing outside the shared helper do not contribute to
+`sleep`.
 
 High handoff counts and context time suggest scheduler overhead; high graphics
 or presentation time suggests renderer processing/backpressure; high process

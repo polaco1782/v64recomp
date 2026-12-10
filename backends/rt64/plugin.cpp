@@ -1,5 +1,6 @@
 #include "rdp_plugin.h"
 #include "renderer_input.h"
+#include "../window_fps.h"
 #include "gbi/rt64_gbi_f3d.h"
 #include "gbi/rt64_gbi_f3dex.h"
 #include "gbi/rt64_gbi_f3dex2.h"
@@ -7,10 +8,12 @@
 #include "hle/rt64_application.h"
 #include "hle/rt64_present_queue.h"
 #include "hle/rt64_workload_queue.h"
+#include "rhi/rt64_render_hooks.h"
 #include <SDL_syswm.h>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -29,11 +32,18 @@ constexpr float StockAspect = 4.0f / 3.0f;
 
 struct Backend;
 Backend *active;
+std::atomic<uint32_t> swapchain_frames{0};
+
+void count_swapchain_draw(plume::RenderCommandList *, plume::RenderFramebuffer *) {
+    swapchain_frames.fetch_add(1, std::memory_order_relaxed);
+}
 
 void ignore_interrupts() {} // RT64's MI register here is private, never the guest's.
 
 struct Backend {
     SDL_Window *window = nullptr;
+    std::string window_title;
+    RecompWindowFps fps{};
     RecompSdlInput *controls = nullptr;
     bool video_initialized = false, ready = false, full_sync = false;
     uint8_t *rdram = nullptr;
@@ -77,6 +87,7 @@ struct Backend {
             app->end();
         }
         app.reset();
+        RT64::SetRenderHooks(nullptr, nullptr, nullptr);
         recomp_sdl_input_destroy(controls);
         if (window)
             SDL_DestroyWindow(window);
@@ -134,6 +145,7 @@ void *create(const RecompRdpCreateInfo *info) {
         SDL_VERSION(&wm.version);
         if (!s->window || !SDL_GetWindowWMInfo(s->window, &wm))
             return nullptr;
+        s->window_title = SDL_GetWindowTitle(s->window);
 
         RT64::Application::Core core{};
 #ifdef _WIN32
@@ -204,13 +216,17 @@ void *create(const RecompRdpCreateInfo *info) {
         s->app->userConfig.antialiasing = RT64::UserConfiguration::Antialiasing::MSAA4X;
         s->app->userConfig.threePointFiltering = false;
         s->app->enhancementConfig.textureLOD.scale = true;
-        s->app->userConfig.refreshRate = RT64::UserConfiguration::RefreshRate::Manual;
+        s->app->userConfig.refreshRate = recomp_rdp_native_rate(info) ? RT64::UserConfiguration::RefreshRate::Original
+                                                                    : RT64::UserConfiguration::RefreshRate::Manual;
         s->app->userConfig.refreshRateTarget = 60;
         // LLE triangles are already projected; expanding their vertices again
         // would stretch them. Widescreen is applied by the guest aspect hook.
         s->app->userConfig.aspectRatio = RT64::UserConfiguration::AspectRatio::Original;
         s->app->enhancementConfig.presentation.mode = RT64::EnhancementConfiguration::Presentation::Mode::Console;
         s->app->emulatorConfig.framebuffer.renderToRAM = true;
+        // RT64 runs its swap-chain draws on a worker, including generated frames.
+        swapchain_frames.store(0, std::memory_order_relaxed);
+        RT64::SetRenderHooks(nullptr, count_swapchain_draw, nullptr);
         if (s->app->setup(thread) != RT64::Application::SetupResult::Success) {
             std::fprintf(stderr, "RT64 initialization failed: %s\n", RT64::GlobalLastError.c_str());
             return nullptr;
@@ -359,7 +375,7 @@ bool submit_display_list(void *opaque, const RecompGraphicsMicrocode *ucode, uin
     if (!interpreter->hleGBI || interpreter->hleGBI->ucode == RT64::GBIUCode::Unknown)
         return false;
     guard_ucode_switch(interpreter->hleGBI);
-    if (!s.interpolating) {
+    if (!s.interpolating && s.app->userConfig.refreshRate != RT64::UserConfiguration::RefreshRate::Original) {
         s.interpolating = true;
         s.app->enhancementConfig.presentation.mode = RT64::EnhancementConfiguration::Presentation::Mode::SkipBuffering;
         s.app->updateEnhancementConfig();
@@ -407,6 +423,8 @@ void set_vi(void *opaque, const RecompViRegisters *regs, uint32_t base) {
 
 bool present(void *opaque) {
     auto& s = *static_cast<Backend *>(opaque);
+    recomp_window_fps(&s.fps, s.window, s.window_title.c_str(),
+                      swapchain_frames.exchange(0, std::memory_order_relaxed));
     // No framebuffer dimensions exist until the guest has programmed the VI.
     if (!s.vi.width || !(s.vi.y_scale & 0xfff))
         return false;
@@ -529,7 +547,9 @@ RecompCameraStick camera(void *opaque) {
 }
 
 void set_window_title(void *opaque, const char *title) {
-    SDL_SetWindowTitle(static_cast<Backend *>(opaque)->window, title);
+    auto& s = *static_cast<Backend *>(opaque);
+    s.window_title = title;
+    SDL_SetWindowTitle(s.window, title);
 }
 
 RecompRumbleOutput rumble_output(void *opaque) {

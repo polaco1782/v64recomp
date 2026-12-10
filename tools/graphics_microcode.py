@@ -54,6 +54,11 @@ def write_graphics_program(profile: dict, rom: bytes, output: Path, images: dict
     lines.append('void recomp_gles2_configure_game(RecompRenderer *renderer) {')
     lines.append('    recomp_renderer_set_graphics_microcodes(renderer, game_graphics_microcodes, '
                  'sizeof(game_graphics_microcodes) / sizeof(game_graphics_microcodes[0]));')
+    split_frames = profile['graphics'].get('split_frame_interpolation', False)
+    if type(split_frames) is not bool:
+        raise RecompError('graphics.split_frame_interpolation must be a boolean')
+    if split_frames:
+        lines.append('    recomp_renderer_enable_split_interpolation(renderer);')
     if sizes is not None:
         lines.append('    recomp_renderer_set_framebuffer_sizes(renderer, game_graphics_framebuffers, '
                      'sizeof(game_graphics_framebuffers) / sizeof(game_graphics_framebuffers[0]));')

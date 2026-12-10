@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "frame_interpolation.h"
 #include <math.h>
 #include <stdlib.h>
 
@@ -41,8 +42,8 @@ typedef struct Interpolation {
     unsigned decal_checks;
     Surface *target;
     GLuint depth;
-    uint64_t serial, displayed;
-    unsigned ticks;
+    uint64_t serial;
+    RecompFrameCadence cadence;
     Vertex batch[RECOMP_GLES2_BATCH_VERTICES];
 } Interpolation;
 
@@ -68,11 +69,11 @@ void recomp_gles2_destroy_interpolation(RecompRDPGles2 *s) {
     }
 }
 
-void recomp_gles2_begin_interpolation(RecompRDPGles2 *s) {
+bool recomp_gles2_begin_interpolation(RecompRDPGles2 *s) {
     Interpolation *i = s->interpolation;
     /* Games may split one frame across several RSP submissions before FULLSYNC. */
     if (i->in_frame)
-        return;
+        return false;
     i->in_frame = true;
     FramePoses spare = i->previous;
     i->previous = i->current;
@@ -85,6 +86,7 @@ void recomp_gles2_begin_interpolation(RecompRDPGles2 *s) {
     i->decal_checks = 0;
     i->target = NULL;
     i->serial++;
+    return true;
 }
 
 /* Seed from the native attachments immediately before the frame's first color
@@ -113,7 +115,8 @@ Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *s) {
     i->depth = f->depth;
     i->current.width = f->width;
     i->current.height = f->height;
-    if (i->painter_conflict || !i->previous.count || i->previous.width != f->width || i->previous.height != f->height)
+    if (i->previous.width != f->width || i->previous.height != f->height ||
+        (s->matrix_task ? !s->matrix_frame : i->painter_conflict || !i->previous.count))
         return NULL;
     if (mid->valid && (mid->width != f->width || mid->height != f->height)) {
         s->gl.DeleteRenderbuffers(1, &mid->depth);
@@ -543,6 +546,10 @@ void recomp_gles2_end_interpolation(RecompRDPGles2 *s) {
         return;
     Surface *mid = &s->midpoints[i->target - s->surfaces];
     mid->lights = i->target->lights;
+    if (s->matrix_task) {
+        i->target->has_midpoint = s->matrix_frame && mid->serial == i->serial;
+        return;
+    }
     if (mid->serial != i->serial || !i->moved || i->matched * 4 < i->current.count * 3 ||
         i->matched * 4 < i->previous.count * 3 || i->decal_conflict || i->painter_conflict)
         return;
@@ -557,20 +564,10 @@ void recomp_gles2_end_interpolation(RecompRDPGles2 *s) {
 
 Surface *recomp_gles2_interpolated_display(RecompRDPGles2 *s, Surface *f) {
     Interpolation *i = s->interpolation;
-    /* At native 60 Hz, consecutive source frames each own one display tick.
-     * A repeated scanout establishes room for a midpoint on the next change. */
-    if (f == &s->cpu_image || !f->serial) {
-        i->ticks = 0;
-        i->displayed = 0;
-    } else if (i->displayed == f->serial) {
-        if (i->ticks < 2)
-            i->ticks++;
-    } else {
-        bool show = i->ticks >= 2 && i->displayed + 1 == f->serial && f->has_midpoint;
-        i->displayed = f->serial;
-        i->ticks = 1;
-        if (show)
-            return &s->midpoints[f - s->surfaces];
-    }
+    uint64_t serial = f == &s->cpu_image ? 0 : f->serial;
+    if (!serial)
+        s->matrix_history_valid = false;
+    if (recomp_frame_midpoint_tick(&i->cadence, serial) && f->has_midpoint)
+        return &s->midpoints[f - s->surfaces];
     return f;
 }

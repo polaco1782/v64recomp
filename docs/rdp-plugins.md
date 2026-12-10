@@ -21,6 +21,25 @@ editing rely on a private host interface.
 GLES3, RT64, paraLLEl-RDP and Software RDP open in a resizable 1280 × 960
 window by default. The WASM build links GLES directly and renders through WebGL 2.
 
+## 60fps mode
+
+The Windows renderer picker starts with **60fps mode** checked. Direct module
+selection uses the same default. Uncheck the box or pass `--native-fps` with
+`--rdp` for native presentation. RT64 maps the choice to its own manual 60 Hz
+or original refresh rate.
+
+For GLES, Software RDP and paraLLEl-RDP, the shared renderer matches matrices
+and rigid vertex translations in supported Fast3D, F3DEX and F3DLP.Rej tasks. It replays
+the verified graphics RSP on a private RDRAM copy and checks that both streams
+agree on materials, texture loads and HUD commands. The selected plugin draws
+the intermediate geometry using its own rasterizer. Only the original task
+writes guest memory or signals completion. Software and paraLLEl cache
+midpoints by color-buffer address and show one when the VI flips after a
+repeated native frame. Camera cuts, incompatible geometry and raw RDP lists
+use native presentation on those two plugins. Quake 64's passes share one
+intermediate image that is ready after the final RDP full sync. GLES also has
+a projected-triangle fallback. Actual frame rates depend on rendering time.
+
 ## Software rendering
 
 Run a desktop game with `--rdp software`. The game loads the adjacent `software.so`
@@ -33,13 +52,16 @@ the main thread publishes the color and depth bytes the RDP wrote, then delivers
 the DP event for a full sync. Direct DPC submissions remain synchronous.
 Set `RECOMP_SOFTWARE_RENDER_THREAD=0` for single-threaded drawing on the main thread.
 
-The rasterizer tests geometry coverage and evaluates color and depth at twice the
-native width and height. A 320 × 240 VI frame produces a 640 × 480 capture. The
-native raster pass still supplies guest RDRAM, including framebuffer reads and
-render-to-texture. Both passes point-sample native texels from TMEM. SDL fits the
-2× scanout into the game window. Games that request live RDRAM scanout display
-the native framebuffer, including CPU-drawn video. Headless
-runs can use `SDL_VIDEODRIVER=dummy`.
+The rasterizer draws once at the game's framebuffer resolution and point-samples
+native TMEM textures. Guest framebuffer reads, depth tests and render-to-texture
+use these pixels. The VI selects the visible area and stride. Software RDP applies
+HQ2x to the completed scanout, including HUDs, CPU-drawn images and interpolated
+frames. By default, one HQ2x pass enlarges a 320 × 240 scanout to 640 × 480.
+Set `RECOMP_SOFTWARE_HQ2X=2` to run HQ2x again on that result, producing a
+1280 × 960 image. The second pass processes four times as many input pixels
+as the first. Set `RECOMP_SOFTWARE_HQ2X=0` for 2× nearest-neighbor enlargement.
+Captures use the selected filter output. SDL fits it to the window, and
+repeat presentations of the same scanout reuse the enlarged image.
 
 The rasterizer supports fill and textured rectangles, shaded and perspective-textured
 triangles, TMEM tile/block and palette loads, basic one- and two-cycle color
@@ -132,6 +154,11 @@ list. LLE means the runtime executed the graphics RSP or submitted raw RDP
 commands. Backends that support both modes show the first mode when graphics
 work arrives and update the title whenever the path changes.
 
+All four desktop renderers update the window title with measured FPS about
+once a second. GLES, Software RDP and paraLLEl-RDP count new native images
+and displayed midpoints. Repeated display ticks add zero. RT64 counts
+swap-chain draws on its presentation worker, including interpolated frames.
+
 ## RT64 from the v64recomp fork
 
 The optional RT64 plugin uses the
@@ -210,5 +237,11 @@ SDL_VIDEODRIVER=x11 \
 The test submits a raw RDP list with FULL_SYNC, verifies the color image in
 RDRAM and an untouched sentinel, and checks the center pixel after VI
 presentation. A subsequent list without FULL_SYNC must not report a sync.
-The `software` run also checks subpixel triangle coverage, depth and a guest
-framebuffer write in the 2× scanout.
+The `software` run also checks native triangle coverage, depth and a CPU
+framebuffer write in the 2× scanout. It compares the displayed image against
+HQ2x of the native framebuffer and verifies the original texels in guest RDRAM across
+RGBA16 reloads, CI4 palette changes and RGBA32 split-bank loads with wrap and mirror.
+Run it with `RECOMP_SOFTWARE_HQ2X=0` to check nearest-neighbor enlargement
+or `RECOMP_SOFTWARE_HQ2X=2` to check two successive HQ2x passes. An RGBA32 triangle
+checks color saturation in both combiner cycles, fog blending, alpha and switching
+back to one-cycle mode.

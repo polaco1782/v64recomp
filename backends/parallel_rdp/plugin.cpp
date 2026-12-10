@@ -1,4 +1,5 @@
 #include "rdp_plugin.h"
+#include "../window_fps.h"
 #include "rdp_commands.h"
 #include "renderer_input.h"
 #include "aligned_alloc.hpp"
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <string>
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -31,12 +33,24 @@ struct GraniteLifetime {
     }
 };
 
+struct MidpointImage {
+    RecompViRegisters vi{};
+    std::vector<RDP::RGBA> rgba;
+    unsigned width = 0, height = 0;
+};
+
 struct Backend {
     GraniteLifetime granite;
     Vulkan::Context context;
     Vulkan::Device device;
     std::unique_ptr<void, Util::AlignedDeleter> staging;
     std::unique_ptr<RDP::CommandProcessor> processor;
+    std::unique_ptr<void, Util::AlignedDeleter> mid_staging;
+    std::unique_ptr<RDP::CommandProcessor> mid_processor;
+    RecompRdpMidpoint midpoint{};
+    bool midpoint_pending = false;
+    MidpointImage mid_images[RECOMP_RDP_FRAME_SLOTS];
+    uint32_t base = 0;
     uint8_t *rdram = nullptr;
     size_t ram_size = 0;
     void (*fail)(const char *, uint32_t) = nullptr;
@@ -45,6 +59,10 @@ struct Backend {
     RecompViRegisters vi{};
     std::vector<RDP::RGBA> rgba;
     unsigned width = 0, height = 0;
+    std::vector<RDP::RGBA> next_rgba;
+    std::string window_title;
+    RecompWindowFps fps{};
+    RecompScanoutFrames scanouts{};
     unsigned texture_width = 0, texture_height = 0;
 
     bool video_open = false;
@@ -64,6 +82,7 @@ struct Backend {
         if (video_open)
             SDL_QuitSubSystem(SDL_INIT_VIDEO);
         // The processor owns resources in device; the device owns context handles.
+        mid_processor.reset();
         processor.reset();
     }
 };
@@ -131,6 +150,8 @@ void *create(const RecompRdpCreateInfo *info) {
             return nullptr;
         // Keep the native RDP pass for guest-visible RDRAM and texture feedback.
         // Supersampled readback replaces that pass with a resolved upscaled image.
+        if (!recomp_rdp_native_rate(info))
+            flags |= RDP::COMMAND_PROCESSOR_FLAG_HOST_VISIBLE_HIDDEN_RDRAM_BIT;
         s->processor = std::make_unique<RDP::CommandProcessor>(s->device, s->staging.get(), 0, s->ram_size,
                                                                s->ram_size / 8, flags);
         if (!s->processor->device_is_supported()) {
@@ -138,13 +159,27 @@ void *create(const RecompRdpCreateInfo *info) {
             return nullptr;
         }
 
+        if (!recomp_rdp_native_rate(info)) {
+            s->mid_staging.reset(Util::memalign_calloc(alignment, (s->ram_size + alignment - 1) & ~(alignment - 1)));
+            if (!s->mid_staging)
+                return nullptr;
+            s->mid_processor = std::make_unique<RDP::CommandProcessor>(s->device, s->mid_staging.get(), 0, s->ram_size,
+                                                                       s->ram_size / 8, flags);
+            if (!s->mid_processor->device_is_supported())
+                return nullptr;
+        }
+
         SDL_SetMainReady();
         if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
             return nullptr;
         s->video_open = true;
-        s->window = SDL_CreateWindow(info->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, RECOMP_RDP_WINDOW_WIDTH,
-                                     RECOMP_RDP_WINDOW_HEIGHT, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+        s->window =
+            SDL_CreateWindow(info->title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, RECOMP_RDP_WINDOW_WIDTH,
+                             RECOMP_RDP_WINDOW_HEIGHT, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
         if (s->window) {
+            s->window_title = SDL_GetWindowTitle(s->window);
+            // Mouse look uses relative counts; the 640x480 logical size is for scanout.
+            SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
             s->display = SDL_CreateRenderer(s->window, -1, SDL_RENDERER_ACCELERATED);
             if (!s->display)
                 s->display = SDL_CreateRenderer(s->window, -1, SDL_RENDERER_SOFTWARE);
@@ -165,39 +200,96 @@ void destroy(void *opaque) {
     delete static_cast<Backend *>(opaque);
 }
 
-size_t packet_words(unsigned op) {
-    constexpr size_t triangle_words[] = {8, 12, 24, 28, 24, 28, 40, 44};
-    if (op >= RDP_CMD_TRI_FILL && op <= RDP_CMD_TRI_SHADE_TEX_Z)
-        return triangle_words[op - RDP_CMD_TRI_FILL];
-    return op == RDP_CMD_TEX_RECT || op == RDP_CMD_TEX_RECT_FLIP ? 4 : 2;
+void update_vi(RDP::CommandProcessor& processor, const RecompViRegisters& v) {
+    using Reg = RDP::VIRegister;
+    processor.set_vi_register(Reg::Control, v.status);
+    processor.set_vi_register(Reg::Origin, v.origin);
+    processor.set_vi_register(Reg::Width, v.width);
+    processor.set_vi_register(Reg::Intr, v.intr);
+    processor.set_vi_register(Reg::VCurrentLine, v.current_line);
+    processor.set_vi_register(Reg::Timing, v.burst);
+    processor.set_vi_register(Reg::VSync, v.v_sync);
+    processor.set_vi_register(Reg::HSync, v.h_sync);
+    processor.set_vi_register(Reg::Leap, v.leap);
+    processor.set_vi_register(Reg::HStart, v.h_start);
+    processor.set_vi_register(Reg::VStart, v.v_start);
+    processor.set_vi_register(Reg::VBurst, v.v_burst);
+    processor.set_vi_register(Reg::XScale, v.x_scale);
+    processor.set_vi_register(Reg::YScale, v.y_scale);
+}
+
+bool enqueue(Backend& s, RDP::CommandProcessor& processor, const uint32_t *words, size_t count, bool state_only) {
+    bool sync = false;
+    for (size_t i = 0; i < count;) {
+        const unsigned op = rdp_opcode(words[i]);
+        const size_t n = rdp_packet_words(words[i]);
+        if (n > count - i) {
+            s.fail("truncated paraLLEl-RDP packet", static_cast<uint32_t>(i * 4));
+            std::abort();
+        }
+        bool draw = op <= RDP_CMD_TRI_SHADE_TEX_Z || op == RDP_CMD_FILL_RECT || op == RDP_CMD_TEX_RECT ||
+                    op == RDP_CMD_TEX_RECT_FLIP;
+        // Reserved N64 opcodes overlap internal paraLLEl control messages.
+        if (op >= RDP_CMD_TRI_FILL && !(state_only && draw))
+            processor.enqueue_command(static_cast<unsigned>(n), words + i);
+        sync |= op == RDP_CMD_FULL_SYNC;
+        i += n;
+    }
+    return sync;
+}
+
+void set_midpoint(void *opaque, const RecompRdpMidpoint *frame) {
+    auto& s = *static_cast<Backend *>(opaque);
+    s.midpoint = *frame;
+    s.midpoint_pending = true;
+}
+
+void render_midpoint(Backend& s, const uint32_t *native, size_t count) {
+    auto& processor = *s.mid_processor;
+    std::memcpy(s.mid_staging.get(), s.rdram, s.ram_size);
+    if (!s.midpoint_pending) {
+        enqueue(s, processor, native, count, true);
+        processor.idle();
+        return;
+    }
+    auto frame = s.midpoint;
+    s.midpoint_pending = false;
+    auto& image = s.mid_images[frame.slot];
+    // A raw submission has no frame slot. The shared renderer invalidates
+    // its scanout history before dispatching it.
+    image.vi = {};
+    bool draw = frame.words && s.base && (s.vi.status & 3) >= 2;
+    if (draw) {
+        // Hidden coverage and the low depth bits are inputs to blending and Z.
+        std::memcpy(processor.begin_read_hidden_rdram(), s.processor->begin_read_hidden_rdram(),
+                    processor.get_hidden_rdram_size());
+        processor.end_write_hidden_rdram();
+    }
+    // Keep registers and texture loads in step even on stationary frames.
+    enqueue(s, processor, draw ? frame.words : native, draw ? frame.count : count, !draw);
+    processor.idle();
+    if (draw) {
+        auto vi = s.vi;
+        vi.origin = frame.address + (vi.origin - s.base);
+        update_vi(processor, vi);
+        processor.scanout_sync(image.rgba, image.width, image.height);
+        if (image.width && image.height)
+            image.vi = s.vi;
+    }
 }
 
 void submit(void *opaque, const uint32_t *words, size_t word_count, bool) {
     auto& s = *static_cast<Backend *>(opaque);
     const auto start = Clock::now();
     s.full_sync = false;
-    // submit runs on the owner before the guest can resume. Blocking here
-    // preserves texture DMA reads and avoids overwriting later CPU writes.
     if (word_count) {
+        if (s.mid_processor)
+            render_midpoint(s, words, word_count);
         std::memcpy(s.staging.get(), s.rdram, s.ram_size);
-        for (size_t offset = 0; offset < word_count;) {
-            const unsigned op = rdp_opcode(words[offset]);
-            const size_t count = packet_words(op);
-            if (count > word_count - offset) {
-                s.fail("truncated paraLLEl-RDP packet", static_cast<uint32_t>(offset * 4));
-                std::abort();
-            }
-            // 0x01-0x04 are reserved on the N64 but are internal control
-            // messages in paraLLEl-RDP. Never enqueue guest words as those.
-            if (op >= RDP_CMD_TRI_FILL)
-                s.processor->enqueue_command(static_cast<unsigned>(count), words + offset);
-            s.full_sync |= op == RDP_CMD_FULL_SYNC;
-            offset += count;
-        }
-        // idle waits for the command ring, Vulkan and the non-coherent
-        // writeback worker. The core raises DP_DONE only after the copy back.
+        s.full_sync = enqueue(s, *s.processor, words, word_count, false);
         s.processor->idle();
         std::memcpy(s.rdram, s.staging.get(), s.ram_size);
+        recomp_scanout_completed(&s.scanouts, words, word_count);
     }
     s.elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
 }
@@ -215,41 +307,12 @@ bool full_sync(void *opaque) {
     return static_cast<Backend *>(opaque)->full_sync;
 }
 
-void set_vi(void *opaque, const RecompViRegisters *regs, uint32_t) {
+void set_vi(void *opaque, const RecompViRegisters *regs, uint32_t base) {
+    static_cast<Backend *>(opaque)->base = base;
     static_cast<Backend *>(opaque)->vi = regs ? *regs : RecompViRegisters{};
 }
 
-void update_vi(Backend& s) {
-    const auto& v = s.vi;
-    using Reg = RDP::VIRegister;
-    s.processor->set_vi_register(Reg::Control, v.status);
-    s.processor->set_vi_register(Reg::Origin, v.origin);
-    s.processor->set_vi_register(Reg::Width, v.width);
-    s.processor->set_vi_register(Reg::Intr, v.intr);
-    s.processor->set_vi_register(Reg::VCurrentLine, v.current_line);
-    s.processor->set_vi_register(Reg::Timing, v.burst);
-    s.processor->set_vi_register(Reg::VSync, v.v_sync);
-    s.processor->set_vi_register(Reg::HSync, v.h_sync);
-    s.processor->set_vi_register(Reg::Leap, v.leap);
-    s.processor->set_vi_register(Reg::HStart, v.h_start);
-    s.processor->set_vi_register(Reg::VStart, v.v_start);
-    s.processor->set_vi_register(Reg::VBurst, v.v_burst);
-    s.processor->set_vi_register(Reg::XScale, v.x_scale);
-    s.processor->set_vi_register(Reg::YScale, v.y_scale);
-}
-
-bool present(void *opaque) {
-    auto& s = *static_cast<Backend *>(opaque);
-    if ((s.vi.status & 3) >= 2) {
-        std::memcpy(s.staging.get(), s.rdram, s.ram_size);
-        update_vi(s);
-        s.processor->scanout_sync(s.rgba, s.width, s.height);
-    } else {
-        s.rgba.clear();
-        s.width = s.height = 0;
-    }
-    s.processor->begin_frame_context();
-
+void display(Backend& s) {
     if (SDL_RenderClear(s.display) != 0) {
         s.fail("paraLLEl-RDP presentation clear failed", 0);
         std::abort();
@@ -271,7 +334,39 @@ bool present(void *opaque) {
         }
     }
     SDL_RenderPresent(s.display);
+    recomp_window_fps(&s.fps, s.window, s.window_title.c_str(), recomp_scanout_presented(&s.scanouts));
+}
+
+bool present(void *opaque) {
+    auto& s = *static_cast<Backend *>(opaque);
+    if ((s.vi.status & 3) >= 2) {
+        std::memcpy(s.staging.get(), s.rdram, s.ram_size);
+        update_vi(*s.processor, s.vi);
+        s.processor->scanout_sync(s.next_rgba, s.width, s.height);
+    } else {
+        s.next_rgba.clear();
+        s.width = s.height = 0;
+    }
+    recomp_scanout_native(&s.scanouts, s.base ? s.base : s.vi.origin, s.width, s.height, s.next_rgba.data(),
+                          s.rgba.data());
+    s.rgba.swap(s.next_rgba);
+    s.processor->begin_frame_context();
+    display(s);
     return false;
+}
+
+bool present_midpoint(void *opaque, unsigned slot) {
+    auto& s = *static_cast<Backend *>(opaque);
+    auto& image = s.mid_images[slot];
+    if (!recomp_rdp_same_scanout(&image.vi, &s.vi))
+        return false;
+    s.rgba.swap(image.rgba);
+    s.width = image.width;
+    s.height = image.height;
+    recomp_scanout_midpoint(&s.scanouts);
+    s.processor->begin_frame_context();
+    display(s);
+    return true;
 }
 
 bool capture(void *opaque, const char *path) {
@@ -342,6 +437,8 @@ const RecompRdpPlugin api = [] {
     table.mouse_frame = mouse_frame;
     table.camera_stick = camera_stick;
     table.rumble_output = rumble_output;
+    table.set_midpoint = set_midpoint;
+    table.present_midpoint = present_midpoint;
     return table;
 }();
 } // namespace

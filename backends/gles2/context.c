@@ -49,6 +49,7 @@ RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *info) {
     if (!s)
         return NULL;
     s->rt = rt;
+    s->batch = s->native_batch;
     s->draw_ram = rt->rdram;
     static const RecompFramebufferSize default_sizes[] = {{320, 240}};
     s->framebuffer_sizes = default_sizes;
@@ -245,14 +246,12 @@ RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *info) {
         recomp_fail("GLES2 controller initialization failed", 0);
 #ifndef __EMSCRIPTEN__
     (void)SDL_GL_SetSwapInterval(0);
+    s->window_title = SDL_strdup(title ? title : "GLES3");
+    if (!s->window_title)
+        recomp_fail("GLES window title allocation failed", 0);
 #endif
-    const char *fps = getenv("RECOMP_GLES2_FPS");
-    if (fps && *fps) {
-        if (!strcmp(fps, "60"))
-            recomp_gles2_init_interpolation(s);
-        else if (strcmp(fps, "30") && strcmp(fps, "native"))
-            recomp_fail("RECOMP_GLES2_FPS accepts native, 30 or 60", 0);
-    }
+    if (!recomp_rdp_native_rate(info))
+        recomp_gles2_init_interpolation(s);
     return s;
 }
 
@@ -274,6 +273,8 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
     gles2_texture_pack_close(s->texture_pack);
     free(s->texture_overrides);
     SDL_free(s->texture_zip);
+    SDL_free(s->window_title);
+    free(s->cpu_frame_pixels);
 #endif
     if (s->context) {
         recomp_gles2_require_owner(s);

@@ -13,6 +13,18 @@ python3 tools/build.py quake-us --debug
 ./build/quake-us-debug/bin/quake-us --help
 ```
 
+**60fps mode** is enabled by default. GLES, Software RDP and paraLLEl-RDP
+interpolate compatible gameplay frames across the F3DEX.NoN and F3DLP.Rej
+passes. Quake's simulation keeps its original timing. Use `--native-fps`
+with `--rdp` to select native presentation.
+
+To replay the first-level strafing and walking check in Debug, use
+`--rdp gles3.dll --frames 2070 --input games/quake-us/first-level.txt`
+with `--save` pointing to a fresh Controller Pak. The shotgun should stay
+aligned with the view as the strafe reverses. On Windows, both configurations
+use optimized ANGLE. Quake's Debug build also enables CPU and RSP optimization
+by default. Configure with `-DRECOMP_OPTIMIZE_DEBUG=OFF` for source stepping.
+
 Default [WASD/mouse controls](controller.md) provide native movement, direct
 mouse look, left-click fire, Space/right-click jump and wheel weapon cycling.
 In split-screen deathmatch these controls drive player 1 in the top view.

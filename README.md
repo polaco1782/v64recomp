@@ -44,7 +44,9 @@ stretching the picture.
 
 ### Smoother motion on a 60 Hz display
 
-Launch a game with `--interpolate` to try experimental frame interpolation.
+GLES enables frame interpolation by default. It replays supported Fast3D
+and F3DEX display lists, including those in Duke Nukem 64 and Doom 64.
+For other eligible geometry, it matches projected triangles between frames.
 For a 30 FPS scene, GLES can draw a halfway pose on the first display tick
 and the original pose on the second. Gameplay and audio use the game's own
 clock. Fast camera turns and scene changes can fall back to native frames.
@@ -52,8 +54,11 @@ clock. Fast camera turns and scene changes can fall back to native frames.
 
 ### Your favorite textures, in one place
 
-The GLES renderer applies HQ2x to native N64 textures by default. Set `RECOMP_GLES2_HQ2X=0`
-before launching a game to use the original texels. Texture packs take priority.
+GLES applies HQ2x to native N64 textures by default. Set `RECOMP_GLES2_HQ2X=0`
+to use the original texels. Texture packs take priority in GLES. Software RDP
+applies HQ2x once to the completed native framebuffer. Set `RECOMP_SOFTWARE_HQ2X=2`
+for a second pass (4× native width and height) or `RECOMP_SOFTWARE_HQ2X=0`
+for nearest-neighbor enlargement.
 
 Pass a Rice/GLideN64 PNG ZIP directly to the desktop game. For GoldenEye 007:
 
