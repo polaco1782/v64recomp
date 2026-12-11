@@ -1,5 +1,7 @@
 /* Local defaults; command-line options override them at launch. */
 #define RECOMP_GAME_ID "@RECOMP_GAME@"
+#cmakedefine01 RECOMP_GAME_60FPS
+#cmakedefine RECOMP_GAME_FPS_ENV "@RECOMP_GAME_FPS_ENV@"
 #define RECOMP_EMBEDDED_ROM_PATH ":embedded:"
 #ifdef RECOMP_EMBED_ROM
 #define RECOMP_DEFAULT_ROM RECOMP_EMBEDDED_ROM_PATH

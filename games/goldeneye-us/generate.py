@@ -61,6 +61,15 @@ def write_config(profile: dict, metadata: dict, output: Path, startup: bool) -> 
             raise RecompError(f"GoldenEye graphics scheduler body mismatch: {item['name']}")
         if item['name'] in ('append', 'schedule', 'execute'):
             lines.append(f'#define GE_SCHED_{item["name"].upper()} UINT32_C(0x{entry["vram"]:x})')
+    load = profile['graphics_scheduler']['level_delta']
+    game_code = next(s for s in metadata['sections'] if s['name'] == '.game')
+    offset = game_code['rom_offset'] + load['vram'] - game_code['vram']
+    hi, lo = struct.unpack_from('>II', rom, offset)
+    if [hi, lo] != load['words'] or hi >> 16 != 0x3c02 or lo >> 16 != 0x8c42:
+        raise RecompError('GoldenEye level tick delta load mismatch')
+    signed_offset = (lo & 0x7fff) - (lo & 0x8000)
+    delta = ((hi & 0xffff) << 16) + signed_offset
+    lines.append(f'#define GE_LEVEL_DELTA UINT32_C(0x{delta:x})')
     if 'pager' in profile:
         pager = profile['pager']
         start, size = pager['vector_rom_offset'], pager['vector_bytes']

@@ -167,8 +167,7 @@ typedef struct Surface {
     uint64_t reflection_serial;
     RecompTorchLights lights;
     uint64_t light_serial;
-    uint64_t serial;
-    bool valid, has_midpoint;
+    bool valid;
 } Surface;
 
 typedef struct DepthSurface {
@@ -243,11 +242,7 @@ struct RecompRDPGles2 {
     bool original_textures;
 #endif
     bool textures_dirty;
-    Surface surfaces[8], midpoints[8];
-    struct Interpolation *interpolation;
-    const uint32_t *matrix_words;
-    size_t matrix_count;
-    bool matrix_task, matrix_frame, matrix_pass_valid, matrix_history_valid, drawing_midpoint;
+    Surface surfaces[8];
     Surface *last_display;
     DepthSurface depths[16];
     Surface readback, capture, cpu_image;
@@ -274,7 +269,7 @@ struct RecompRDPGles2 {
     uint64_t depth_epoch;
     RenderView view_mode;
     bool drawing_rectangle;
-    Vertex native_batch[RECOMP_GLES2_BATCH_VERTICES], *batch;
+    Vertex batch[RECOMP_GLES2_BATCH_VERTICES];
     unsigned batch_count;
     uint32_t other_high, other_low, mux0, mux1, fill_color, blend_color;
     bool depth_test, fog;
@@ -304,15 +299,6 @@ void recomp_gles2_reset_combiners(RecompRDPGles2 *);
 void recomp_gles2_require_owner(RecompRDPGles2 *);
 void recomp_gles2_drawable_size(RecompRDPGles2 *, int *width, int *height);
 void recomp_gles2_flush(RecompRDPGles2 *);
-void recomp_gles2_init_interpolation(RecompRDPGles2 *);
-void recomp_gles2_destroy_interpolation(RecompRDPGles2 *);
-bool recomp_gles2_begin_interpolation(RecompRDPGles2 *);
-void recomp_gles2_end_interpolation(RecompRDPGles2 *);
-Surface *recomp_gles2_midpoint_target(RecompRDPGles2 *);
-Vertex *recomp_gles2_midpoint_triangle(RecompRDPGles2 *, uint32_t flags, unsigned start, float decal_bias,
-                                       bool painter_ordered);
-Vertex *recomp_gles2_midpoint_batch(RecompRDPGles2 *);
-Surface *recomp_gles2_interpolated_display(RecompRDPGles2 *, Surface *);
 void recomp_gles2_store_reflection(RecompRDPGles2 *, Surface *);
 void recomp_gles2_bind_scene_depth(RecompRDPGles2 *, Surface *);
 void recomp_gles2_readback_color(RecompRDPGles2 *);

@@ -108,6 +108,15 @@ recoil and other effects. Aim mode is restored after the original returns.
 Wheel detents receive a release update between cycles so adjacent detents form
 separate native weapon-selection edges.
 
+On a 60 FPS half view, the adapter accounts for the mouse motion consumed
+by the current game tick. The ROM saves yaw and pitch for interpolation
+after the mouse has already applied them, at `0x800a432c` and `0x800a3720`.
+Two checked additions in `displayrooms` use the pre-command origin for that
+view. The ending pose still feeds movement and firing. A fast sweep keeps its
+direction across the 2048-unit yaw wrap, and the original look, recoil and
+horizon limits still apply after the midpoint. Controller-only views use the
+ROM's interpolation.
+
 ## How the boundary was found
 
 The semantic reference is [NBlood/Duke64-RE at the reviewed revision](https://github.com/NBlood/Duke64-RE/tree/7ec429c4ba37245da5a5671a019e911b22ff318c).

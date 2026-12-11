@@ -1,5 +1,10 @@
 # Scoped game wrappers; original functions remain translated.
+word_load_hooks = [
+  {section = ".main", vram = 0x80022940, size = 0x50c, sha256 = "a23905a9a7c9e75e0c91ae5946e3c2832a24c3874f0005e6303e96fe0bd7f4df", store_handler = "quake2_store_game_ms", sites = [{pc = 0x80022a10, expected_word = 0xac830000, register = 3}]},
+  {section = ".main", vram = 0x80022940, size = 0x50c, sha256 = "a23905a9a7c9e75e0c91ae5946e3c2832a24c3874f0005e6303e96fe0bd7f4df", store_handler = "quake2_store_next_tick", sites = [{pc = 0x80022cb4, expected_word = 0xac235944, register = 3}]},
+]
 function_wrappers = [
+  {section = ".main", vram = 0x80022940, size = 0x50c, sha256 = "a23905a9a7c9e75e0c91ae5946e3c2832a24c3874f0005e6303e96fe0bd7f4df", handler = "quake2_game_frame"},
   {section = ".main", vram = 0x80024dd0, size = 0x384, sha256 = "9af6e0767354303fd8eac06996f2be06a62b0fbdc845d25497f4c6e14e80ed0d", handler = "quake2_input_dispatch_hook"},
   {section = ".main", vram = 0x80024a10, size = 0x3c0, sha256 = "270cff78dbd7ee1e5584ae21a673dd36e6c39e60c0d7d9b9bbd67249752c2546", handler = "quake2_input_command_hook"},
   {section = ".main", vram = 0x80022e4c, size = 0xc8, sha256 = "52187259996f10379d75c19251fdc79b4ca755b14e8c895f22e736dc0593b196", handler = "quake2_fov_world"},

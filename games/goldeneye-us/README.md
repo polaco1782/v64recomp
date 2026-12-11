@@ -367,8 +367,39 @@ Release, it skipped 180 refresh decisions. At 147 of those, the clock allowed a
 new update but two graphics tasks were still outstanding. A completed display
 list waited a median 15.4 ms for the RSP to start it.
 
-Submitting a graphics task now wakes the ROM's scheduler to drain its command
-queue between retraces. In the ROM, `__scMain` waits on the interrupt queue.
+In the default 60 FPS gameplay mode, submitting a graphics task wakes the ROM's
+scheduler to drain its command queue between retraces. The cartridge already
+sends its graphics client every retrace and its audio client every other retrace.
+GoldenEye computes elapsed 60 Hz ticks from the guest Count register and uses
+them for movement and the mission timer. The title screen, watch transitions
+and paused simulation use the cartridge scheduler. Use `--native-fps` to select
+cartridge scheduling throughout, or `--60fps` to request the gameplay wake.
+
+For the Debug Dam replay, use a fresh EEPROM with
+`--input games/goldeneye-us/dam.txt --frames 2030 --save PATH`. The route starts
+a mission, moves Bond, fires the starting pistol and opens and closes the watch.
+The optimized Debug build is the default for this game. Configure with
+`-DRECOMP_OPTIMIZE_DEBUG=OFF` for ordinary source stepping.
+
+The Windows replay below used optimized Debug game code, 1× resolution and
+complete one-second timing windows within Dam mission ticks 300–749. Each swap
+is a guest `osViSwapBuffer` request. The title can already approach 60 swaps/s
+with cartridge scheduling in lighter scenes.
+
+| Renderer | Cartridge swaps/s | 60 FPS mode swaps/s |
+| --- | ---: | ---: |
+| RT64 Release plugin, first run | 55.7 | 59.9 |
+| RT64 Release plugin, repeat | 58.2 | 57.6 |
+| GLES3 Debug plugin | 27.5 | 25.6 |
+
+The RT64 results varied between runs. GLES3 remained below 30 in that part of Dam. Both modes advanced the mission
+clock at about 60 ticks/s on each renderer. The held PP7 trigger produced a
+30-tick interval during steady fire. In a separate controlled RT64 run with a
+loaded KF7, both modes fired all 30 rounds with a median interval of three
+mission ticks. GoldenEye counts gameplay updates for automatic fire, so the
+original firing rate can vary when a scene misses retraces.
+
+In the ROM, `__scMain` waits on the interrupt queue.
 Only its retrace handler drains the command queue, before it notifies the
 graphics producer. SP and DP completions can start tasks already on the
 scheduler's lists. The `osRecvMesg` override handles the extra wake at the
@@ -378,6 +409,9 @@ before handling another completion. The scheduler chooses the next task using
 its original audio priority and SP/DP availability checks. The two-task limit and completion
 messages still protect the game's display-list buffers. The shared RSP vector
 operations and GLES texture block loads also take less CPU time.
+
+The following measurements used an earlier renderer build with the
+`--interpolate` option. Current GoldenEye builds use the game's own draw cadence.
 
 With the same route, controls and `--ssao --ssr --interpolate`, the median
 display-list wait fell to 0.9 ms. GoldenEye accepted 472 updates in eight

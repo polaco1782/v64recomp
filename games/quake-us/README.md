@@ -13,10 +13,22 @@ python3 tools/build.py quake-us --debug
 ./build/quake-us-debug/bin/quake-us --help
 ```
 
-**60fps mode** is enabled by default. GLES, Software RDP and paraLLEl-RDP
-interpolate compatible gameplay frames across the F3DEX.NoN and F3DLP.Rej
-passes. Quake's simulation keeps its original timing. Use `--native-fps`
-with `--rdp` to select native presentation.
+**60 FPS gameplay** is enabled by default. Quake's scheduler can swap to a
+completed framebuffer every vertical retrace during play. The game builds
+the full view, including the weapon, for each frame. Use `--native-fps`
+to restore the cartridge's two-retrace minimum (30 FPS). Menus and
+intermissions keep their original cadence.
+
+The US profile checks the scheduler function at `0x80049040` and its load
+at `0x800492f8`. Only the minimum interval comparison uses the shorter
+hold. The game loop at `0x8003b420` still measures elapsed seconds from
+the 60 Hz retrace counter for movement and simulation. Controller reads
+and audio task scheduling also use the original retrace counter.
+
+When a graphics task arrives between retraces, the producer wakes the
+game's scheduler if it is waiting on its empty event queue. The scheduler
+picks up the next task from its original FIFO when the RSP is available.
+This lets scenes that submit several RSP tasks finish within one retrace.
 
 To replay the first-level strafing and walking check in Debug, use
 `--rdp gles3.dll --frames 2070 --input games/quake-us/first-level.txt`

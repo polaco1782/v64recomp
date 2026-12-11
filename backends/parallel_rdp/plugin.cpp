@@ -33,23 +33,12 @@ struct GraniteLifetime {
     }
 };
 
-struct MidpointImage {
-    RecompViRegisters vi{};
-    std::vector<RDP::RGBA> rgba;
-    unsigned width = 0, height = 0;
-};
-
 struct Backend {
     GraniteLifetime granite;
     Vulkan::Context context;
     Vulkan::Device device;
     std::unique_ptr<void, Util::AlignedDeleter> staging;
     std::unique_ptr<RDP::CommandProcessor> processor;
-    std::unique_ptr<void, Util::AlignedDeleter> mid_staging;
-    std::unique_ptr<RDP::CommandProcessor> mid_processor;
-    RecompRdpMidpoint midpoint{};
-    bool midpoint_pending = false;
-    MidpointImage mid_images[RECOMP_RDP_FRAME_SLOTS];
     uint32_t base = 0;
     uint8_t *rdram = nullptr;
     size_t ram_size = 0;
@@ -82,7 +71,6 @@ struct Backend {
         if (video_open)
             SDL_QuitSubSystem(SDL_INIT_VIDEO);
         // The processor owns resources in device; the device owns context handles.
-        mid_processor.reset();
         processor.reset();
     }
 };
@@ -150,23 +138,11 @@ void *create(const RecompRdpCreateInfo *info) {
             return nullptr;
         // Keep the native RDP pass for guest-visible RDRAM and texture feedback.
         // Supersampled readback replaces that pass with a resolved upscaled image.
-        if (!recomp_rdp_native_rate(info))
-            flags |= RDP::COMMAND_PROCESSOR_FLAG_HOST_VISIBLE_HIDDEN_RDRAM_BIT;
         s->processor = std::make_unique<RDP::CommandProcessor>(s->device, s->staging.get(), 0, s->ram_size,
                                                                s->ram_size / 8, flags);
         if (!s->processor->device_is_supported()) {
             std::fprintf(stderr, "Vulkan device does not support paraLLEl-RDP\n");
             return nullptr;
-        }
-
-        if (!recomp_rdp_native_rate(info)) {
-            s->mid_staging.reset(Util::memalign_calloc(alignment, (s->ram_size + alignment - 1) & ~(alignment - 1)));
-            if (!s->mid_staging)
-                return nullptr;
-            s->mid_processor = std::make_unique<RDP::CommandProcessor>(s->device, s->mid_staging.get(), 0, s->ram_size,
-                                                                       s->ram_size / 8, flags);
-            if (!s->mid_processor->device_is_supported())
-                return nullptr;
         }
 
         SDL_SetMainReady();
@@ -218,75 +194,30 @@ void update_vi(RDP::CommandProcessor& processor, const RecompViRegisters& v) {
     processor.set_vi_register(Reg::YScale, v.y_scale);
 }
 
-bool enqueue(Backend& s, RDP::CommandProcessor& processor, const uint32_t *words, size_t count, bool state_only) {
-    bool sync = false;
-    for (size_t i = 0; i < count;) {
-        const unsigned op = rdp_opcode(words[i]);
-        const size_t n = rdp_packet_words(words[i]);
-        if (n > count - i) {
-            s.fail("truncated paraLLEl-RDP packet", static_cast<uint32_t>(i * 4));
-            std::abort();
-        }
-        bool draw = op <= RDP_CMD_TRI_SHADE_TEX_Z || op == RDP_CMD_FILL_RECT || op == RDP_CMD_TEX_RECT ||
-                    op == RDP_CMD_TEX_RECT_FLIP;
-        // Reserved N64 opcodes overlap internal paraLLEl control messages.
-        if (op >= RDP_CMD_TRI_FILL && !(state_only && draw))
-            processor.enqueue_command(static_cast<unsigned>(n), words + i);
-        sync |= op == RDP_CMD_FULL_SYNC;
-        i += n;
-    }
-    return sync;
-}
-
-void set_midpoint(void *opaque, const RecompRdpMidpoint *frame) {
-    auto& s = *static_cast<Backend *>(opaque);
-    s.midpoint = *frame;
-    s.midpoint_pending = true;
-}
-
-void render_midpoint(Backend& s, const uint32_t *native, size_t count) {
-    auto& processor = *s.mid_processor;
-    std::memcpy(s.mid_staging.get(), s.rdram, s.ram_size);
-    if (!s.midpoint_pending) {
-        enqueue(s, processor, native, count, true);
-        processor.idle();
-        return;
-    }
-    auto frame = s.midpoint;
-    s.midpoint_pending = false;
-    auto& image = s.mid_images[frame.slot];
-    // A raw submission has no frame slot. The shared renderer invalidates
-    // its scanout history before dispatching it.
-    image.vi = {};
-    bool draw = frame.words && s.base && (s.vi.status & 3) >= 2;
-    if (draw) {
-        // Hidden coverage and the low depth bits are inputs to blending and Z.
-        std::memcpy(processor.begin_read_hidden_rdram(), s.processor->begin_read_hidden_rdram(),
-                    processor.get_hidden_rdram_size());
-        processor.end_write_hidden_rdram();
-    }
-    // Keep registers and texture loads in step even on stationary frames.
-    enqueue(s, processor, draw ? frame.words : native, draw ? frame.count : count, !draw);
-    processor.idle();
-    if (draw) {
-        auto vi = s.vi;
-        vi.origin = frame.address + (vi.origin - s.base);
-        update_vi(processor, vi);
-        processor.scanout_sync(image.rgba, image.width, image.height);
-        if (image.width && image.height)
-            image.vi = s.vi;
-    }
-}
-
 void submit(void *opaque, const uint32_t *words, size_t word_count, bool) {
     auto& s = *static_cast<Backend *>(opaque);
     const auto start = Clock::now();
     s.full_sync = false;
+    // submit runs on the owner before the guest can resume. Blocking here
+    // preserves texture DMA reads and avoids overwriting later CPU writes.
     if (word_count) {
-        if (s.mid_processor)
-            render_midpoint(s, words, word_count);
         std::memcpy(s.staging.get(), s.rdram, s.ram_size);
-        s.full_sync = enqueue(s, *s.processor, words, word_count, false);
+        for (size_t offset = 0; offset < word_count;) {
+            const unsigned op = rdp_opcode(words[offset]);
+            const size_t count = rdp_packet_words(words[offset]);
+            if (count > word_count - offset) {
+                s.fail("truncated paraLLEl-RDP packet", static_cast<uint32_t>(offset * 4));
+                std::abort();
+            }
+            // 0x01-0x04 are reserved on the N64 but are internal control
+            // messages in paraLLEl-RDP. Never enqueue guest words as those.
+            if (op >= RDP_CMD_TRI_FILL)
+                s.processor->enqueue_command(static_cast<unsigned>(count), words + offset);
+            s.full_sync |= op == RDP_CMD_FULL_SYNC;
+            offset += count;
+        }
+        // idle waits for the command ring, Vulkan and the non-coherent
+        // writeback worker. The core raises DP_DONE only after the copy back.
         s.processor->idle();
         std::memcpy(s.rdram, s.staging.get(), s.ram_size);
         recomp_scanout_completed(&s.scanouts, words, word_count);
@@ -353,20 +284,6 @@ bool present(void *opaque) {
     s.processor->begin_frame_context();
     display(s);
     return false;
-}
-
-bool present_midpoint(void *opaque, unsigned slot) {
-    auto& s = *static_cast<Backend *>(opaque);
-    auto& image = s.mid_images[slot];
-    if (!recomp_rdp_same_scanout(&image.vi, &s.vi))
-        return false;
-    s.rgba.swap(image.rgba);
-    s.width = image.width;
-    s.height = image.height;
-    recomp_scanout_midpoint(&s.scanouts);
-    s.processor->begin_frame_context();
-    display(s);
-    return true;
 }
 
 bool capture(void *opaque, const char *path) {
@@ -437,8 +354,6 @@ const RecompRdpPlugin api = [] {
     table.mouse_frame = mouse_frame;
     table.camera_stick = camera_stick;
     table.rumble_output = rumble_output;
-    table.set_midpoint = set_midpoint;
-    table.present_midpoint = present_midpoint;
     return table;
 }();
 } // namespace

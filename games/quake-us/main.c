@@ -12,11 +12,33 @@
 #include <string.h>
 #include <time.h>
 #include "game_config.h"
+#include "quake_controls_config.h"
 
 static RecompRenderer *renderer;
 static bool window_closed;
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
+
+static bool gameplay_60fps(Runtime *rt) {
+    return recomp_game_60fps() && recomp_load32(rt, Q_CTL_RUNNING) == 1 && !recomp_load32(rt, Q_CTL_PHASE) &&
+           !recomp_load32(rt, Q_CTL_INTERMISSION);
+}
+
+uint32_t quake_frame_hold_origin(Runtime *rt, uint32_t address) {
+    uint32_t last = recomp_load32(rt, address);
+    // The scheduler waits until (VI - last) >= 2. Backdate just this
+    // comparison by one retrace while the ordinary gameplay loop is active.
+    return gameplay_60fps(rt) ? last - 1 : last;
+}
+
+void quake_graphics_queued(Runtime *rt, const MipsContext *ctx) {
+    const uint32_t event_queue = 0x800d7fd0, scheduler_thread = 0x800d7d78;
+    if (mips_reg_v0(ctx) != 0 || !gameplay_60fps(rt))
+        return;
+    // Only wake the scheduler if it is waiting on its empty event queue.
+    if (recomp_load32(rt, event_queue) == scheduler_thread && !recomp_load32(rt, event_queue + 8))
+        (void)recomp_queue_send(rt, event_queue, 0x29e, RECOMP_MESG_NOBLOCK, false);
+}
 
 static void poll_controls(Runtime *rt, void *opaque) {
     (void)opaque;

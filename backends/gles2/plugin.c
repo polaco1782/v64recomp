@@ -62,7 +62,6 @@ static void set_vi(void *s, const RecompViRegisters *vi, uint32_t base) {
     }
 #define TAIL(...) , __VA_ARGS__
 GLES_VOID(destroy, , (s))
-GLES_VOID(set_midpoint, TAIL(const RecompRdpMidpoint *frame), (s, frame))
 GLES_VOID(submit, TAIL(const uint32_t *w, size_t n, bool parked), (s, w, n, parked))
 GLES_WRAP(bool, ready, TAIL(bool wait), (s, wait))
 GLES_VOID(collect, TAIL(uint64_t *elapsed, uint64_t *cpu), (s, elapsed, cpu))
@@ -107,7 +106,6 @@ static const RecompRdpPlugin api = {
     .editor_paused_ns = recomp_rdp_gles2_editor_paused_ns,
 #endif
     .rumble_output = rumble_output,
-    .set_midpoint = set_midpoint,
 };
 
 #ifdef __EMSCRIPTEN__

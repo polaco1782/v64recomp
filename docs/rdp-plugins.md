@@ -23,22 +23,15 @@ window by default. The WASM build links GLES directly and renders through WebGL 
 
 ## 60fps mode
 
-The Windows renderer picker starts with **60fps mode** checked. Direct module
-selection uses the same default. Uncheck the box or pass `--native-fps` with
-`--rdp` for native presentation. RT64 maps the choice to its own manual 60 Hz
-or original refresh rate.
+Games with a verified 60 FPS patch enable it by default and show a checkbox
+in the Windows renderer picker. Use `--60fps` or `--native-fps` to select the
+game's patched or original timing. The older `--interpolate` flag is an alias
+for `--60fps` on these titles. Direct plugin selection uses the same options.
 
-For GLES, Software RDP and paraLLEl-RDP, the shared renderer matches matrices
-and rigid vertex translations in supported Fast3D, F3DEX and F3DLP.Rej tasks. It replays
-the verified graphics RSP on a private RDRAM copy and checks that both streams
-agree on materials, texture loads and HUD commands. The selected plugin draws
-the intermediate geometry using its own rasterizer. Only the original task
-writes guest memory or signals completion. Software and paraLLEl cache
-midpoints by color-buffer address and show one when the VI flips after a
-repeated native frame. Camera cuts, incompatible geometry and raw RDP lists
-use native presentation on those two plugins. Quake 64's passes share one
-intermediate image that is ready after the final RDP full sync. GLES also has
-a projected-triangle fallback. Actual frame rates depend on rendering time.
+The game produces each display list. A supported RT64 HLE task reads that
+list from guest memory. The LLE path executes the compiled RSP task once and
+submits its RDP output to the selected plugin. This also handles Quake's
+multi-task frames. [Game-side patches](adding-a-rom.md#game-side-frame-rate-patches)
 
 ## Software rendering
 
@@ -55,8 +48,8 @@ Set `RECOMP_SOFTWARE_RENDER_THREAD=0` for single-threaded drawing on the main th
 The rasterizer draws once at the game's framebuffer resolution and point-samples
 native TMEM textures. Guest framebuffer reads, depth tests and render-to-texture
 use these pixels. The VI selects the visible area and stride. Software RDP applies
-HQ2x to the completed scanout, including HUDs, CPU-drawn images and interpolated
-frames. By default, one HQ2x pass enlarges a 320 × 240 scanout to 640 × 480.
+HQ2x to the completed scanout, including HUDs and CPU-drawn images.
+By default, one HQ2x pass enlarges a 320 × 240 scanout to 640 × 480.
 Set `RECOMP_SOFTWARE_HQ2X=2` to run HQ2x again on that result, producing a
 1280 × 960 image. The second pass processes four times as many input pixels
 as the first. Set `RECOMP_SOFTWARE_HQ2X=0` for 2× nearest-neighbor enlargement.
@@ -155,9 +148,8 @@ commands. Backends that support both modes show the first mode when graphics
 work arrives and update the title whenever the path changes.
 
 All four desktop renderers update the window title with measured FPS about
-once a second. GLES, Software RDP and paraLLEl-RDP count new native images
-and displayed midpoints. Repeated display ticks add zero. RT64 counts
-swap-chain draws on its presentation worker, including interpolated frames.
+once a second. GLES, Software RDP and paraLLEl-RDP count newly presented
+game images. RT64 counts swap-chain draws on its presentation worker.
 
 ## RT64 from the v64recomp fork
 
@@ -183,8 +175,8 @@ Using `--texture-pack` with RT64 requires a fork revision that provides the
 `loadTexturePack` API.
 
 RT64 recognizes supported microcodes by their task text and data. Its GBI
-interpreter reads the original display list from guest RDRAM, preserving the
-projection and model matrices used to interpolate consecutive game frames.
+interpreter reads the original display list and its projection and model
+matrices directly from guest RDRAM.
 GoldenEye's Fast3D handler also decodes its packed background triangles.
 An OSTask with an unsupported initial microcode or unrecognized bootstrap
 goes through the generated RSP. Games that resume or single-step the halted
@@ -201,11 +193,10 @@ A 4 MiB game uses a padded 8 MiB mirror for RT64's address space and copies
 the installed memory back after FULL_SYNC. VI presentation refreshes only the
 scanout and tracked framebuffer span in that mirror.
 RT64 uses the same SDL WASD, mouse and gamepad code as the other modules.
-It defaults to 4× internal resolution and a 60 Hz presentation target. It
+It defaults to 4× internal resolution and follows the game's refresh rate. It
 requests 4× MSAA and uses bilinear texture filtering and resolution-scaled
-texture LOD, matching the original RT64 backend's image settings. The
-target is limited by the display, rendering cost and RT64's interpolation
-eligibility; it does not change guest timing. Set `RECOMP_RT64_SCALE=1` (or
+texture LOD, matching the original RT64 backend's image settings.
+Set `RECOMP_RT64_SCALE=1` (or
 another integer from 1 to 8) to change the internal scale.
 
 Widening the window requests widescreen automatically; F7 toggles it. When a

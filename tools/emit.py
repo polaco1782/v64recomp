@@ -337,7 +337,7 @@ def gpr_set(function: dict, instructions: list[Instruction]) -> list[int]:
     return sorted(regs)
 
 
-def overwritten_gprs(function: dict, instructions: list[Instruction]) -> dict[int, int]:
+def overwritten_gprs(function: dict, instructions: list[Instruction], branch_sites=()) -> dict[int, int]:
     """GPRs overwritten before any use or synchronization after each entry PC.
 
     Deliberately stop at control flow, including checked fallthrough calls.
@@ -346,6 +346,7 @@ def overwritten_gprs(function: dict, instructions: list[Instruction]) -> dict[in
     Read-modify-write instructions and merge loads must retain their inputs.
     """
     barriers = {t['pc'] for t in function.get('fallthrough_transfers', [])}
+    barriers.update(branch_sites)
     masks = {}
     for i in sorted(instructions, key=lambda instruction: instruction.pc, reverse=True):
         if i.delay or i.pc in barriers or i.opcode in ('break', 'syscall', 'teq'):
@@ -650,13 +651,16 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                   resume_entry: bool = False,
                   word_results: dict[int, str] | None = None,
                   word_loads: dict[int, str | tuple[int, int | None]] | None = None,
-                  yield_targets: set[int] | None = None) -> str:
+                  yield_targets: set[int] | None = None,
+                  word_branches: dict[int, tuple[int, int]] | None = None,
+                  after_calls: dict[int, str] | None = None) -> str:
     log_emission('Emit %s s%s 0x%08x -> %s (%d instructions)',
                  function['name'], function['section'], function['vram'], cname(function), len(instructions),
                  verbose=True)
     safe_name = function['name'].replace('*/', '* /').replace('\n', ' ')
     gprs = gpr_set(function, instructions)
-    overwritten = overwritten_gprs(function, instructions)
+    word_branches = word_branches or {}
+    overwritten = overwritten_gprs(function, instructions, word_branches)
     written_mask = 0
     for instruction in instructions:
         written_mask |= instruction.gpr_write_mask
@@ -812,6 +816,8 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
                         f'{indent}}}']
         else:
             call = [f"{indent}recomp_call_at(runtime, ctx, UINT32_C(0x{address:08x}), UINT32_C(0x{i.pc:08x}), {function['section']});"]
+        if after_calls and i.pc in after_calls:
+            call.append(f'{indent}{after_calls[i.pc]}(runtime, ctx);')
         return around(call, indent, resume)
 
     def transfer(address: int, indent: str = '        ') -> list[str]:
@@ -865,6 +871,10 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
         blocks.append((i.pc, lines))
         if not i.delay:
             lines.extend(emit_body(i))
+            if i.pc in word_branches:
+                value, dest = word_branches[i.pc]
+                lines.append(f'    if ((uint32_t){reg(i.rt)} == UINT32_C(0x{value:08x}))')
+                lines.append(jump(dest, '        '))
             checked = fallthrough_transfers.get(i.pc)
             if checked:
                 lines.extend(checked_fallthrough(checked, '    '))
@@ -1034,6 +1044,7 @@ def emit_function(function: dict, instructions: list[Instruction], registry: dic
     barriers = delay_slots | {i.pc for i in instructions if i.delay}
     barriers.update(function.get('relocation_pcs', []))
     barriers.update(word_loads or ())
+    barriers.update(word_branches)
     barriers.update(fallthrough_transfers)
     barriers.update(i.pc for index, i in enumerate(instructions)
                     if i.pc + 4 not in addresses or index + 1 == len(instructions)

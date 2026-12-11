@@ -4,6 +4,7 @@
 #include "fov.h"
 #include "game.h"
 #include "generated.h"
+#include "render_pose.h"
 #include "renderer.h"
 #include "door_outline.h"
 #include "game_config.h"
@@ -120,6 +121,7 @@ int main(int argc, char **argv) {
     recomp_audio_destroy(audio);
     recomp_renderer_destroy(renderer);
     doom64_free_doors();
+    doom64_pose_reset();
     recomp_runtime_destroy(&rt);
     free(rom);
     return 0;

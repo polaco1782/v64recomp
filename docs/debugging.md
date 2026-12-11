@@ -56,7 +56,7 @@ workers: 1.0 means one logical CPU's worth of work, not 1% machine usage. On a
 | `audio` | Native DSP synthesis. |
 | `sleep` | Sleeps requested by the shared frame-pacing helper. |
 | `display` | Host presentation calls, including calls that repeat the same framebuffer. |
-| `interpolated` | GLES, Software RDP and paraLLEl-RDP presentations that displayed a generated midpoint. RT64 schedules its own frames internally. |
+| `vi_swap` | Guest framebuffer address changes selected for visible scanout by the emulated VI manager. Use this to measure drawing cadence in double- or triple-buffered games. |
 
 Categories overlap: graphics/audio can be inside host callbacks, and guest-side
 context synchronization can be inside `guest_run`. Do not sum them as exclusive

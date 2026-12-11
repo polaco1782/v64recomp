@@ -9,17 +9,7 @@
 #include <string.h>
 
 typedef struct {
-    SDL_Surface *surface;
-    RecompViRegisters vi;
-    uint32_t address;
-} NativeEndpoint;
-
-typedef struct {
-    SoftwareRdp rdp, midpoint;
-    NativeEndpoint endpoints[RECOMP_RDP_FRAME_SLOTS];
-    NativeEndpoint *pending_endpoint, *after_midpoint;
-    SDL_Surface *mid_frames[RECOMP_RDP_FRAME_SLOTS];
-    RecompViRegisters mid_vi[RECOMP_RDP_FRAME_SLOTS];
+    SoftwareRdp rdp;
     RecompSdlInput *controls;
     SDL_Window *window;
     SDL_Surface *frame, *next_frame, *upscaled[2];
@@ -28,13 +18,7 @@ typedef struct {
     char *window_title;
     RecompWindowFps fps;
     RecompScanoutFrames scanouts;
-    SoftwareWorker raster, mid_raster;
-    SoftwareRasterWorkers mid_workers;
-    RecompRdpMidpoint mid_task;
-    uint32_t *mid_words;
-    size_t mid_capacity;
-    bool mid_pending, mid_stale, mid_rendered;
-    RecompViRegisters mid_registers;
+    SoftwareWorker raster;
     SoftwareRasterWorkers workers;
     uint8_t *guest_ram, *snapshot;
     uint64_t *write_mask;
@@ -47,8 +31,6 @@ typedef struct {
 } SoftwareBackend;
 
 static bool scanout(SoftwareBackend *s);
-static void capture_endpoint(SoftwareBackend *s);
-static void draw_midpoint(void *opaque);
 
 static void draw_batch(void *opaque) {
     SoftwareBackend *s = opaque;
@@ -108,7 +90,6 @@ static void collect(void *opaque, uint64_t *elapsed, uint64_t *cpu) {
     }
     recomp_scanout_completed(&s->scanouts, s->words, s->count);
     s->pending = false;
-    capture_endpoint(s);
     if (s->scanout_deferred && !scanout(s))
         s->rdp.fail("Software RDP scanout failed", s->vi.origin);
     *elapsed = s->elapsed;
@@ -121,20 +102,11 @@ static void destroy(void *opaque) {
         uint64_t elapsed, cpu;
         collect(s, &elapsed, &cpu);
     }
-    software_worker_destroy(&s->mid_raster);
-    software_raster_workers_destroy(&s->mid_workers);
     software_worker_destroy(&s->raster);
     software_raster_workers_destroy(&s->workers);
     free(s->snapshot);
     free(s->write_mask);
-    for (unsigned i = 0; i < RECOMP_RDP_FRAME_SLOTS; i++) {
-        SDL_FreeSurface(s->mid_frames[i]);
-        SDL_FreeSurface(s->endpoints[i].surface);
-    }
     software_texture_cache_destroy(s->rdp.texture_cache);
-    software_texture_cache_destroy(s->midpoint.texture_cache);
-    free(s->midpoint.ram);
-    free(s->mid_words);
     recomp_sdl_input_destroy(s->controls);
     SDL_FreeSurface(s->upscaled[0]);
     SDL_FreeSurface(s->upscaled[1]);
@@ -185,8 +157,6 @@ static void *create(const RecompRdpCreateInfo *info) {
     const char *hq2x = getenv("RECOMP_SOFTWARE_HQ2X");
     s->hq2x_passes = hq2x && !strcmp(hq2x, "2") ? 2 : (!hq2x || strcmp(hq2x, "0"));
     s->rdp.texture_cache = software_texture_cache_create();
-    if (!recomp_rdp_native_rate(info))
-        s->midpoint.texture_cache = software_texture_cache_create();
     const char *threaded = getenv("RECOMP_SOFTWARE_RENDER_THREAD");
     if (!threaded || strcmp(threaded, "0")) {
         s->snapshot = malloc(info->rdram_size);
@@ -201,12 +171,6 @@ static void *create(const RecompRdpCreateInfo *info) {
         } else {
             software_raster_workers_create(&s->workers);
             s->rdp.workers = &s->workers;
-            if (!recomp_rdp_native_rate(info)) {
-                if (software_worker_create(&s->mid_raster, "Software RDP midpoint", draw_midpoint, s))
-                    software_raster_workers_create(&s->mid_workers);
-                else
-                    software_worker_destroy(&s->mid_raster);
-            }
         }
     }
     return s;
@@ -242,8 +206,9 @@ static bool ensure_surface(SDL_Surface **surface, int width, int height) {
 }
 
 /* VI selects the visible dimensions and source stride independently of the window. */
-static bool scanout_frame(const uint8_t *ram, size_t ram_size, const RecompViRegisters *vi, uint32_t address,
-                          SDL_Surface **surface, bool *deferred) {
+static bool scanout(SoftwareBackend *s) {
+    const RecompViRegisters *vi = &s->vi;
+    uint32_t address = (s->base ? s->base : vi->origin) & 0xffffff;
     int dots = (int)(vi->h_start & 1023) - (int)((vi->h_start >> 16) & 1023);
     int lines = (int)(vi->v_start & 1023) - (int)((vi->v_start >> 16) & 1023);
     unsigned pitch = vi->width & 4095, format = vi->status & 3;
@@ -253,141 +218,36 @@ static bool scanout_frame(const uint8_t *ram, size_t ram_size, const RecompViReg
         width = pitch;
     unsigned bytes = format == 3 ? 4 : 2;
     bool visible = format >= 2 && width && height && !(address & (bytes - 1)) &&
-                   (uint64_t)address + (((uint64_t)height - 1) * pitch + width) * bytes <= ram_size;
-    if (deferred) {
-        *deferred = *deferred && visible;
-        if (*deferred)
-            return true;
-    }
+                   (uint64_t)address + (((uint64_t)height - 1) * pitch + width) * bytes <= s->rdp.ram_size;
+    /* Collection refreshes a pending draw using the latest VI state. */
+    s->scanout_deferred = visible && s->pending && !s->ram_scanout;
+    if (s->scanout_deferred)
+        return true;
     if (!visible)
         width = height = 1;
-    if (!ensure_surface(surface, (int)width, (int)height))
+    if (!ensure_surface(&s->next_frame, (int)width, (int)height))
         return false;
-    SDL_Surface *frame = *surface;
-    if (!visible)
-        return SDL_FillRect(frame, NULL, SDL_MapRGBA(frame->format, 0, 0, 0, 255)) == 0;
-
-    for (unsigned y = 0; y < height; y++) {
-        Color *row = (Color *)((uint8_t *)frame->pixels + y * frame->pitch);
-        uint32_t src = address + y * pitch * bytes;
-        for (unsigned x = 0; x < width; x++, src += bytes) {
-            Color color = bytes == 2 ? rgba16(recomp_ram_load16(ram, src), false) : rgba32(recomp_ram_load32(ram, src));
-            color.c[3] = 255;
-            row[x] = color;
+    SDL_Surface *frame = s->next_frame;
+    if (visible) {
+        const uint8_t *ram = s->guest_ram;
+        for (unsigned y = 0; y < height; y++) {
+            Color *row = (Color *)((uint8_t *)frame->pixels + y * frame->pitch);
+            uint32_t src = address + y * pitch * bytes;
+            for (unsigned x = 0; x < width; x++, src += bytes) {
+                Color color =
+                    bytes == 2 ? rgba16(recomp_ram_load16(ram, src), false) : rgba32(recomp_ram_load32(ram, src));
+                color.c[3] = 255;
+                row[x] = color;
+            }
         }
-    }
-    return true;
-}
-
-/* A subsequent batch can overwrite the framebuffer before VI needs the
- * endpoint after a midpoint. Freeze that endpoint at native collection. */
-static void capture_endpoint(SoftwareBackend *s) {
-    NativeEndpoint *target = s->pending_endpoint;
-    if (!target)
-        return;
-    target->address = s->mid_task.address;
-    target->vi = s->mid_registers;
-    if (!scanout_frame(s->guest_ram, s->rdp.ram_size, &target->vi, target->address, &target->surface, NULL))
-        s->rdp.fail("Software RDP native endpoint allocation failed", target->address);
-    s->pending_endpoint = NULL;
-}
-
-static void select_native(SoftwareBackend *s, SDL_Surface **source, uint32_t address) {
-    SDL_Surface *previous = s->frame;
-    s->frame = *source;
-    *source = previous;
-    recomp_scanout_native(&s->scanouts, address, s->frame->w, s->frame->h, s->frame->pixels,
-                          previous ? previous->pixels : NULL);
-    s->after_midpoint = NULL;
-}
-
-static bool scanout(SoftwareBackend *s) {
-    s->scanout_deferred = s->pending && !s->ram_scanout;
-    uint32_t address = (s->base ? s->base : s->vi.origin) & 0xffffff;
-    NativeEndpoint *target = s->after_midpoint;
-    if (s->scanout_deferred && target && address == target->address && recomp_rdp_same_scanout(&target->vi, &s->vi)) {
-        select_native(s, &target->surface, address);
-        target->vi.status = 0;
-        s->scanout_deferred = false;
-        return true;
-    }
-    if (!scanout_frame(s->guest_ram, s->rdp.ram_size, &s->vi, address, &s->next_frame, &s->scanout_deferred))
+    } else if (SDL_FillRect(frame, NULL, SDL_MapRGBA(frame->format, 0, 0, 0, 255)) != 0) {
         return false;
-    if (!s->scanout_deferred)
-        select_native(s, &s->next_frame, address);
+    }
+    s->next_frame = s->frame;
+    s->frame = frame;
+    recomp_scanout_native(&s->scanouts, address, frame->w, frame->h, frame->pixels,
+                          s->next_frame ? s->next_frame->pixels : NULL);
     return true;
-}
-
-static void draw_midpoint(void *opaque) {
-    SoftwareBackend *s = opaque;
-    const RecompRdpMidpoint *frame = &s->mid_task;
-    software_rdp_draw(&s->midpoint, frame->words, frame->count);
-    s->mid_rendered = scanout_frame(s->midpoint.ram, s->midpoint.ram_size, &s->mid_registers, frame->address,
-                                    &s->mid_frames[frame->slot], NULL);
-}
-
-static bool midpoint_ready(SoftwareBackend *s) {
-    if (s->mid_pending) {
-        if (!software_worker_ready(&s->mid_raster, false))
-            return false;
-        if (!s->mid_stale && s->mid_rendered)
-            s->mid_vi[s->mid_task.slot] = s->mid_registers;
-        s->mid_pending = false;
-    }
-    return true;
-}
-
-static void set_midpoint(void *opaque, const RecompRdpMidpoint *frame) {
-    SoftwareBackend *s = opaque;
-    unsigned slot = frame->slot;
-    NativeEndpoint *endpoint = &s->endpoints[slot];
-    endpoint->vi.status = 0;
-    if (s->after_midpoint == endpoint || frame->address == UINT32_MAX)
-        s->after_midpoint = NULL;
-    bool available = midpoint_ready(s);
-    s->mid_vi[slot].status = 0;
-    if (!available) {
-        s->mid_stale |= s->mid_task.slot == slot;
-        return;
-    }
-    if (!frame->words || (s->vi.status & 3) < 2 || s->ram_scanout)
-        return;
-
-    /* Replay with the native registers, TMEM and a private copy of RDRAM. */
-    SoftwareRdp *mid = &s->midpoint;
-    uint8_t *ram = mid->ram ? mid->ram : malloc(s->rdp.ram_size);
-    if (!ram)
-        s->rdp.fail("Software RDP midpoint allocation failed", 0);
-    struct SoftwareTextureCache *cache = mid->texture_cache;
-    *mid = s->rdp;
-    mid->texture_cache = cache;
-    mid->prepared_tiles = 0;
-    memset(mid->decoded, 0, sizeof(mid->decoded));
-    mid->ram = ram;
-    mid->written = NULL;
-    memcpy(ram, s->guest_ram, mid->ram_size);
-    /* The native task can finish while the presentation worker is still
-     * drawing. Own the packet buffer and drop late midpoints on slot reuse. */
-    if (s->mid_capacity < frame->count) {
-        uint32_t *words = realloc(s->mid_words, frame->count * sizeof(*words));
-        if (!words)
-            s->rdp.fail("Software RDP midpoint command allocation failed", 0);
-        s->mid_words = words;
-        s->mid_capacity = frame->count;
-    }
-    memcpy(s->mid_words, frame->words, frame->count * sizeof(*s->mid_words));
-    s->mid_task = *frame;
-    s->mid_task.words = s->mid_words;
-    s->mid_pending = true;
-    s->mid_stale = false;
-    s->mid_registers = s->vi;
-    if (s->raster.thread)
-        s->pending_endpoint = endpoint;
-    if (s->mid_raster.thread) {
-        mid->workers = &s->mid_workers;
-        software_worker_submit(&s->mid_raster);
-    } else
-        draw_midpoint(s);
 }
 
 /* Filter only the selected scanout. Repeated presents and captures reuse it. */
@@ -437,21 +297,6 @@ static bool present(void *opaque) {
         s->rdp.fail("Software RDP scanout failed", s->vi.origin);
     display(s);
     return false;
-}
-
-static bool present_midpoint(void *opaque, unsigned slot) {
-    SoftwareBackend *s = opaque;
-    midpoint_ready(s);
-    if (!recomp_rdp_same_scanout(&s->mid_vi[slot], &s->vi))
-        return false;
-    SDL_Surface *previous = s->frame;
-    s->frame = s->mid_frames[slot];
-    s->mid_frames[slot] = previous;
-    s->scanout_deferred = false;
-    s->after_midpoint = &s->endpoints[slot];
-    recomp_scanout_midpoint(&s->scanouts);
-    display(s);
-    return true;
 }
 
 static bool capture(void *opaque, const char *path) {
@@ -524,8 +369,6 @@ RECOMP_RDP_EXPORT const RecompRdpPlugin *recomp_rdp_plugin_v1(void) {
                                            .camera_stick = camera_stick,
                                            .set_ram_scanout = set_ram_scanout,
                                            .rumble_output = rumble_output,
-                                           .can_present_pending = can_present_pending,
-                                           .set_midpoint = set_midpoint,
-                                           .present_midpoint = present_midpoint};
+                                           .can_present_pending = can_present_pending};
     return &plugin;
 }

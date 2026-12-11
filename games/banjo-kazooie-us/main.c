@@ -106,6 +106,13 @@ static bool submit(Runtime *rt, void *opaque, const RecompTask *task) {
     return true;
 }
 
+uint32_t banjo_frame_divisor(Runtime *rt, uint32_t address) {
+    uint32_t divisor = recomp_load32(rt, address);
+    // The map's frame-rate markers select one to five retraces per frame.
+    // Use its native one-retrace mode during normal play.
+    return recomp_game_60fps() && divisor >= 2 && divisor <= 5 && banjo_gameplay_view(rt) ? 1 : divisor;
+}
+
 int main(int argc, char **argv) {
     RecompGameOptions options;
     int parsed = recomp_game_options(argc, argv, &options);

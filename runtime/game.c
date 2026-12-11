@@ -43,6 +43,12 @@ void recomp_gles2_configure_game(RecompRenderer *renderer) {
 
 static const char *crash_dir;
 static uint8_t rom_sha1[20];
+static bool game_60fps = RECOMP_GAME_60FPS;
+
+bool recomp_game_60fps(void) {
+    return game_60fps;
+}
+
 #ifdef RECOMP_DEBUG
 static RecompGameOptions debug_options;
 static FILE *input_script;
@@ -149,6 +155,16 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #endif
     const char *profile_directory = NULL;
     unsigned profile_hz = 99, profile_delay = 0, profile_seconds = 0;
+    game_60fps = RECOMP_GAME_60FPS;
+    const char *fps = NULL;
+#if RECOMP_GAME_60FPS
+    /* Honor the former launch settings before applying explicit CLI and picker choices. */
+#ifdef RECOMP_GAME_FPS_ENV
+    fps = getenv(RECOMP_GAME_FPS_ENV);
+#endif
+    if (!fps || !*fps)
+        fps = getenv("RECOMP_GLES2_FPS");
+#endif
     *o = (RecompGameOptions){.rom = RECOMP_DEFAULT_ROM,
                              .data = RECOMP_DEFAULT_DATA,
                              .save = RECOMP_DEFAULT_SAVE,
@@ -166,8 +182,10 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
                    "  --texture-pack ZIP     Load a Rice/GLideN64 PNG archive\n"
                    "  --texture-editor       Enable the F8 texture editor\n"
 #endif
-                   "  --interpolate          Enable 60fps presentation (default)\n"
-                   "  --native-fps           Use native presentation cadence\n"
+#if RECOMP_GAME_60FPS
+                   "  --60fps                Use the game's 60 FPS patch (default)\n"
+                   "  --native-fps           Use the original game timing\n"
+#endif
                    "  --torch-shadows        Enable torch lighting and shadows (Shift+F2 toggles shadows)\n"
                    "  --torch-lights         Light surfaces near Zelda and Quake torches (F2 toggles the effect)\n"
 #ifdef RECOMP_LEVEL_REFLECTIONS
@@ -190,8 +208,16 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
 #endif
             return 1;
         }
-        if (!strcmp(arg, "--interpolate") || !strcmp(arg, "--native-fps")) {
-            recomp_renderer_enable_interpolation(!strcmp(arg, "--interpolate"));
+        if (!strcmp(arg, "--60fps") || !strcmp(arg, "--interpolate")) {
+            if (!RECOMP_GAME_60FPS) {
+                fprintf(stderr, "%s has no game-side 60 FPS patch\n", RECOMP_GAME_ID);
+                return -1;
+            }
+            fps = "60";
+            continue;
+        }
+        if (!strcmp(arg, "--native-fps")) {
+            fps = "native";
             continue;
         }
         if (!strcmp(arg, "--torch-shadows")) {
@@ -325,12 +351,19 @@ int recomp_game_options(int argc, char **argv, RecompGameOptions *o) {
             return -1;
         }
     }
+    if (fps && *fps) {
+        game_60fps = !strcmp(fps, "60");
+        if (!game_60fps && strcmp(fps, "native") && strcmp(fps, "30")) {
+            fprintf(stderr, "invalid frame rate '%s' (expected native, 30, or 60)\n", fps);
+            return -1;
+        }
+    }
 #ifndef __EMSCRIPTEN__
     if (rdp && !recomp_renderer_select(rdp))
         return -1;
 #if defined(_WIN32) && !defined(RECOMP_NO_RDP_PICKER)
     if (!rdp && !o->frames) {
-        int choice = recomp_renderer_choose_windows();
+        int choice = recomp_renderer_choose_windows(RECOMP_GAME_60FPS ? &game_60fps : NULL);
         if (choice)
             return choice;
     }

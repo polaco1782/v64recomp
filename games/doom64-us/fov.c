@@ -1,14 +1,16 @@
 #include "fov.h"
 #include "doom_fov_config.h"
 #include "fov_control.h"
+#include "frame_rate.h"
 #include "game.h"
 #include "rdp_commands.h"
+#include "render_pose.h"
 #include <math.h>
 
 static const double radians = 0.017453292519943295; /* pi / 180 */
 static RecompFov fov;
 static int32_t selected_scale = 65536, world_scale = 65536, visibility_scale = 65536;
-static double mouse_pitch, pitch_limit = 35;
+static double mouse_pitch, previous_mouse_pitch, pitch_limit = 35;
 static int32_t world_pitch;
 static bool live_sky;
 static int sky_shift; // Screen-space horizon displacement in RDP quarter-pixels.
@@ -18,7 +20,11 @@ void doom64_adjust_pitch(double degrees) {
 }
 
 void doom64_reset_pitch(void) {
-    mouse_pitch = 0;
+    mouse_pitch = previous_mouse_pitch = 0;
+}
+
+void doom64_fov_begin_tick(void) {
+    previous_mouse_pitch = mouse_pitch;
 }
 
 static void adjust(int steps) {
@@ -39,13 +45,19 @@ void doom64_fov_init(RecompRenderer *renderer) {
 }
 
 void doom64_world_view(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    bool midpoint = doom64_midpoint_frame() && (uint32_t)mips_reg_ra(ctx) == DOOM_FOV_WORLD_RETURN;
+    if (midpoint)
+        doom64_pose_apply(rt);
+    double pitch = midpoint ? (previous_mouse_pitch + mouse_pitch) * 0.5 : mouse_pitch;
     live_sky = (uint32_t)mips_reg_ra(ctx) == DOOM_FOV_WORLD_RETURN && !recomp_load32(rt, DOOM_FOV_DEMO_PLAYBACK) &&
                recomp_load32(rt, DOOM_FOV_CAMERA) == recomp_load32(rt, DOOM_FOV_PLAYER);
-    if (live_sky && (mouse_pitch || selected_scale != 65536)) {
+    if (live_sky && (pitch || selected_scale != 65536)) {
         world_scale = visibility_scale = selected_scale;
-        world_pitch = (int32_t)lround(mouse_pitch * (8192.0 / 360.0));
+        world_pitch = (int32_t)lround(pitch * (8192.0 / 360.0));
     }
     original(rt, ctx);
+    if (midpoint)
+        doom64_pose_restore(rt);
     world_scale = visibility_scale = 65536;
     world_pitch = 0;
     sky_shift = 0;

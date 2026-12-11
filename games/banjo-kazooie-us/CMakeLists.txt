@@ -1,4 +1,6 @@
 set(RECOMP_ROM "${CMAKE_SOURCE_DIR}/local/banjo-kazooie.us.z64")
 set(RECOMP_SAVE "${CMAKE_SOURCE_DIR}/local/saves/banjo-kazooie-us.eep")
 set(RECOMP_GAME_SOURCES controls.c)
+set(RECOMP_OPTIMIZE_DEBUG_DEFAULT ON)
+set(RECOMP_GAME_60FPS ON)
 include("${CMAKE_SOURCE_DIR}/cmake/Game.cmake")

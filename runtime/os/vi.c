@@ -1,4 +1,5 @@
 #include "platform_internal.h"
+#include "timing.h"
 #include <math.h>
 
 enum {
@@ -94,6 +95,12 @@ static void vi_init_pending_context(Runtime *rt, uint32_t next) {
     recomp_store32(rt, next + 36, bits);
 }
 
+static void select_framebuffer(Runtime *rt, RecompViState *vi, uint32_t framebuffer) {
+    if (!vi->black && framebuffer && framebuffer != vi->current_framebuffer)
+        recomp_timing_add(rt, RECOMP_TIMING_VI_SWAP, 0, 1);
+    vi->current_framebuffer = framebuffer;
+}
+
 static void swap_vi_context(Runtime *rt, bool first_swap) {
     RecompPlatform *p = platform(rt);
     /* The checked bodies link __osViCurr immediately before __osViNext and
@@ -158,7 +165,8 @@ static void swap_vi_context(Runtime *rt, bool first_swap) {
     p->mode_ctrl = recomp_load32(rt, mode + 4);
     p->vi.black = (flags & VI_STATE_BLACK) != 0;
     p->vi.special_features = regs.status;
-    p->vi.current_framebuffer = p->vi.framebuffer = fb;
+    p->vi.framebuffer = fb;
+    select_framebuffer(rt, &p->vi, fb);
     p->vi_queue = recomp_load32(rt, next + 16);
     p->vi_message = recomp_load32(rt, next + 20);
     p->vi.retrace_count = recomp_load16(rt, next + 2);
@@ -484,7 +492,7 @@ void recomp_vi_poll(Runtime *rt, uint64_t now) {
         }
     } else {
         p->field = p->vi.special_features & VI_CTRL_SERRATE ? p->field ^ (unsigned)(due & 1) : 0;
-        p->vi.current_framebuffer = p->vi.framebuffer;
+        select_framebuffer(rt, &p->vi, p->vi.framebuffer);
     }
     uint64_t count = p->vi.retrace_count ? p->vi.retrace_count : 1;
     uint64_t deliveries = due / count + (due % count + p->retrace_phase) / count;

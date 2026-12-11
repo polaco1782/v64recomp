@@ -85,10 +85,28 @@ and integrity check, use the attached ROM.
 
 For game-specific operations, a `[[word_load_hooks]]` group can still bind a
 checked instruction to an adapter. It verifies the containing function's size
-and SHA-256, the instruction and its registers. A load handler receives the
-effective address. A store handler also receives the low 32 bits of the source
-register. Branch-likely delay slots run only on the taken path. Bad Apple's
+and SHA-256, the instruction and its registers. For `lw`, declare `handler`
+to receive the effective address. For `sw`, declare `store_handler` to receive
+the effective address and the low 32 bits of the source register. A group
+containing only stores needs only `store_handler`.
+Branch-likely delay slots run only on the taken path. Bad Apple's
 pinned movie sequences use adapters to submit PCM and RDP work.
+
+A `[[local_word_branches]]` group adds a conditional dispatch after an
+original `lw`. Supply the owner's `section`, `vram`, `size` and `sha256`.
+Each entry in `sites` specifies the load's `pc`, `expected_word` and
+destination `register`, the 32-bit `value` to match, and a forward `target`
+in the same function. The original instruction executes once. A match jumps
+to the target and other values continue along the original path. The generator
+checks both instruction boundaries and rejects delay slots or a replaced
+load. Quake uses this to dispatch a work-ready message through its existing
+scheduler. [Quake US profile](../games/quake-us/profile.toml)
+
+A `[[after_call_hooks]]` group uses the same owner fields and names a
+`handler`. Each site gives the `pc`, `expected_word` and `target` of an
+original direct `jal`. Its delay slot and callee run normally. On return,
+the handler receives `Runtime *` and `const MipsContext *` so it can inspect
+the result. Quake uses this at the two calls that enqueue graphics work.
 
 The catalog uses `constant_word_accesses` for the two absent-drive registers
 read by `__osLeoInterrupt`. Each checked load validates the effective address

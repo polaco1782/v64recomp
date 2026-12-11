@@ -14,13 +14,21 @@ function_wrappers = [
   # R_RenderPlane receives the subsector polygon and its current draw height.
   {section = ".main", vram = 0x80027b68, size = 0x6e0, sha256 = "ae41576ce9e196639d0ef9891bbc648f8c475db547016e253feb53274f2222ad", handler = "doom64_outline_platform"},
   {section = ".main", vram = 0x80021a00, size = 0xb8, sha256 = "a5dc22e6dc1687886927acab392909b87aa6b112510e139f513956cbff8ee6c0", handler = "doom64_player_tick"},
+  {section = ".main", vram = 0x80021ab8, size = 0x198, sha256 = "98f0494f32e2bf5df21a6cadc782ede044508d0e72c55749a4db502b1f43cd84", handler = "doom64_draw_world_frames"},
   {section = ".main", vram = 0x8002282c, size = 0xe8, sha256 = "8ecc32b40fcd9d1f8994c74014be2839e786d0509936f0f8d1de9e078da6beac", handler = "doom64_move_player"},
+  # Discard a saved pose when its actor is freed or teleported during the tic.
+  {section = ".main", vram = 0x80019130, size = 0x54, sha256 = "667412033b0f9b95744fb3d193bccdaa6eb5800785be12620826c35499aff660", handler = "doom64_pose_remove"},
+  {section = ".main", vram = 0x8000e3a0, size = 0x220, sha256 = "53a81d5ba1b061d8c82a6ad78a097b7b17cd0913b54d4a7ea74f3b252376c64f", handler = "doom64_pose_teleport"},
+  {section = ".main", vram = 0x8000e5c0, size = 0xfc, sha256 = "b2fd8438f9c82e697a19a87fae81347f8eb70f48565bff67ddc5b760bd408651", handler = "doom64_pose_teleport"},
   {section = ".main", vram = 0x8000f410, size = 0x48, sha256 = "8dbd8394ccd43a4c90472d5079d743e84d87a85cdbda63648e06d46e2c7dddb0", handler = "doom64_refresh_brightness"},
   {section = ".main", vram = 0x8000f458, size = 0x1b8, sha256 = "9c9520018802adad92fd4b39541c63277f81d3aee9859ea493faadb609e341b1", handler = "doom64_set_light_factor"},
 ]
 
 # The five lateral coordinates feed the original 320-column occluder or sprite side test.
 word_result_hooks = [
+  # I_SystemTicker's minimum framebuffer hold. Its later elapsed-VI calculation
+  # at 0x80005948 remains authoritative for simulation and audio timing.
+  {section = ".main", vram = 0x80005730, size = 0x4ec, sha256 = "fdc36df0937ccd34a4fb24f1332d8a726baf55d7f6955f2d9b64e1baf4609cb6", handler = "doom64_frame_hold", sites = [{pc = 0x800058cc, expected_word = 0x01f8c823, register = 25}]},
   # Player recoil angle >> 19 is the 8192-entry sine/cosine index used by
   # the first world modelview matrix. Scripted cameras take the other branch.
   {section = ".main", vram = 0x80023448, size = 0x724, sha256 = "61a371468e3bb3fb23af4c6df6520bbf44ca6146a57529a7eb6cb43d2839f1c0", handler = "doom64_view_pitch", sites = [{pc = 0x80023490, expected_word = 0x001974c2, register = 14}]},
@@ -28,6 +36,26 @@ word_result_hooks = [
   {section = ".main", vram = 0x80024604, size = 0x494, sha256 = "152982647ab0c3777e0a456bd45d3bad3d70de9478a72fc869e548106df4764f", handler = "doom64_fov_lateral", sites = [{pc = 0x8002468c, expected_word = 0x00c23823, register = 7}, {pc = 0x80024768, expected_word = 0x00c23823, register = 7}]},
   {section = ".main", vram = 0x80024a98, size = 0x3cc, sha256 = "1024e5386370ed36f23e10102605bf54718b1a6ac000fa37892754c8589b7f5a", handler = "doom64_fov_lateral", sites = [{pc = 0x80024bac, expected_word = 0x014b3023, register = 6}]},
 ]
+
+word_load_hooks = [
+  # Each of these render functions tests gamepaused before advancing a sky effect.
+  {section = ".main", vram = 0x80025878, size = 0x364, sha256 = "0e102470f7ee0e0dbba5c42b9fec3e4097e43c02475d66ba4b4bbed2168317fa", handler = "doom64_sky_paused", sites = [{pc = 0x80025978, expected_word = 0x8dce6270, register = 14}]},
+  {section = ".main", vram = 0x80025f68, size = 0x4b0, sha256 = "77e96ea82f7d19ee3d6ce52631041549e62ae89de43b4a3d64c6347a3ae4fd61", handler = "doom64_sky_paused", sites = [{pc = 0x8002607c, expected_word = 0x8f186270, register = 24}]},
+  {section = ".main", vram = 0x80026418, size = 0x170, sha256 = "3edf5d6105707ed37cc9f0e1ea71dc9f8f06b23bcf8b4bf6d6fc467e4aca615f", handler = "doom64_sky_paused", sites = [{pc = 0x8002641c, expected_word = 0x8dce6270, register = 14}]},
+]
+
+[frame_rate]
+# I_SystemTicker compares vsync with the last completed swap (drawsync2),
+# stores the elapsed VI count in drawsync1, and forces two VIs in demo mode.
+vsync = 0x8005a724
+drawsync2 = 0x8005a728
+drawsync1 = 0x8005a72c
+# R_RenderEvilSky increments and clamps this sky fade at 0x80025828..40.
+sky_fade = 0x800a814c
+# P_SpawnMobj links actors to this sentinel at 0x80018b5c/0x80018ba4.
+# R_RenderPlayerView loads scripted camera pitch at 0x8002349c/0x800234a0.
+mobj_head = 0x800a6288
+camera_pitch = 0x800a811c
 
 [game]
 name = "Doom 64 (US)"

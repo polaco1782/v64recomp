@@ -14,7 +14,40 @@
 static RecompRenderer *renderer;
 static RecompAudio *audio;
 static uint64_t wall_origin;
-static bool running;
+static bool running, timed_gameplay;
+static uint32_t frame_ms, thirds_ms;
+
+void quake2_game_frame(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    timed_gameplay = recomp_game_60fps() && quake2_world_playable(rt);
+    if (timed_gameplay) {
+        uint32_t previous_ms = recomp_load32(rt, 0x8008594c);
+        if (frame_ms != previous_ms)
+            thirds_ms = 0; // The cartridge reset the level clock.
+        // NTSC contributes 50 thirds of a millisecond per elapsed retrace.
+        uint32_t retraces = (uint32_t)mips_reg_a0(ctx);
+        uint64_t elapsed_thirds = (uint64_t)retraces * 50 + thirds_ms;
+        frame_ms = previous_ms + (uint32_t)(elapsed_thirds / 3);
+        thirds_ms = (uint32_t)(elapsed_thirds % 3);
+    } else {
+        thirds_ms = 0;
+    }
+    original(rt, ctx);
+}
+
+void quake2_store_game_ms(Runtime *rt, uint32_t address, uint32_t original_ms) {
+    recomp_store32(rt, address, timed_gameplay ? frame_ms : original_ms);
+}
+
+void quake2_store_next_tick(Runtime *rt, uint32_t address, uint32_t next_ms) {
+    if (timed_gameplay) {
+        // The engine runs one think/weapon tick when its deadline is due.
+        // Keep the original 100 ms period across late frames and long stalls.
+        uint32_t previous_deadline = recomp_load32(rt, address);
+        uint32_t now_ms = next_ms - 100;
+        next_ms -= (now_ms - previous_deadline) % 100;
+    }
+    recomp_store32(rt, address, next_ms);
+}
 
 static uint64_t guest_time(void *opaque) {
     (void)opaque;

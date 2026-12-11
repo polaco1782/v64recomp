@@ -43,7 +43,7 @@ static void adjust_fov(int steps) {
         fov_scale = tan(fov.horizontal * radians / 2) / tan(fov.original * radians / 2);
 }
 
-static bool widescreen_playing(Runtime *rt) {
+bool banjo_gameplay_view(Runtime *rt) {
     return playing(rt) && !recomp_load8(rt, BK_TRANSITION) && recomp_load16(rt, BK_DIALOG_TEXT) == 0xffff;
 }
 
@@ -51,7 +51,7 @@ static bool update_aspect(void *opaque, float aspect) {
     Runtime *rt = opaque;
     const double native = 4.0 / 3.0;
     expansion = 1.0;
-    if (isfinite(aspect) && aspect > 4.0f / 3.0f && aspect <= 21.0f / 9.0f && widescreen_playing(rt)) {
+    if (isfinite(aspect) && aspect > 4.0f / 3.0f && aspect <= 21.0f / 9.0f && banjo_gameplay_view(rt)) {
         expansion = (double)aspect / native;
         return true;
     }
@@ -213,7 +213,7 @@ void banjo_world_fov(Runtime *rt, MipsContext *ctx, RecompFunction original) {
 void banjo_world_projection(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     const uint32_t caller = (uint32_t)mips_reg_ra(ctx);
     if (expansion > 1.0 && (caller == BK_WORLD_VIEWPORT_FIRST_RETURN || caller == BK_WORLD_VIEWPORT_SECOND_RETURN) &&
-        widescreen_playing(rt)) {
+        banjo_gameplay_view(rt)) {
         const float aspect = read_float(rt, BK_VIEWPORT_ASPECT);
         if (aspect > 0.0f && isfinite(aspect)) {
             write_float(rt, BK_VIEWPORT_ASPECT, (float)(aspect * expansion));
@@ -249,7 +249,7 @@ void banjo_view_planes(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     // isolates that component, including the plane's offset from the origin.
     for (unsigned pair = 0; pair < 2; pair++) {
         double horizontal = 1.0;
-        if (pair == 0 && expansion > 1.0 && widescreen_playing(rt))
+        if (pair == 0 && expansion > 1.0 && banjo_gameplay_view(rt))
             horizontal = expansion;
         double scale = fov_scale * horizontal;
         if (scale == 1.0)

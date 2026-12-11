@@ -18,7 +18,6 @@ typedef struct RecompGraphicsMicrocode {
 } RecompGraphicsMicrocode;
 
 void recomp_renderer_set_graphics_microcodes(RecompRenderer *, const RecompGraphicsMicrocode *, size_t count);
-void recomp_renderer_enable_split_interpolation(RecompRenderer *);
 
 /* An optional game decoder for triangle packets carried by GBI half commands.
  * Return the number of eight-byte display-list commands consumed, or zero for
@@ -43,7 +42,6 @@ void recomp_renderer_set_framebuffer_sizes(RecompRenderer *, const RecompFramebu
 void recomp_renderer_set_ram_scanout(RecompRenderer *);
 void recomp_gles2_configure_game(RecompRenderer *renderer);
 /* Register before creating the renderer to bind F4 in the game window. */
-void recomp_renderer_enable_interpolation(bool enabled);
 void recomp_renderer_set_f4_hook(void (*pressed)(void));
 RecompRenderer *recomp_renderer_create_named(Runtime *, const char *data_path, const char *window_title);
 const char *recomp_renderer_name(const RecompRenderer *);
@@ -51,7 +49,7 @@ const char *recomp_renderer_name(const RecompRenderer *);
 bool recomp_renderer_select(const char *module_path);
 #ifdef _WIN32
 /* Like game option parsing: zero on success, positive on cancel, negative on error. */
-int recomp_renderer_choose_windows(void);
+int recomp_renderer_choose_windows(bool *game_60fps);
 #endif
 void recomp_renderer_enable_texture_editor(bool enabled);
 #endif

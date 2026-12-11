@@ -19,6 +19,36 @@ python3 tools/build.py duke-us --debug
 ./build/duke-us-debug/bin/duke-us --help
 ```
 
+## Frame rate
+
+During single-player first-person gameplay, Duke draws once per video retrace
+by default. The simulation still advances every two retraces. Duke's view
+routine blends the camera between simulation ticks. Menus,
+the overhead map, scripted cameras and split-screen keep their original cadence.
+Use `--native-fps` for the original draw rate throughout. The `--60fps`
+and `--native-fps` options override the `RECOMP_DUKE_FPS` environment setting.
+
+Duke enables compiler optimization in Debug. On the 4× GLES3 rooftop replay,
+this raised host presentations from 51.6 to 59.7 per second. Configure with
+`-DRECOMP_OPTIMIZE_DEBUG=OFF` for unoptimized source stepping.
+
+To compare the two modes in Debug, run each with a fresh Controller Pak and
+`--input games/duke-us/first-level.txt --frames 2160`. The replay enters
+Hollywood Holocaust and turns the camera on the rooftop. Run to 2520
+presentations to also fire the pistol in three bursts.
+
+The extra gameplay view reuses the last draw's random seed for world
+sprites and weapon flashes, then restores the simulation's seed. The
+surveillance camera timer and the player's muzzle-light fade advance once
+per drawn simulation tick. The cartridge routines are
+[displayrooms](https://github.com/NBlood/Duke64-RE/blob/7ec429c4ba37245da5a5671a019e911b22ff318c/src/display1.c)
+and [the weapon drawer](https://github.com/NBlood/Duke64-RE/blob/7ec429c4ba37245da5a5671a019e911b22ff318c/src/display2.c).
+
+In a GLES3 rooftop firing comparison, both modes spent 24 pistol rounds and
+produced the same light fade on game ticks. All 326 extra views preserved
+the simulation's random seed and muzzle brightness, including 42 views
+that consumed random values while drawing.
+
 ## DukeMatch bots
 
 With one local player, **Number of DukeBots** offers **2**, **4**, or **8**
@@ -85,8 +115,10 @@ placed outside closed secret doors, the game credited both discoveries.
 
 Single-player gameplay uses the full 320×240 frame. The cartridge clipped
 22 pixels from each side and 16 from the top and bottom. Removing that clip
-reveals more of the scene at the original camera angle. First-person weapons
-meet the bottom edge, and the health and ammo panels sit in the lower corners.
+reveals more of the scene at the original camera angle. The game draws the
+sky tile across all 320 pixels so turning past a building or fence reveals
+sky at either edge. First-person weapons meet the bottom edge, and the
+health and ammo panels sit in the lower corners.
 The main-menu backdrop also fills the frame. Split-screen keeps its original layout.
 
 ## Level music

@@ -29,8 +29,6 @@
     <ClInclude Include="$(RecompRoot)backends\cheat_database.h" />
     <ClCompile Include="$(RecompRoot)backends\cheat_overlay.c" />
     <ClInclude Include="$(RecompRoot)backends\cheat_overlay.h" />
-    <ClCompile Include="$(RecompRoot)backends\frame_interpolation.c" />
-    <ClInclude Include="$(RecompRoot)backends\frame_interpolation.h" />
     <ClCompile Include="$(RecompRoot)backends\gles2\combiner.c" />
     <ClCompile Include="$(RecompRoot)backends\gles2\context.c" />
     <ClCompile Include="$(RecompRoot)backends\gles2\diagnostics\blend_inspector.c" />
@@ -40,7 +38,6 @@
     <ClCompile Include="$(RecompRoot)backends\gles2\diagnostics\wireframe.c" />
     <ClCompile Include="$(RecompRoot)backends\gles2\framebuffer.c" />
     <ClInclude Include="$(RecompRoot)backends\gles2\internal.h" />
-    <ClCompile Include="$(RecompRoot)backends\gles2\interpolation.c" />
     <ClCompile Include="$(RecompRoot)backends\gles2\picker.c" />
     <ClCompile Include="$(RecompRoot)backends\gles2\plugin.c" />
     <ClInclude Include="$(RecompRoot)backends\gles2\plugin_host.h" />

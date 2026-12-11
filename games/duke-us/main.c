@@ -29,6 +29,77 @@ static void poll_command_input(Runtime *rt, void *opaque) {
 
 static RecompAudio *audio;
 static uint64_t now_ns, wall_origin;
+static bool half_period, half_tick_pending;
+static bool have_draw_seed, repeat_draw;
+static uint32_t draw_seed;
+
+uint32_t duke_frame_period(Runtime *rt, uint32_t address) {
+    uint32_t period = recomp_load32(rt, address);
+    return half_period ? period / 2 : period;
+}
+
+uint32_t duke_begin_frame(Runtime *rt, uint32_t address) {
+    half_period = recomp_game_60fps() && duke_input_playable(rt);
+    if (!half_period && half_tick_pending) {
+        // Credit the render-only retrace when switching back to a two-retrace tick.
+        uint64_t elapsed = recomp_load(rt, BOOT_FRAME_ACCUMULATOR, 8);
+        recomp_store(rt, BOOT_FRAME_ACCUMULATOR, elapsed + recomp_load32(rt, address), 8);
+        half_tick_pending = false;
+    }
+    return duke_frame_period(rt, address);
+}
+
+void duke_simulation_step(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    if (half_period) {
+        half_tick_pending = !half_tick_pending;
+        if (half_tick_pending)
+            return;
+    }
+    have_draw_seed = false;
+    original(rt, ctx);
+}
+
+void duke_draw_game(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    // Weapon flashes and world sprites consume the simulation's random stream.
+    // Repeat the last draw's sequence on its extra view, then restore the
+    // stream the next game tick would have received at the cartridge rate.
+    uint32_t seed = recomp_load32(rt, BOOT_FRAME_RANDOM_SEED);
+    // The catch-up loop may advance several half-steps before it draws.
+    // A simulation tick invalidates the seed even when the final step is odd.
+    repeat_draw = half_period && have_draw_seed;
+    if (repeat_draw)
+        recomp_store32(rt, BOOT_FRAME_RANDOM_SEED, draw_seed);
+    else
+        draw_seed = seed;
+    original(rt, ctx);
+    if (repeat_draw)
+        recomp_store32(rt, BOOT_FRAME_RANDOM_SEED, seed);
+    repeat_draw = false;
+    have_draw_seed = true;
+}
+
+void duke_animate_camera_sprite(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    // displayrooms also runs the surveillance camera's game-tick timer.
+    if (!repeat_draw)
+        original(rt, ctx);
+}
+
+uint32_t duke_visibility_for_fade(Runtime *rt, uint32_t address) {
+    // On an extra draw, report the target to the fade's distance test. The
+    // level renderer still reads the player's actual muzzle-flash brightness.
+    return repeat_draw ? 512 : recomp_load32(rt, address);
+}
+
+void duke_draw_view(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    // The view's 16.16 blend fraction controls the camera.
+    // Immediately after a game tick, draw halfway to the newly simulated pose.
+    if (half_period && !half_tick_pending && duke_input_playable(rt)) {
+        mips_reg_a1(ctx) = 0x8000;
+        duke_input_draw_half_view(rt, ctx, original);
+        return;
+    }
+    original(rt, ctx);
+}
 
 static void prepare_call(Runtime *rt, uint32_t address) {
     if (!wall_origin && address == BOOT_FRAME_CALIBRATION_END) {

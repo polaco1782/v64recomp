@@ -46,11 +46,6 @@ static inline void recomp_scanout_native(RecompScanoutFrames *f, uint32_t addres
     f->redrawn = false;
 }
 
-static inline void recomp_scanout_midpoint(RecompScanoutFrames *f) {
-    ++f->revision;
-    f->redrawn = true; /* The next native endpoint follows this intermediate image. */
-}
-
 static inline bool recomp_scanout_presented(RecompScanoutFrames *f) {
     bool changed = f->revision != f->presented;
     f->presented = f->revision;

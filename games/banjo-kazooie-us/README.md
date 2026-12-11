@@ -11,7 +11,9 @@ The Nintendo/Rareware logo sequence renders and the user confirmed audio.
 Desktop runs reached file select and Spiral Mountain on RT64 and GLES2.
 A 6,300-presentation GLES Debug replay loaded a copy of an existing EEPROM
 save, moved Banjo in Gruntilda's Lair and recorded stereo audio with live
-repair disabled. Creating a new save slot and full progression remain unverified.
+repair disabled. A Windows GLES3 replay created a first-slot game, played
+through the opening, moved and jumped in Spiral Mountain, and used Save and
+Quit. Full-game progression remains unverified.
 
 ```sh
 .venv/bin/python tools/import_rom.py --profile games/banjo-kazooie-us/profile.toml --rom /path/to/rom
@@ -25,6 +27,33 @@ emits `game_config.h` under the selected build directory. Audio profiles and
 checked inventories live beside the code.
 See [the common layout](../../docs/adding-a-rom.md#7-add-the-native-application-and-cmake-integration)
 and [Debug options](../../docs/debugging.md).
+
+## Frame rate
+
+Normal gameplay targets 60 FPS by default. The cartridge already supports
+one retrace per frame. Its map setup at `0x803223ac` selects one to five
+retraces according to map markers, with two as the default. The patch
+selects one when the video manager reads this setting at `0x8024bfa8`.
+File select, menus, dialogue, transitions and dedicated cutscenes keep
+their original timing. Use `--native-fps` to restore each map's chosen rate.
+
+Banjo's clock reads the retraces that actually elapsed at each framebuffer
+exchange. The movement routine at `0x80296cf0` uses that time for velocity,
+gravity and displacement. [Original video manager](https://github.com/n64decomp/banjo-kazooie/blob/158b6e160fc8bec8d31d2bd5115687e0f3d187be/src/core1/vimgr.c)
+and [player physics](https://github.com/n64decomp/banjo-kazooie/blob/158b6e160fc8bec8d31d2bd5115687e0f3d187be/src/core2/ba/physics.c).
+
+To compare rates in Debug, use a copy of an EEPROM with Spiral Mountain
+saved in the first slot. Run with `--input games/banjo-kazooie-us/first-level.txt`
+and `--frames 3375`, then repeat with `--native-fps`. The replay selects
+the file, walks forward and sideways, jumps, and enters Banjo's house.
+
+Outside the house, optimized Windows Debug averaged 59.94 guest framebuffer
+swaps per second on GLES3 versus 30.04 in native mode over 15 seconds.
+RT64 averaged 60.00 versus 30.02 over 25 seconds. In the GLES3 replay,
+the first jump rose 52.57 versus 53.04 game units and landed on the same
+retrace. Its rising animation advanced by 0.526 cycles per game second in
+both modes. A separate forward movement and stop covered 136.87 versus
+136.80 units in one game second.
 
 ## Desktop controls
 
@@ -101,10 +130,11 @@ at `0x80255c30` reads them, records the two check results and conditionally
 requests a 256-byte cartridge DMA. The VI worker's Status query at
 `0x8025afe0` also executes its original CPU instructions.
 
-Presentation uses the game's original 30 Hz rate. A 15-second Release comparison
-showed steady 33.3 ms game/display intervals with original-rate presentation;
-automatic 60 Hz interpolation produced uneven display-frame pairs. The
-priority-zero initial thread creates the PI manager and main thread. The
+The host presents at the game's requested rate. An earlier 15-second Release
+comparison at the native 30 Hz setting showed steady 33.3 ms game/display
+intervals with original-rate presentation. Automatic 60 Hz interpolation
+produced uneven display-frame pairs. The priority-zero initial thread
+creates the PI manager and main thread. The
 scheduler parks it when it reaches its empty loop at `0x80240c58`. Audio attaches
 after the boot-to-core1 service handoff so that handoff preserves the AI sink.
 

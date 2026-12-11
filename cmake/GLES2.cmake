@@ -16,7 +16,6 @@ target_include_directories(recomp_input PUBLIC include)
 target_compile_definitions(recomp_input PRIVATE SDL_MAIN_HANDLED)
 target_link_libraries(recomp_input PRIVATE SDL2::SDL2)
 add_library(recomp_rdp_gles2 STATIC
-    backends/gles2/interpolation.c
     backends/gles2/rdp.c
     backends/gles2/render_queue.c
     backends/gles2/context.c
@@ -75,7 +74,7 @@ if(NOT EMSCRIPTEN)
     target_sources(recomp_rdp_gles2 PRIVATE backends/gles2/rice.c backends/gles2/picker.c backends/gles2/rice.h)
     target_link_libraries(recomp_rdp_gles2 PRIVATE recomp_texture_editor)
     # Optional ROM-free GPU regression, not linked into game builds.
-    add_executable(recomp_check_rdp_coverage EXCLUDE_FROM_ALL tools/analysis/check_rdp_coverage.c backends/frame_interpolation.c)
+    add_executable(recomp_check_rdp_coverage EXCLUDE_FROM_ALL tools/analysis/check_rdp_coverage.c)
     target_include_directories(recomp_check_rdp_coverage PRIVATE backends backends/gles2)
     target_compile_definitions(recomp_check_rdp_coverage PRIVATE SDL_MAIN_HANDLED)
     if(TARGET recomp_gles2_cheats)
@@ -88,7 +87,7 @@ if(MSVC)
 else()
     target_compile_options(recomp_rdp_gles2 PRIVATE -Wall -Wextra -Werror -g1 -fno-omit-frame-pointer -fno-fast-math -ffp-contract=off)
 endif()
-add_library(recomp_renderer STATIC backends/renderer.c backends/frame_interpolation.c backends/torch_lights.c include/rdp_plugin.h include/torch_lights.h)
+add_library(recomp_renderer STATIC backends/renderer.c backends/torch_lights.c include/rdp_plugin.h include/torch_lights.h)
 target_link_libraries(recomp_renderer PUBLIC recomp_runtime recomp_rsp SDL2::SDL2)
 if(WIN32)
     target_link_libraries(recomp_renderer PRIVATE comctl32)

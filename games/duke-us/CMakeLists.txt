@@ -1,5 +1,8 @@
 set(RECOMP_ROM "${CMAKE_SOURCE_DIR}/local/duke.us.z64")
 set(RECOMP_SAVE "${CMAKE_SOURCE_DIR}/local/saves/duke-us.mpk")
+set(RECOMP_GAME_60FPS ON)
+set(RECOMP_OPTIMIZE_DEBUG_DEFAULT ON)
+set(RECOMP_GAME_FPS_ENV RECOMP_DUKE_FPS)
 set(RECOMP_GAME_SOURCES bot_navigation.c bot_roster.c bots.c display.c fov.c input.c)
 if(NOT EMSCRIPTEN)
     list(APPEND RECOMP_GAME_SOURCES music.c)

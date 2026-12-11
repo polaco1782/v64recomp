@@ -1,5 +1,9 @@
 # Exact US revision 0 ROM. Ordinary SDK calls use the shared native catalog.
 function_wrappers = [
+  {section = ".main", vram = 0x8004b9e4, size = 0x68, sha256 = "a20aa2539f3d39ddb654001b0b8c6cd4ffdd787011590807f8cdab3af86fa179", handler = "duke_simulation_step"},
+  {section = ".main", vram = 0x800711a8, size = 0x648, sha256 = "5f0f9d8949cfa97effeef1ab7d8a68f0ff0a3cec41fbd0a1cb05a33b15ac237c", handler = "duke_draw_view"},
+  {section = ".main", vram = 0x80071104, size = 0xa4, sha256 = "8060267376bd74be42f2ba16c8bde7a8e134c97752e50742f5a1f1fceb576a4d", handler = "duke_animate_camera_sprite"},
+  {section = ".main", vram = 0x8005b93c, size = 0x20c, sha256 = "619210a0c828e2a06accedcdb622f095919dca6d3c0ddd459bff164c15656fec", handler = "duke_draw_game"},
   {section = ".main", vram = 0x80063f68, size = 0x1d4, sha256 = "87d0bcb76c7ceb07b3f28cf6a8575686d70c4a7328f223dd7a0271afce54857e", handler = "duke_score_text_hook"},
   {section = ".main", vram = 0x8006413c, size = 0x2dc, sha256 = "fef5bbad3cef6d4284d9a8bd21e24a53f71075f0793ba55270f72293237c3ab5", handler = "duke_score_wins_hook"},
   {section = ".main", vram = 0x800bd9e4, size = 0x58, sha256 = "68f341c955804a5ebcd0fba8805f775ab9d5e30cc70065f3fe343baf345affa4", handler = "duke_bot_label_hook"},
@@ -23,6 +27,20 @@ function_wrappers = [
   {section = ".main", vram = 0x8006cf8c, size = 0x12d8, sha256 = "31309f8c4dee86fed6d5db388b9fe2ae2c55b515619df3b02700e965f649f97a", handler = "duke_fov_sprite_hook"},
   {section = ".main", vram = 0x800c3130, size = 0x230, sha256 = "6ea2110098cbd38180f77645602c66f985ec23604d1bb6139bb762e8cf9b27d7", handler = "duke_fov_projection_hook"},
   {section = ".main", vram = 0x8005962c, size = 0x6bc, sha256 = "e1f7c8c2ae9e697fa9d9c97edcdbb483fb3fc91d21c852a21148e3d8151c68cf", handler = "duke_fov_visibility_hook"},
+]
+
+word_result_hooks = [
+  {section = ".main", vram = 0x800711a8, size = 0x648, sha256 = "5f0f9d8949cfa97effeef1ab7d8a68f0ff0a3cec41fbd0a1cb05a33b15ac237c", handler = "duke_mouse_view_yaw", sites = [{pc = 0x8007141c, expected_word = 0x004e7821, register = 15}]},
+  {section = ".main", vram = 0x800711a8, size = 0x648, sha256 = "5f0f9d8949cfa97effeef1ab7d8a68f0ff0a3cec41fbd0a1cb05a33b15ac237c", handler = "duke_mouse_view_pitch", sites = [{pc = 0x8007145c, expected_word = 0x030a4021, register = 8}]},
+]
+
+word_load_hooks = [
+  {section = ".main", vram = 0x800711a8, size = 0x648, sha256 = "5f0f9d8949cfa97effeef1ab7d8a68f0ff0a3cec41fbd0a1cb05a33b15ac237c", handler = "duke_visibility_for_fade", sites = [{pc = 0x800717a4, expected_word = 0x8e040268, register = 4}]},
+  # gameproc uses the low word of the measured VI period in four 2*VI
+  # calculations. The first selects the cadence for the entire iteration.
+  # The 6*VI catch-up clamp keeps its original period.
+  {section = ".main", vram = 0x8004bd88, size = 0x444, sha256 = "80358fca319ca92d13d07b3ec146b1cb1190c63fb44007dcf310c132041fa88b", handler = "duke_begin_frame", sites = [{pc = 0x8004c020, expected_word = 0x8e050004, register = 5}]},
+  {section = ".main", vram = 0x8004bd88, size = 0x444, sha256 = "80358fca319ca92d13d07b3ec146b1cb1190c63fb44007dcf310c132041fa88b", handler = "duke_frame_period", sites = [{pc = 0x8004c070, expected_word = 0x8e050004, register = 5}, {pc = 0x8004c0b0, expected_word = 0x8e050004, register = 5}, {pc = 0x8004c11c, expected_word = 0x8e050004, register = 5}]},
 ]
 
 [game]
@@ -226,6 +244,10 @@ frame_poll_call = 0x8004c030
 # The original startup measures consecutive retraces here for its frame clock.
 frame_vi_period = 0x801c4408
 frame_calibration_end = 0x8004d804
+# gameproc accumulates elapsed counter ticks here before the timestep loop.
+frame_accumulator = 0x800d36f8
+# Both krand2 (0x80098014) and krand (0x80098054) advance this word.
+frame_random_seed = 0x802aac98
 game_state = 0x800d36c8
 counter_hz = 0x2cb4178
 thread_tail = 0x801021f0
@@ -363,6 +385,7 @@ functions = [
   {name = "world_sprite_projection", vram = 0x8006cb30, size = 0x45c, sha256 = "8468b848673a513b45a66a07d0807dc21a5b3a70debf77e953ba223e06663905"},
   {name = "world_effect_projection", vram = 0x80065458, size = 0x60c, sha256 = "e99617820cc104b30a10711631b4201c85676101be5316ffd338713a3ee2ae84"},
   {name = "rendertileworld", vram = 0x8006cf8c, size = 0x12d8, sha256 = "31309f8c4dee86fed6d5db388b9fe2ae2c55b515619df3b02700e965f649f97a"},
+  {name = "draw_sky_tile", vram = 0x80066324, size = 0x3f4, sha256 = "67a35c41c695ce1f30078cf7daf4a08dfd3f4a62f839b3cb83407617afc39008"},
   {name = "guPerspectiveF", vram = 0x800c3130, size = 0x230, sha256 = "6ea2110098cbd38180f77645602c66f985ec23604d1bb6139bb762e8cf9b27d7"},
   {name = "guPerspective", vram = 0x800c3360, size = 0x58, sha256 = "9019e73cbe12497079ac39eacd39bd0b02f4e316ee561c96d898e102ed9e9835"},
   {name = "camera_setup", vram = 0x80063bb8, size = 0x3b0, sha256 = "f8cf0792c27d9bf615002e2aa09f411a05d5971004287274f6a6ad25c96eff3c"},
@@ -372,6 +395,7 @@ functions = [
 ]
 bindings = [
   {name = "sprite_return", kind = "return", value = 0x8006cf08, target = 0x8006cf8c, pcs = [0x8006cf00, 0x8006cf04], words = [0x0c01b3e3, 0x00000000]},
+  {name = "sky_return", kind = "return", value = 0x80066708, target = 0x8006cf8c, pcs = [0x80066700, 0x80066704], words = [0x0c01b3e3, 0x46105381]},
   {name = "effect_return", kind = "return", value = 0x800659e0, target = 0x8006cf8c, pcs = [0x800659d8, 0x800659dc], words = [0x0c01b3e3, 0x00000000]},
   {name = "cpu_return", kind = "return", value = 0x80063cd0, target = 0x800c3130, pcs = [0x80063cc8, 0x80063ccc], words = [0x0c030c4c, 0xe7a40018]},
   {name = "gpu_return", kind = "return", value = 0x80063d28, target = 0x800c3360, pcs = [0x80063d20, 0x80063d24], words = [0x0c030cd8, 0xe7aa0018]},
@@ -389,6 +413,7 @@ bindings = [
 
 [input_adapter]
 functions = [
+  {name = "displayrooms", vram = 0x800711a8, size = 0x648, sha256 = "5f0f9d8949cfa97effeef1ab7d8a68f0ff0a3cec41fbd0a1cb05a33b15ac237c"},
   {name = "getinput", vram = 0x800a2754, size = 0x6a0, sha256 = "d62a15157194346303344e541126765ed705c353a7326b2f719308516c4daad3"},
   {name = "processinput", vram = 0x800a34e0, size = 0x320c, sha256 = "d13a7ecdb8fe34d0a88bac3e4932a48e2b41166344cef40e4317fb20e08118b1"},
   {name = "gameplay", vram = 0x800998d4, size = 0x3a4, sha256 = "7e2305723a520b72fbab946a8827ccd01962623f010b608b0a9b775baf832076"},
@@ -421,6 +446,12 @@ bindings = [
   {name = "aim_mode", kind = "immediate", value = 0x280, pcs = [0x800a2ac8], words = [0x91f80280]},
   {name = "yaw", kind = "immediate", value = 0x282, pcs = [0x800a2cdc], words = [0x87020282]},
   {name = "pitch", kind = "immediate", value = 0x220, pcs = [0x800a3718], words = [0x8e0f0220]},
+  {name = "previous_yaw", kind = "immediate", value = 0x284, pcs = [0x800a432c], words = [0xa60e0284]},
+  {name = "previous_pitch", kind = "immediate", value = 0x224, pcs = [0x800a3720], words = [0xae0f0224]},
+  {name = "pitch_offset", kind = "immediate", value = 0x2b8, pcs = [0x80071414], words = [0x860a02b8]},
+  {name = "previous_pitch_offset", kind = "immediate", value = 0x228, pcs = [0x80071420], words = [0x8e0e0228]},
+  {name = "third_person", kind = "immediate", value = 0x2e2, pcs = [0x800714b8], words = [0x860c02e2]},
+  {name = "totalclock", kind = "address", value = 0x802aac90, pcs = [0x80071784, 0x80071790], words = [0x3c0f802b, 0x8defac90]},
   {name = "health", kind = "immediate", value = 0x28c, pcs = [0x800a2890], words = [0x8458028c]},
   {name = "fist", kind = "immediate", value = 0x2e6, pcs = [0x800a285c], words = [0x844d02e6]},
   {name = "new_owner", kind = "immediate", value = 0x2be, pcs = [0x800a40ac], words = [0x861802be]},

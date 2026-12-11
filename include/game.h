@@ -21,6 +21,8 @@ typedef struct RecompGameOptions {
 
 /* Defaults are configured by CMake; a built executable needs no Python. */
 int recomp_game_options(int argc, char **argv, RecompGameOptions *options);
+/* True when this title's verified CPU-side gameplay timing patch is enabled. */
+bool recomp_game_60fps(void);
 #ifdef RECOMP_DEBUG
 /* Input adapters disable live mouse overrides during controller replay. */
 bool recomp_game_replaying(void);

@@ -151,14 +151,6 @@ void recomp_gles2_bind_surface(RecompRDPGles2 *s) {
         s->gl.Disable(GL_SCISSOR_TEST);
         s->gl.DepthMask(GL_TRUE);
         s->gl.Clear(GL_DEPTH_BUFFER_BIT);
-        if (s->interpolation) {
-            Surface *mid = &s->midpoints[s->surface - s->surfaces];
-            if (mid->valid) {
-                s->gl.BindFramebuffer(GL_FRAMEBUFFER, mid->framebuffer);
-                s->gl.Clear(GL_DEPTH_BUFFER_BIT);
-                s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);
-            }
-        }
         s->depth_epoch++;
         depth->clear = false;
         depth->wire_clear = true;
@@ -376,7 +368,6 @@ void recomp_rdp_gles2_set_framebuffer(RecompRDPGles2 *s, uint32_t address, const
 }
 
 void recomp_rdp_gles2_set_ram_scanout(RecompRDPGles2 *s) {
-    recomp_gles2_destroy_interpolation(s);
     s->last_display = NULL;
     s->ram_scanout = true;
 }
@@ -640,15 +631,13 @@ bool recomp_rdp_gles2_present(RecompRDPGles2 *s) {
     gles2_editor_presented(s->editor);
 #endif
     Surface *image = display_image(s);
-    Surface *native = image;
     if (s->view_mode != VIEW_FINAL) {
         /* Defer clearing the scanned-out target until its next color write.
          * Repeated VI ticks keep the image and split RDP passes accumulate. */
         for (unsigned i = 0; i < 8; i++)
             if (s->surfaces[i].valid && s->surfaces[i].address == s->present_address)
                 s->surfaces[i].views.clear_wire = true;
-    } else if (s->interpolation)
-        image = recomp_gles2_interpolated_display(s, native);
+    }
     s->last_display = image;
     draw_display(s, image);
 #ifdef RECOMP_GLES2_CHEATS
@@ -661,22 +650,19 @@ bool recomp_rdp_gles2_present(RecompRDPGles2 *s) {
 #else
     draw_ai_status(s);
     SDL_GL_SwapWindow(s->window);
-    bool new_frame = image != native;
-    if (image == native) {
-        new_frame = native->frame_revision && s->presented_revision != native->frame_revision;
-        s->presented_revision = native->frame_revision;
-    }
+    bool new_frame = image->frame_revision && s->presented_revision != image->frame_revision;
+    s->presented_revision = image->frame_revision;
     recomp_window_fps(&s->fps, s->window, s->window_title, new_frame);
 #endif
     recomp_gles2_bind_surface(s);
     s->textures_dirty = true;
-    return image != native;
+    return false;
 }
 
 bool recomp_rdp_gles2_capture(RecompRDPGles2 *s, const char *path) {
     recomp_gles2_require_owner(s);
     recomp_gles2_flush(s);
-    Surface *f = s->interpolation && s->last_display ? s->last_display : display_image(s);
+    Surface *f = display_image(s);
     unsigned width = f->width, height = f->height;
     if (s->view_mode != VIEW_FINAL || s->color_gamma != 1.0f || (s->antialias && !point_scanout(s, f)) ||
         ((f->reflection_serial || s->show_reflections || s->show_occlusion || s->show_torches) && f->scene_depth)) {

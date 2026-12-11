@@ -49,7 +49,6 @@ RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *info) {
     if (!s)
         return NULL;
     s->rt = rt;
-    s->batch = s->native_batch;
     s->draw_ram = rt->rdram;
     static const RecompFramebufferSize default_sizes[] = {{320, 240}};
     s->framebuffer_sizes = default_sizes;
@@ -250,8 +249,6 @@ RecompRDPGles2 *recomp_rdp_gles2_create(const RecompRdpCreateInfo *info) {
     if (!s->window_title)
         recomp_fail("GLES window title allocation failed", 0);
 #endif
-    if (!recomp_rdp_native_rate(info))
-        recomp_gles2_init_interpolation(s);
     return s;
 }
 
@@ -278,7 +275,6 @@ void recomp_rdp_gles2_destroy(RecompRDPGles2 *s) {
 #endif
     if (s->context) {
         recomp_gles2_require_owner(s);
-        recomp_gles2_destroy_interpolation(s);
         recomp_gles2_clear_texture_caches(s);
 #ifdef RECOMP_GLES2_CHEATS
         gles2_cheats_destroy(s->cheats);

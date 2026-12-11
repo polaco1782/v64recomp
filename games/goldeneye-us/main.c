@@ -4,6 +4,7 @@
 #include "renderer.h"
 #include "audio.h"
 #include "goldeneye_input.h"
+#include "goldeneye_input_config.h"
 #include "fov.h"
 #include "graphics.h"
 #include <stdio.h>
@@ -48,9 +49,22 @@ enum {
 
 static uint32_t graphics_irq_queue;
 
+static bool gameplay_60fps(Runtime *rt) {
+    if (!recomp_game_60fps() || recomp_load32(rt, GE_INSPECT_STAGE_ADDRESS) == GE_INSPECT_TITLE_STAGE ||
+        !recomp_load32(rt, GE_LEVEL_DELTA) || !recomp_load32(rt, GE_INPUT_PLAYERS))
+        return false;
+    // The level clock still advances while the watch animates onto and off screen.
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        uint32_t player = recomp_load32(rt, GE_INPUT_PLAYERS + slot * 4);
+        if (player && recomp_load32(rt, player + GE_INPUT_WATCH_STATE))
+            return false;
+    }
+    return true;
+}
+
 void goldeneye_gfx_submit_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     original(rt, ctx);
-    if (graphics_irq_queue)
+    if (graphics_irq_queue && gameplay_60fps(rt))
         (void)recomp_queue_send(rt, graphics_irq_queue, GE_GFX_WAKE, RECOMP_MESG_NOBLOCK, false);
 }
 

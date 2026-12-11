@@ -1,4 +1,6 @@
 set(RECOMP_ROM "${CMAKE_SOURCE_DIR}/local/doom64.us.z64")
 set(RECOMP_SAVE "${CMAKE_SOURCE_DIR}/local/saves/doom64-us.mpk")
-set(RECOMP_GAME_SOURCES controls.c fov.c door_outline.c)
+set(RECOMP_GAME_SOURCES controls.c fov.c door_outline.c frame_rate.c render_pose.c)
+set(RECOMP_GAME_60FPS ON)
+set(RECOMP_GAME_FPS_ENV RECOMP_DOOM64_FPS)
 include("${CMAKE_SOURCE_DIR}/cmake/Game.cmake")

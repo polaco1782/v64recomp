@@ -16,12 +16,6 @@
     <ClInclude Include="$(RecompRoot)backends\cheat_overlay.h">
       <Filter>Header Files\backends</Filter>
     </ClInclude>
-    <ClCompile Include="$(RecompRoot)backends\frame_interpolation.c">
-      <Filter>Source Files\backends</Filter>
-    </ClCompile>
-    <ClInclude Include="$(RecompRoot)backends\frame_interpolation.h">
-      <Filter>Header Files\backends</Filter>
-    </ClInclude>
     <ClCompile Include="$(RecompRoot)backends\gles2\combiner.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>
@@ -49,9 +43,6 @@
     <ClInclude Include="$(RecompRoot)backends\gles2\internal.h">
       <Filter>Header Files\backends\gles2</Filter>
     </ClInclude>
-    <ClCompile Include="$(RecompRoot)backends\gles2\interpolation.c">
-      <Filter>Source Files\backends\gles2</Filter>
-    </ClCompile>
     <ClCompile Include="$(RecompRoot)backends\gles2\picker.c">
       <Filter>Source Files\backends\gles2</Filter>
     </ClCompile>

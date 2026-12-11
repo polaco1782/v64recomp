@@ -56,12 +56,10 @@ static void reset_pages(RecompRDPGles2 *s) {
     /* Never let pixels left by partial redraws resolve to a recycled ID. */
     s->gl.Disable(GL_SCISSOR_TEST);
     for (unsigned i = 0; i < 8; ++i) {
-        Surface *images[] = {&s->surfaces[i], &s->midpoints[i]};
-        for (unsigned k = 0; k < 2; ++k) {
-            if (images[k]->pick_texture) {
-                s->gl.BindFramebuffer(GL_FRAMEBUFFER, images[k]->framebuffer);
-                recomp_gles2_pick_clear(s, images[k]);
-            }
+        Surface *f = &s->surfaces[i];
+        if (f->pick_texture) {
+            s->gl.BindFramebuffer(GL_FRAMEBUFFER, f->framebuffer);
+            recomp_gles2_pick_clear(s, f);
         }
     }
     s->gl.BindFramebuffer(GL_FRAMEBUFFER, s->surface->framebuffer);

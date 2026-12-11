@@ -16,6 +16,44 @@ mapping, verified ROM evidence and remaining gameplay checks. This adapter has
 static verification and Debug/Release build coverage; the user confirmed it
 works well in gameplay.
 
+## Gameplay timing at 60 FPS
+
+Quake II can already submit and display a complete game frame on each NTSC
+retrace. Actual throughput depends on the scene and the RSP/RDP backend.
+The default `--60fps` mode corrects two timing errors in live single-player
+gameplay. The cartridge passes elapsed retraces to `0x80022940` and computes
+its floating-point physics delta in seconds. Its separate integer millisecond
+clock discards a fraction on every update. The patch carries that fraction
+forward using the exact NTSC conversion of 50/3 milliseconds per retrace.
+Weapons and entity logic use a 100 ms deadline. The patch advances it on its
+original interval even when a frame arrives late. A stall still executes at
+most one logic tick per game update.
+
+`--native-fps` selects the cartridge's original timing. Both modes use the
+original controller, audio, graphics task scheduler and framebuffer swaps.
+Menus, demos, multiplayer and intermissions use the cartridge clock.
+
+To compare the modes, run the Debug build with `--frames 2850 --input
+games/quake2-us/first-level.txt --save <fresh-pak-path>` and select each mode
+in turn. The replay enters Strogg Outpost, fires the blaster and strafes right.
+The shared `RECOMP_TIMING` report records distinct displayed framebuffers in
+`vi_swap_count`.
+
+The 2,850-presentation replay produced these results on Windows with an
+optimized Debug game executable. Swap rates cover seven consecutive
+one-second windows in Strogg Outpost. Tick rates and median blaster shot
+intervals come from the guest clock and actual projectile calls during play.
+
+| Backend at 1× | Mode | VI swaps/s | Game ticks/s | Blaster interval |
+| --- | --- | ---: | ---: | ---: |
+| GLES3, compiled RSP | Native | 36.1 | 8.03 | 0.633 s |
+| GLES3, compiled RSP | 60 FPS | 35.7 | 10.02 | 0.500 s |
+| RT64, Release HLE module | Native | 60.0 | 8.60 | 0.583 s |
+| RT64, Release HLE module | 60 FPS | 60.1 | 10.01 | 0.500 s |
+
+The strafe finished at the same position in both GLES3 runs and within one
+game unit in the two RT64 runs.
+
 ## Adjustable field of view
 
 Keypad **+ / −** adjusts the horizontal field of view from the original 90°

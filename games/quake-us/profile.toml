@@ -13,6 +13,22 @@ function_wrappers = [
   {section = ".main", vram = 0x8000e9f0, size = 0x240, sha256 = "d814b7b731876b0149b08d1c18b712c2a0b78d21f8ef8165910040c8aecc6963", handler = "quake_reaper_pickup_hook"},
 ]
 
+# The scheduler's minimum-swap retrace comparison. The independent reload at
+# 0x8004932c computes the actual elapsed retraces after the VI accepts the flip.
+word_load_hooks = [
+  {section = ".main", vram = 0x80049040, size = 0x590, sha256 = "9b82f554ee7e9430c257021dd247ea67d1878a0d93824061b24b95ef0fb9abed", handler = "quake_frame_hold_origin", sites = [{pc = 0x800492f8, expected_word = 0x8dadd52c, register = 13}]},
+]
+
+# The game enqueues graphics at 0x80049d88 and 0x80049eb8. Wake its idle
+# scheduler on enqueue. Registered hardware events occupy 0x29a..0x29d.
+after_call_hooks = [
+  {section = ".main", vram = 0x80049c78, size = 0x128, sha256 = "ef5d30094745d32a709629df3df4b244e237a66d8ced3ef3fc96e977e5695dfe", handler = "quake_graphics_queued", sites = [{pc = 0x80049d88, expected_word = 0x0c016438, target = 0x800590e0}]},
+  {section = ".main", vram = 0x80049e28, size = 0x164, sha256 = "991890c3402f2559a965fd4b6f09e985366dba25ca7c959dd637dd558b80166e", handler = "quake_graphics_queued", sites = [{pc = 0x80049eb8, expected_word = 0x0c016438, target = 0x800590e0}]},
+]
+local_word_branches = [
+  {section = ".main", vram = 0x80049040, size = 0x590, sha256 = "9b82f554ee7e9430c257021dd247ea67d1878a0d93824061b24b95ef0fb9abed", sites = [{pc = 0x800490b4, expected_word = 0x8fa30068, register = 3, value = 0x29e, target = 0x800494fc}]},
+]
+
 # Exact US revision 0 ROM. Shared catalog recognizes identical SDK bodies.
 # Plain OS/library routines are supplied by the shared catalog.
 [game]
@@ -239,9 +255,6 @@ bindings = [
   {name = "pitch_min", kind = "data_double", value = -70.0, pcs = [0x80075cd0, 0x80075cd4], words = [0xc0518000, 0x0]},
 ]
 
-[graphics]
-# Gameplay submits several RSP tasks per screen, with the final task issuing FULL_SYNC.
-split_frame_interpolation = true
 [[graphics.microcodes]]
 name = "F3DEX.NoN 1.21"
 code = {rom_offset = 0x68910, size = 0x1000, sha256 = "4c3ddf9899c37c790185010a78c69019f0a904109b7af05ce9fd657273593884"}

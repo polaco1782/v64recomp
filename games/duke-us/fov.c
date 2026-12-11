@@ -69,8 +69,13 @@ void duke_fov_projection_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
 
 void duke_fov_sprite_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     uint32_t caller = (uint32_t)mips_reg_ra(ctx);
-    if (enabled && recomp_load16(rt, DUKE_FOV_PLAYERS) == 1 &&
-        (caller == DUKE_FOV_SPRITE_RETURN || caller == DUKE_FOV_EFFECT_RETURN)) {
+    if (caller == DUKE_FOV_SKY_RETURN && recomp_load16(rt, DUKE_FOV_PLAYERS) == 1) {
+        // The centered sky tile spans the cartridge's 276-pixel viewport.
+        // Its horizontal scale must cover the expanded 320-pixel view.
+        float width_scale = from_bits((uint32_t)mips_reg_a2(ctx));
+        mips_reg_a2(ctx) = mips_s32(to_bits(width_scale * (320.0f / 276.0f)));
+    } else if (enabled && (caller == DUKE_FOV_SPRITE_RETURN || caller == DUKE_FOV_EFFECT_RETURN) &&
+               recomp_load16(rt, DUKE_FOV_PLAYERS) == 1) {
         // World billboard anchors already use the adjusted float matrix. Their
         // depth-derived sizes bypass it; apply the same focal-length ratio here.
         mips_reg_a2(ctx) = mips_s32(to_bits(from_bits((uint32_t)mips_reg_a2(ctx)) * sprite_scale));

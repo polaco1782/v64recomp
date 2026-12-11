@@ -1,4 +1,9 @@
 # Banjo-Kazooie US revision 0. All offsets below are original cartridge offsets.
+word_load_hooks = [
+  # viMgr's divisor getter is read by the swap wait loop. The elapsed-VI
+  # counter used by the game clock is a separate word and stays live.
+  {section = ".core1", vram = 0x8024bfa0, size = 0xc, sha256 = "aa21a96d56d746708fb914b6dc39df643b2c2d9cc9b5f8d2b36cf7f743c4afbc", handler = "banjo_frame_divisor", sites = [{pc = 0x8024bfa8, expected_word = 0x8c4208dc, register = 2}]},
+]
 function_wrappers = [
   {section = ".core2", vram = 0x802c0394, size = 0x28, sha256 = "ba3545110597d895e5af6e3a1baaa8cd40a3d9ac6fecd5df791aa8effeb3fdd8", handler = "banjo_camera_goal"},
   {section = ".core2", vram = 0x802be190, size = 0xa0, sha256 = "7d755f77f24d61904fd819e75dfce4b318b0a291f010d39a76861551b18e6105", handler = "banjo_camera_goal"},

@@ -58,7 +58,7 @@ struct Backend {
     RecompViRegisters vi{};
     uint32_t vi_base = 0;
     uint64_t elapsed = 0;
-    bool allow_gbi = false, interpolating = false;
+    bool allow_gbi = false;
     const RecompGraphicsMicrocode *last_microcode = nullptr;
     RecompRdpHalfHook half_hook = nullptr;
     bool wide = true, fill_screen = false;
@@ -216,15 +216,13 @@ void *create(const RecompRdpCreateInfo *info) {
         s->app->userConfig.antialiasing = RT64::UserConfiguration::Antialiasing::MSAA4X;
         s->app->userConfig.threePointFiltering = false;
         s->app->enhancementConfig.textureLOD.scale = true;
-        s->app->userConfig.refreshRate = recomp_rdp_native_rate(info) ? RT64::UserConfiguration::RefreshRate::Original
-                                                                    : RT64::UserConfiguration::RefreshRate::Manual;
-        s->app->userConfig.refreshRateTarget = 60;
+        s->app->userConfig.refreshRate = RT64::UserConfiguration::RefreshRate::Original;
         // LLE triangles are already projected; expanding their vertices again
         // would stretch them. Widescreen is applied by the guest aspect hook.
         s->app->userConfig.aspectRatio = RT64::UserConfiguration::AspectRatio::Original;
         s->app->enhancementConfig.presentation.mode = RT64::EnhancementConfiguration::Presentation::Mode::Console;
         s->app->emulatorConfig.framebuffer.renderToRAM = true;
-        // RT64 runs its swap-chain draws on a worker, including generated frames.
+        // RT64 runs its swap-chain draws on a worker.
         swapchain_frames.store(0, std::memory_order_relaxed);
         RT64::SetRenderHooks(nullptr, count_swapchain_draw, nullptr);
         if (s->app->setup(thread) != RT64::Application::SetupResult::Success) {
@@ -375,12 +373,6 @@ bool submit_display_list(void *opaque, const RecompGraphicsMicrocode *ucode, uin
     if (!interpreter->hleGBI || interpreter->hleGBI->ucode == RT64::GBIUCode::Unknown)
         return false;
     guard_ucode_switch(interpreter->hleGBI);
-    if (!s.interpolating && s.app->userConfig.refreshRate != RT64::UserConfiguration::RefreshRate::Original) {
-        s.interpolating = true;
-        s.app->enhancementConfig.presentation.mode = RT64::EnhancementConfiguration::Presentation::Mode::SkipBuffering;
-        s.app->updateEnhancementConfig();
-        std::fprintf(stderr, "RT64: direct display lists for %s (matrix interpolation)\n", ucode->name);
-    }
     auto& half = interpreter->hleGBI->map[F3D_G_RDPHALF_1];
     const auto previous_half = half;
     if (s.half_hook && previous_half == RT64::GBI_F3D::rdpHalf1)

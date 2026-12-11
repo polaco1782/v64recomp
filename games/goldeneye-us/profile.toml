@@ -241,6 +241,8 @@ timer_sentinel = 0x80068df0
 0x80000318 = 0x400000
 
 [graphics_scheduler]
+# lvlManageMpGame reads this 60 Hz delta after zeroing it for paused/locked play.
+level_delta = {vram = 0x7f0bebf0, words = [0x3c028005, 0x8c428374]}
 # The thread and retrace bodies establish the queue offsets, available-unit mask,
 # scratch arguments and normal receipt paths used by the early graphics wake.
 functions = [

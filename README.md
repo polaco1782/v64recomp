@@ -44,13 +44,12 @@ stretching the picture.
 
 ### Smoother motion on a 60 Hz display
 
-GLES enables frame interpolation by default. It replays supported Fast3D
-and F3DEX display lists, including those in Duke Nukem 64 and Doom 64.
-For other eligible geometry, it matches projected triangles between frames.
-For a 30 FPS scene, GLES can draw a halfway pose on the first display tick
-and the original pose on the second. Gameplay and audio use the game's own
-clock. Fast camera turns and scene changes can fall back to native frames.
-[Renderer details](docs/armv8-gles2.md#frame-interpolation).
+Banjo-Kazooie, Doom 64, Duke Nukem 64, GoldenEye 007, Quake 64 and Quake II
+support game-side 60 FPS. Each game builds its own view. The patches are enabled
+by default during supported gameplay. Quake II can already draw every retrace.
+Its patch keeps the game clock and weapons on time across different frame rates.
+Pass `--native-fps` to use the original timing, or select the frame rate in
+the Windows renderer picker. [Game-side patches](docs/adding-a-rom.md#game-side-frame-rate-patches)
 
 ### Your favorite textures, in one place
 
@@ -622,7 +621,7 @@ lighting and clipping.
    code and data fingerprints to the profile. By default the compiled RSP reads
    the display list and game data from N64 memory and emits commands for the
    Reality Display Processor (RDP). The optional RT64 renderer can read a
-   supported display list directly and use its matrices for frame interpolation.
+   supported display list directly from guest memory.
    Verified tasks outside RT64's decoder coverage use the compiled RSP.
 3. **The GLES3 backend draws those RDP commands.** It decodes triangles and
    rectangles, reads textures and palettes from N64 texture memory, and uses

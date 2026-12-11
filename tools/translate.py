@@ -34,16 +34,15 @@ def word_binding(group, site):
         return address, value
     if 'discard' in site:
         raise RecompError('discarded word store requires a fixed address')
-    if site['expected_word'] >> 26 == 0x2b:
-        handler = group.get('store_handler', '')
-        if not re.fullmatch(r'[A-Za-z_]\w*', handler):
-            raise RecompError('invalid word store handler')
-        return handler
-    return group['handler']
+    field = 'store_handler' if site['expected_word'] >> 26 == 0x2b else 'handler'
+    handler = group.get(field)
+    if not isinstance(handler, str) or not re.fullmatch(r'[A-Za-z_]\w*', handler):
+        raise RecompError(f'invalid word hook {field} at {site["pc"]:#010x}')
+    return handler
 
 
-def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, load):
-    """Validate the owning body and each instruction before binding a scalar handler."""
+def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, kind):
+    """Bind only instructions and local targets owned by an exact ROM function."""
     result = {}
     for group in groups:
         owners = [f for f in functions if f['vram'] == group['vram'] and sections[f['section']] == group['section']]
@@ -53,8 +52,8 @@ def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, l
         key = (f['section'], f['vram'])
         raw = rom[f['rom_offset']:f['rom_offset'] + f['size']]
         if (key in replaced or f['size'] != group['size'] or hashlib.sha256(raw).hexdigest() != group['sha256']
-                or not group['sites'] or not (load and 'address' in group
-                    or re.fullmatch(r'[A-Za-z_]\w*', group.get('handler', '')))):
+                or not group['sites'] or (kind in ('after_call', 'result') and
+                    not re.fullmatch(r'[A-Za-z_]\w*', group.get('handler', '')))):
             raise RecompError(f"invalid word hook for {f['name']}")
         instructions = {i.pc: i for i in decoded[key]}
         delay_slots = {i.pc + 4 for i in decoded[key] if i.delay}
@@ -64,7 +63,20 @@ def checked_word_hooks(groups, functions, decoded, sections, rom, replaced, *, l
             i = instructions.get(pc)
             if not i or pc in sites or pc in f.get('relocation_pcs', []) or i.word != site['expected_word']:
                 raise RecompError(f'invalid word hook at {pc:#010x}')
-            if load:
+            if kind == 'after_call':
+                if i.opcode != 'jal' or pc in delay_slots or target(i) != site.get('target'):
+                    raise RecompError(f'invalid direct call hook at {pc:#010x}')
+                sites[pc] = group['handler']
+                continue
+            if kind == 'branch':
+                value, dest = site.get('value'), site.get('target')
+                if (i.opcode != 'lw' or not i.rt or i.rt != site.get('register') or pc in delay_slots
+                        or type(value) is not int or not 0 <= value <= 0xffffffff
+                        or type(dest) is not int or dest <= pc or dest not in instructions or dest in delay_slots):
+                    raise RecompError(f'invalid local word branch at {pc:#010x}')
+                sites[pc] = (value, dest)
+                continue
+            if kind == 'access':
                 valid = i.rt == site['register'] and (i.opcode == 'lw' and (i.rt != 0 or 'address' in group) or
                                                       i.opcode == 'sw' and ('address' in group or 'store_handler' in group))
             else:
@@ -293,10 +305,17 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
             log_emission('Analyzed %d/%d functions; %d instructions', index, len(functions), sum(counts.values()))
     replaced = hooks.keys() | boundaries.keys()
     word_results = checked_word_hooks(profile.get('word_result_hooks', []), functions, decoded, section_names,
-                                      rom, replaced, load=False)
+                                      rom, replaced, kind='result')
     load_groups = resolve_word_load_hooks(rom, profile, functions, section_names, replaced)
     word_loads = checked_word_hooks(load_groups, functions, decoded, section_names,
-                                    rom, replaced, load=True)
+                                    rom, replaced, kind='access')
+    word_branches = checked_word_hooks(profile.get('local_word_branches', []), functions, decoded, section_names,
+                                       rom, replaced, kind='branch')
+    after_calls = checked_word_hooks(profile.get('after_call_hooks', []), functions, decoded, section_names,
+                                     rom, replaced, kind='after_call')
+    for key, sites in word_branches.items():
+        if sites.keys() & word_loads.get(key, {}).keys():
+            raise RecompError('local word branch must use the original load')
     yield_sites = {}
     checkpoints = profile.get('checkpoints', [])
     for site in checkpoints:
@@ -337,6 +356,10 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
         report['word_load_hooks'] = load_groups
     if word_results:
         report['word_result_hooks'] = profile['word_result_hooks']
+    if word_branches:
+        report['local_word_branches'] = profile['local_word_branches']
+    if after_calls:
+        report['after_call_hooks'] = profile['after_call_hooks']
     report['registered_direct_calls'] = [dict(section=f['section'], **site)
                                         for f in functions for site in f.get('registered_direct_calls', [])]
     write_json(output / 'coverage.json', report)
@@ -362,6 +385,8 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
                      and (section, address) not in wrappers}
     for handler in sorted({handler for key in selected_keys for handler in word_results.get(key, {}).values()}):
         header.append(f'int32_t {handler}(int32_t);')
+    for handler in sorted({handler for key in selected_keys for handler in after_calls.get(key, {}).values()}):
+        header.append(f'void {handler}(Runtime *, const MipsContext *);')
     if skip_returns:
         header.append('void recomp_os_skip(Runtime *, MipsContext *);')
     access_declarations = set()
@@ -417,10 +442,12 @@ def translate(rom: bytes, metadata: dict, profile: dict, output: Path,
         else:
             source.append(emit_function(f, decoded[key], registry, yield_sites.get(key), bindings, direct_targets,
                                         word_results=word_results.get(key), word_loads=word_loads.get(key),
-                                        yield_targets=yield_targets))
+                                        yield_targets=yield_targets, word_branches=word_branches.get(key),
+                                        after_calls=after_calls.get(key)))
             if key == resume_function:
                 source.append(emit_function(f, decoded[key], registry, direct_targets={}, resume_entry=True,
-                                            word_results=word_results.get(key), word_loads=word_loads.get(key)))
+                                            word_results=word_results.get(key), word_loads=word_loads.get(key),
+                                            word_branches=word_branches.get(key), after_calls=after_calls.get(key)))
             if key in wrappers:
                 thunk = bindings[key]
                 header.extend([f'void {thunk}(Runtime *, MipsContext *);',

@@ -134,7 +134,7 @@ flowchart TD
     RAM --> SP
     SP --> Kind{"Task type"}
     Kind -->|Graphics| Route{"RT64 accepts the verified task?"}
-    Route -->|Yes| Direct["RT64 parses the original display list<br/>Retain matrices for interpolation"]
+    Route -->|Yes| Direct["RT64 parses the original display list from guest memory"]
     Route -->|No| Video["Run compiled graphics RSP<br/>Emit RDP commands"]
     Kind -->|Audio| Audio["Run compiled audio RSP<br/>Write PCM to live RAM"]
     Video --> GPU["Renderer draws RDP commands"]

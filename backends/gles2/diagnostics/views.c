@@ -36,7 +36,6 @@ const char *recomp_gles2_cycle_view(RecompRDPGles2 *s) {
         return view_names[s->view_mode];
     for (unsigned i = 0; i < 8; i++) {
         Surface *f = &s->surfaces[i];
-        f->has_midpoint = false;
         if (s->view_mode == VIEW_FINAL)
             recomp_gles2_destroy_views(s, f);
 #ifndef __EMSCRIPTEN__

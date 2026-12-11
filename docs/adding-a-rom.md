@@ -605,6 +605,60 @@ the actual milestone. `cmake/Game.cmake` handles generated-source caching/splitt
 mode-specific app selection, debug flags, and `run`/`report` targets. Configuration
 errors from generation are recorded in `build/newgame-us-debug/generation.log`.
 
+### Game-side frame-rate patches
+
+Start with the game's main loop and its framebuffer exchange. Use the ROM
+disassembly to trace which code waits for retraces, computes elapsed time,
+advances simulation and builds the next display list. Two games can both
+draw at 30 FPS and require different patches.
+
+* Banjo-Kazooie has a map setting for the number of retraces between frames.
+  Selecting the game's one-retrace setting during play lets its VI manager
+  keep the original swap and elapsed-time logic. See the [Banjo profile](../games/banjo-kazooie-us/profile.toml).
+* Quake 64 measures gameplay time in elapsed retraces. Its patch lowers the
+  minimum wait for a swap and wakes the game's graphics scheduler when new
+  work arrives. See the [Quake profile](../games/quake-us/profile.toml).
+* GoldenEye's graphics scheduler can already produce a frame per retrace.
+  During missions its patch wakes the scheduler as soon as a new graphics
+  task is ready. The level timer still measures elapsed retraces.
+  See the [GoldenEye port](../games/goldeneye-us/README.md).
+* Quake II can also draw every retrace. At that rate its integer game clock
+  loses part of a millisecond each frame. The single-player patch carries
+  that fraction forward and keeps the next 100 ms entity and weapon update
+  aligned with the previous deadline. Each `sw` site has a checked
+  `store_handler` in the [Quake II profile](../games/quake2-us/profile.toml).
+* Doom 64 has a fixed-rate ticker. Its game-side drawer can sample the world
+  twice per tick. The extra draw must preserve actor state and avoid consuming
+  random numbers or advancing sky animation twice. See the [Doom drawer](../games/doom64-us/frame_rate.c).
+* Duke Nukem 64 already has a draw routine that accepts a fraction of a
+  simulation tick. Its patch runs the normal update every two retraces, draws
+  halfway between the two poses immediately after the update, then draws the
+  endpoint on the following retrace.
+  See the [Duke frame hooks](../games/duke-us/main.c).
+
+Keep the addresses and handlers with the game. Register the smallest appropriate
+CPU hook in its `profile.toml`, including the owning function's verified hash
+and any affected instruction words. Guard the changed behavior with
+`recomp_game_60fps()` from `game.h`. Set `RECOMP_GAME_60FPS` to `ON` in the
+game's `CMakeLists.txt` before including `cmake/Game.cmake`. This enables the
+shared launch option and Windows checkbox. The game continues to build and
+submit its own display lists through the existing renderer interface.
+
+Quake's `after_call_hooks` run after specific direct `jal` instructions.
+Each entry identifies the caller, its full-body SHA-256 and the call site's
+instruction word and target. The original callee returns before the game
+handler receives the runtime and read-only CPU context. A `local_word_branches`
+entry can match the value read by a verified `lw` and jump to an existing
+forward instruction in the same function, as Quake does for its scheduler
+wake message.
+
+Replay the same gameplay inputs with `--60fps` and `--native-fps`. For a
+game that flips framebuffers, compare `vi_swap_count` in the timing CSV over
+equal wall-clock gameplay intervals. Check movement distance, animation and
+weapon timing, menus and audio against the original timing. Quake can submit
+several graphics tasks per displayed frame, so its task count alone cannot
+establish the drawing rate. [Timing CSV fields](debugging.md)
+
 ## 8. Track a missing symbol or guest function
 
 First classify the failure:

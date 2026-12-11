@@ -21,11 +21,12 @@ uses `local/saves/doom64-us.mpk`.
 
 ## Playing
 
-Doom uses its original 30 Hz game clock and drawing cadence on every renderer.
-The startup renderer picker enables **60fps mode** by default. GLES, Software
-RDP and paraLLEl-RDP can draw a halfway camera pose during first-person
-motion. RT64 uses its own interpolation. Uncheck the box or pass
-`--native-fps` with `--rdp` to compare native presentation.
+The first-person view targets 60 FPS by default. Between 30 Hz game ticks,
+Doom draws the camera, actors, doors, and lifts at their halfway positions.
+Menus, the automap, and demo playback and recording use the original cadence.
+Select `--native-fps` or clear the Windows launcher's 60 FPS option to use
+the original drawing rate. The existing `RECOMP_DOOM64_FPS=30` setting also
+selects that default.
 
 Use **WASD** to move and strafe. Move the **mouse** left or right to turn and
 up or down to look. Hold **Shift** to run. Tap **Space** to jump from the ground.

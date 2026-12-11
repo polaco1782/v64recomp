@@ -12,6 +12,14 @@ static double sensitivity, vertical, yaw_remainder, pitch_remainder;
 static RecompMouseBuffer mouse;
 static void (*poll_live_input)(Runtime *, void *);
 
+static struct {
+    bool ready;
+    uint32_t tick;
+    int32_t yaw, pitch, yaw_motion, pitch_motion;
+} mouse_pose;
+
+static int32_t half_yaw_offset, half_pitch_offset;
+
 static void clear(void) {
     recomp_mouse_clear(&mouse);
     process_ready = process_mouse = injecting_movement = wheel_gap = false;
@@ -134,6 +142,8 @@ void duke_input_movement_hook(Runtime *rt, MipsContext *ctx, RecompFunction orig
 
 void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction original) {
     process_ready = false;
+    if ((uint32_t)mips_reg_a0(ctx) == 0)
+        mouse_pose.ready = false;
     if ((uint32_t)mips_reg_a0(ctx) != 0 || (uint32_t)mips_reg_ra(ctx) != DUKE_INPUT_COMMAND_RETURN ||
         !duke_input_playable(rt)) {
         clear();
@@ -163,20 +173,27 @@ void duke_input_command_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
         original(rt, ctx);
         return;
     }
-    double yaw = fmod(recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_YAW) + yaw_remainder +
-                          frame.dx * sensitivity * (2048.0 / 360.0),
-                      2048.0);
+    uint16_t old_yaw = recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_YAW);
+    double unwrapped = old_yaw + yaw_remainder + frame.dx * sensitivity * (2048.0 / 360.0);
+    double yaw = fmod(unwrapped, 2048.0);
     if (yaw < 0)
         yaw += 2048;
     uint16_t angle = (uint16_t)yaw;
     yaw_remainder = yaw - angle;
+    // Two whole turns have the same midpoint. A single whole turn still moves
+    // through a half turn even though the command ends at its original yaw.
+    mouse_pose.yaw_motion = (int32_t)fmod(floor(unwrapped), 4096.0) - old_yaw;
     const double radians = 3.14159265358979323846 / 180.0;
-    double horizon = (int32_t)recomp_load32(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PITCH) + pitch_remainder;
+    int32_t old_pitch = (int32_t)recomp_load32(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PITCH);
+    double horizon = old_pitch + pitch_remainder;
     double pitch = atan((horizon - 100) / 128) / radians - frame.dy * sensitivity * vertical;
     pitch = fmax(-45, fmin(45, pitch));
     horizon = 100 + 128 * tan(pitch * radians);
     int32_t rounded = (int32_t)lround(horizon);
     pitch_remainder = horizon - rounded;
+    mouse_pose.yaw = angle;
+    mouse_pose.pitch = rounded;
+    mouse_pose.pitch_motion = old_pitch >= -28 && old_pitch <= 228 ? rounded - old_pitch : 0;
     recomp_store16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_YAW, angle);
     recomp_store32(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PITCH, (uint32_t)rounded);
 
@@ -248,4 +265,46 @@ void duke_input_process_hook(Runtime *rt, MipsContext *ctx, RecompFunction origi
     recomp_store8(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_AIM_MODE, aim);
     if (!duke_input_playable(rt))
         clear();
+    else if (process_mouse) {
+        mouse_pose.tick = recomp_load32(rt, DUKE_INPUT_TOTALCLOCK);
+        mouse_pose.ready = true;
+    }
+}
+
+// The original midpoint uses floor(delta / 2). Recover its pre-mouse
+// origin while keeping that same rounding for an odd native delta.
+static int32_t half_offset(uint32_t native_delta, int32_t motion) {
+    int32_t delta = (int32_t)(native_delta & 1) - motion;
+    return delta >= 0 ? delta / 2 : -((1 - delta) / 2);
+}
+
+void duke_input_draw_half_view(Runtime *rt, MipsContext *ctx, RecompFunction original) {
+    if (mouse_pose.ready && (uint32_t)mips_reg_a0(ctx) == 0 &&
+        mouse_pose.tick == recomp_load32(rt, DUKE_INPUT_TOTALCLOCK) &&
+        !recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_THIRD_PERSON)) {
+        // processinput snapshots the command's already-applied aim. A cut or
+        // reset can replace that history; use the ROM's camera in that case.
+        uint16_t old_yaw = recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PREVIOUS_YAW);
+        int32_t old_pitch = (int32_t)recomp_load32(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PREVIOUS_PITCH);
+        if (old_yaw == mouse_pose.yaw && mouse_pose.yaw_motion) {
+            uint16_t yaw = recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_YAW);
+            half_yaw_offset = half_offset(yaw - old_yaw, mouse_pose.yaw_motion);
+        }
+        if (old_pitch == mouse_pose.pitch && mouse_pose.pitch_motion) {
+            uint32_t pitch = recomp_load32(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PITCH);
+            uint32_t offset = recomp_load16(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PITCH_OFFSET);
+            uint32_t old_offset = recomp_load32(rt, DUKE_INPUT_PLAYER + DUKE_INPUT_PREVIOUS_PITCH_OFFSET);
+            half_pitch_offset = half_offset(pitch + offset - old_pitch - old_offset, mouse_pose.pitch_motion);
+        }
+    }
+    original(rt, ctx);
+    half_yaw_offset = half_pitch_offset = 0;
+}
+
+int32_t duke_mouse_view_yaw(int32_t value) {
+    return half_yaw_offset ? (int32_t)(((uint32_t)value + half_yaw_offset) & 2047) : value;
+}
+
+int32_t duke_mouse_view_pitch(int32_t value) {
+    return value + half_pitch_offset;
 }

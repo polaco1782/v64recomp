@@ -233,83 +233,13 @@ accepts the new aspect (GoldenEye and Banjo in supported scenes). With no
 hook, use original framing. Once a compiled RSP has clipped geometry, the
 GLES backend cannot recover the missing sides by reshaping the framebuffer.
 
-## Frame interpolation
+## Gameplay frame rate
 
-The shared renderer selects a display-list decoder from the ROM-authenticated graphics
-microcode profile. It recognizes Fast3D 2.0D and 2.0H and first-generation
-F3DEX, F3DEX.NoN and F3DLP.Rej 1.xx. Duke Nukem 64 uses Fast3D 2.0H. Doom 64
-uses F3DEX.NoN 1.00 for the world and L3DEX for the line automap. Quake 64 uses
-F3DEX.NoN 1.21 and F3DLP.Rej 1.21 in separate passes of the same frame.
-F3DLP.Rej can address 80 vertex cache slots and loads up to 32 at a time.
-[N64 Programming Manual](https://ultra64.ca/files/documentation/online-manuals/man/pro-man/pro25/25-03.html)
-It matches the base matrix sequence by operand address or display-list
-instruction, including offsets within alternating command buffers. Pushed
-objects can enter and leave the list independently. An object without a
-matching matrix uses its current local transform. The shared renderer computes a halfway
-pose in a private copy of RDRAM. It also interpolates small translations of
-vertex batches whose layout and attributes match. The game's compiled RSP
-transforms, clips and lights this geometry again for the intermediate image.
-Both RSP outputs must agree on the material commands, texture loads and HUD
-rectangles. Only native output supplies guest memory and completion events.
-Large transform jumps, incompatible lists and CPU scanout use the native image.
-For profiles with `graphics.split_frame_interpolation = true`, matching tracks
-each pass in submission order and the final RDP full sync closes the frame.
-The profile option applies to frames whose passes draw one initialized scanout.
-
-In a Hollywood Holocaust controller replay on Windows with Release ANGLE at
-4×, ten seconds of rooftop gameplay averaged 29.9 guest draws and 29.7
-displayed midpoints per second. The replay included turning, firing and
-collecting ammunition. The presentation rate dropped during level entry.
-
-A Doom 64 Staging Area replay on Windows with Release ANGLE at 4× averaged
-30.0 game draws and 29.7 displayed midpoints per second over ten seconds of
-movement, turning and firing. The same input with `RECOMP_GLES2_FPS=native`
-averaged 30.0 game draws and zero midpoints. Both runs used Doom's original
-game timing and averaged 60.0 display ticks per second.
-
-GLES enables interpolation by default. Other microcodes and display lists
-whose control flow the observer cannot follow use experimental projected-triangle
-matching when eligible. Set `RECOMP_GLES2_FPS=native`
-for a native-only comparison. On a 60 Hz display loop, a source frame that
-lasts two ticks leaves room for one intermediate pose. The renderer adds at
-most one pose per source frame, so a 20 FPS scene
-can supply up to 40 distinct poses per second. Seeing the native endpoint
-takes one extra display tick, about 16.7 ms.
-Repeated ticks, CPU video, and newly visible scenes use native scanout until
-the renderer has a compatible pair.
-
-For projected-triangle matching, the compiled RSP supplies triangle edges. GLES matches nearby
-draws across successive completed RDP frames by material, projected shape,
-depth and displacement. It redraws matching triangles halfway between poses
-into a separate color and depth buffer. Adjacent triangles share motion at
-coincident corners. Large terrain triangles with the same texture can also share
-motion where their borders overlap slightly and both depth slopes agree with the
-offset between corners. Replaying a first-level Turok camera turn with these
-shared motions closed a 224-pixel sky gap in the captured terrain at 2x scale.
-Unmatched triangles can inherit motion from those corners.
-When a visible decal and its supporting surface move differently, the renderer
-checks their overlapping triangles at the intermediate pose. If the wall would
-hide the decal, it displays the native frame for that tick.
-For perspective-textured geometry drawn in BSP order without depth, the renderer
-also falls back when a substantial triangle loses its match or neighboring
-corners disagree about their motion. This avoids tearing at floor lighting
-boundaries in Doom 64.
-Isolated unmatched geometry and HUD rectangles use their current positions. A frame needs matches for at least three quarters
-of the triangles in both frames. Lost correspondence, multiple color targets
-and the F6 diagnostic views select the native image. Clipping and visibility changes can
-cause uneven motion or seams. Guest framebuffer reads always use the native
-render. Debug captures show the pose selected for that display tick.
-
-The extra draws cost GPU time. The timing CSV's `interpolated_count` measures
-midpoints actually presented in each window. `display_count` includes every
-presentation, including repeated native images.
-
-A 2,400-tick Quake 64 Debug replay through the menus and first level presented
-225 midpoints at native resolution on Mesa software GLES. Its best one-second
-window contained 60 presentations and 28 midpoints. In a controlled moving
-triangle render, the two native positions were 16 pixels apart and the
-intermediate position was exactly 8 pixels from each. The complete 4 MiB
-guest RAM image matched with interpolation enabled and disabled.
+GLES renders the RDP words produced by each compiled RSP task. A game can
+generate a new view on each retrace by changing its CPU-side drawing cadence.
+Quake 64 builds its original F3DEX.NoN and F3DLP.Rej passes for each view.
+The final full sync completes the guest frame. The VI selects the framebuffer
+for display. [Adding a game-side frame-rate patch](adding-a-rom.md#game-side-frame-rate-patches)
 
 ## Validation and limits
 
